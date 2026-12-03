@@ -1,0 +1,102 @@
+package com.wagyumon.command
+
+import com.mojang.brigadier.CommandDispatcher
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.wagyumon.Messages
+import com.wagyumon.Wagyumon
+import com.wagyumon.cobblemon.CobblemonBridge
+import com.wagyumon.config.ConfigManager
+import com.wagyumon.module.ModuleManager
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
+import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.Commands
+import net.minecraft.commands.arguments.EntityArgument
+
+/**
+ * /wagyumon (별칭 /wm)
+ *  - info                          : 버전 정보
+ *  - reload                        : 설정 다시 읽기            (OP)
+ *  - modules                       : 모듈 목록/상태            (OP)
+ *  - give <player> <properties>    : 포켓몬 지급               (OP)
+ *  - party <player>                : 파티 조회                 (OP)
+ *  - heal <player>                 : 파티 회복                 (OP)
+ *  - (모듈이 추가하는 하위 명령)
+ */
+object WagyumonCommands {
+    fun register() {
+        CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> registerAll(dispatcher) }
+    }
+
+    private fun registerAll(dispatcher: CommandDispatcher<CommandSourceStack>) {
+        val root = Commands.literal("wagyumon")
+            .then(Commands.literal("info").executes { ctx ->
+                val version = { id: String ->
+                    FabricLoader.getInstance().getModContainer(id).map { it.metadata.version.friendlyString }.orElse("?")
+                }
+                Messages.success(ctx.source, "Wagyumon ${version(Wagyumon.MOD_ID)} / Cobblemon ${version("cobblemon")}")
+                1
+            })
+            .then(Commands.literal("reload").requires(Permissions::isAdmin).executes { ctx ->
+                Wagyumon.reload()
+                Messages.success(ctx.source, "설정을 다시 불러왔습니다.")
+                1
+            })
+            .then(Commands.literal("modules").requires(Permissions::isAdmin).executes { ctx ->
+                ModuleManager.all.forEach {
+                    val state = if (ModuleManager.isEnabled(it)) "§a활성" else "§c비활성"
+                    Messages.success(ctx.source, "§f${it.id}: $state")
+                }
+                1
+            })
+            .then(Commands.literal("give").requires(Permissions::isAdmin)
+                .then(Commands.argument("player", EntityArgument.player())
+                    .then(Commands.argument("properties", StringArgumentType.greedyString()).executes { ctx ->
+                        val player = EntityArgument.getPlayer(ctx, "player")
+                        val props = StringArgumentType.getString(ctx, "properties")
+                        val pokemon = try {
+                            CobblemonBridge.createPokemon(props)
+                        } catch (e: Exception) {
+                            Messages.error(ctx.source, "포켓몬 생성 실패: ${e.message}")
+                            return@executes 0
+                        }
+                        if (CobblemonBridge.givePokemon(player, pokemon)) {
+                            Messages.success(ctx.source, "${player.gameProfile.name} 에게 ${CobblemonBridge.displayName(pokemon)} (Lv.${pokemon.level}) 지급")
+                            1
+                        } else {
+                            Messages.error(ctx.source, "파티와 PC 가 가득 찼습니다.")
+                            0
+                        }
+                    })))
+            .then(Commands.literal("party").requires(Permissions::isAdmin)
+                .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
+                    val player = EntityArgument.getPlayer(ctx, "player")
+                    val party = CobblemonBridge.party(player)
+                    Messages.success(ctx.source, "§e${player.gameProfile.name}§f 의 파티 (${party.occupied()}/6)")
+                    party.forEachIndexed { index, pokemon ->
+                        val shiny = if (pokemon.shiny) " §d✦" else ""
+                        val hp = "${pokemon.currentHealth}/${pokemon.maxHealth}"
+                        Messages.success(ctx.source, "§7${index + 1}. §f${CobblemonBridge.displayName(pokemon)} Lv.${pokemon.level}$shiny §7HP $hp")
+                    }
+                    1
+                }))
+            .then(Commands.literal("heal").requires(Permissions::isAdmin)
+                .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
+                    val player = EntityArgument.getPlayer(ctx, "player")
+                    CobblemonBridge.healParty(player)
+                    Messages.success(ctx.source, "${player.gameProfile.name} 의 파티를 회복했습니다.")
+                    1
+                }))
+
+        ModuleManager.all.forEach { module ->
+            try {
+                module.registerCommands(root)
+            } catch (e: Exception) {
+                Wagyumon.LOGGER.error("모듈 {} 명령 등록 실패", module.id, e)
+            }
+        }
+
+        val node = dispatcher.register(root)
+        dispatcher.register(Commands.literal("wm").redirect(node))
+    }
+}

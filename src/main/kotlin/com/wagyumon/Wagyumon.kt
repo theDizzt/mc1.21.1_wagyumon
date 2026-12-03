@@ -1,0 +1,83 @@
+package com.wagyumon
+
+import com.wagyumon.cobblemon.CobblemonHooks
+import com.wagyumon.command.WagyumonCommands
+import com.wagyumon.config.ConfigManager
+import com.wagyumon.data.PlayerDataStore
+import com.wagyumon.module.ModuleManager
+import com.wagyumon.modules.AnnouncerModule
+import com.wagyumon.modules.StatsModule
+import net.fabricmc.api.ModInitializer
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.MinecraftServer
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+
+object Wagyumon : ModInitializer {
+    const val MOD_ID = "wagyumon"
+    val LOGGER: Logger = LoggerFactory.getLogger(MOD_ID)
+
+    /** 자동 저장 주기 (틱). 5분 */
+    private const val AUTOSAVE_INTERVAL = 20 * 60 * 5
+
+    /** 현재 실행 중인 서버 (서버 시작 전/종료 후에는 null) */
+    var server: MinecraftServer? = null
+        private set
+
+    override fun onInitialize() {
+        ConfigManager.load()
+
+        // ── 기능 모듈 등록 ── 새 모듈은 여기에 추가
+        ModuleManager.register(
+            AnnouncerModule,
+            StatsModule,
+        )
+        ModuleManager.initialize()
+
+        CobblemonHooks.register()
+        WagyumonCommands.register()
+        registerLifecycle()
+
+        LOGGER.info("Wagyumon 초기화 완료")
+    }
+
+    private fun registerLifecycle() {
+        ServerLifecycleEvents.SERVER_STARTED.register { srv ->
+            server = srv
+            PlayerDataStore.attach(srv)
+            ModuleManager.forEachEnabled("serverStarted") { it.onServerStarted(srv) }
+        }
+        ServerLifecycleEvents.SERVER_STOPPING.register { srv ->
+            ModuleManager.forEachEnabled("serverStopping") { it.onServerStopping(srv) }
+            PlayerDataStore.detach()
+            server = null
+        }
+        ServerTickEvents.END_SERVER_TICK.register { srv ->
+            ModuleManager.forEachEnabled("serverTick") { it.onServerTick(srv) }
+            if (srv.tickCount % AUTOSAVE_INTERVAL == 0) PlayerDataStore.saveAll()
+        }
+        ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+            PlayerDataStore.onJoin(handler.player)
+            ModuleManager.forEachEnabled("playerJoin") { it.onPlayerJoin(handler.player) }
+        }
+        ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
+            ModuleManager.forEachEnabled("playerLeave") { it.onPlayerLeave(handler.player) }
+            PlayerDataStore.onLeave(handler.player)
+        }
+    }
+
+    fun reload() {
+        ConfigManager.load()
+        ModuleManager.forEachEnabled("reload") { it.onReload() }
+        LOGGER.info("설정 리로드 완료 (활성 모듈: {})", ModuleManager.enabled.joinToString { it.id })
+    }
+
+    fun id(path: String): ResourceLocation = ResourceLocation.fromNamespaceAndPath(MOD_ID, path)
+
+    inline fun debug(message: () -> String) {
+        if (ConfigManager.config.debug) LOGGER.info("[debug] {}", message())
+    }
+}
