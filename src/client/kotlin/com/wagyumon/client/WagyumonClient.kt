@@ -2,7 +2,10 @@ package com.wagyumon.client
 
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.font.WagyumonFonts
+import com.wagyumon.client.ime.ImeController
 import net.fabricmc.api.ClientModInitializer
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 
 /**
  * 클라이언트 전용 진입점. 렌더러, 화면(GUI), HUD, 키바인드, S2C 패킷 수신 처리는 이 소스셋(src/client)에 둔다.
@@ -13,6 +16,11 @@ import net.fabricmc.api.ClientModInitializer
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
         WagyumonFonts.register()
+
+        // 한/영 개선은 게임 창이 만들어진 뒤에 붙인다 (Windows 전용, 다른 OS 에서는 아무것도 하지 않음)
+        ClientLifecycleEvents.CLIENT_STARTED.register(ImeController::init)
+        ClientTickEvents.END_CLIENT_TICK.register(ImeController::update)
+
         Wagyumon.LOGGER.info("Wagyumon 클라이언트 초기화 완료")
     }
 }

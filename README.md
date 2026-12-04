@@ -14,6 +14,8 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 
 버전은 모두 `gradle.properties` 에서 관리합니다.
 
+추후 작업할 기능 목록은 [docs/ROADMAP.md](docs/ROADMAP.md) 에 있습니다.
+
 ## 빌드 / 실행
 
 JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).
@@ -70,6 +72,17 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
   - `FontTextureMixin`: oversample 된 TTF 아틀라스를 선형 필터링 + 글리프 1텍셀 여백 → 계단 현상 없이 매끈하게
   - `FontPixelSnapMixin`: 글리프 시작점을 화면 픽셀에 맞춰 같은 글자가 항상 똑같이 보이게
   - `StyleBoldFontMixin`: 가짜 볼드(1px 겹쳐 찍기) 대신 Bold 글꼴 사용
+
+## 한/영 입력 개선 (Windows)
+
+`src/client/java/com/wagyumon/client/ime/` — Windows IME 를 JNA(마인크래프트 기본 포함)로 직접 제어합니다. 다른 OS 에서는 아무것도 하지 않습니다.
+
+- **게임 중 자동 영문**: 입력칸이 없을 때는 IME 를 꺼서, 한글 상태여도 WASD·단축키가 그대로 동작
+- **한글 상태 기억**: 입력칸을 닫을 때의 한/영 상태를 다음에 입력칸을 열 때 복원 (게임 실행 중에만 기억)
+- **조합 중인 글자 표시**: 채팅·모루·검색창 등 `EditBox` 에서 'ㅎ→하→한' 조합 과정을 밑줄과 함께 표시. 표지판·책은 Windows 기본 조합 창 사용
+- **한/영 표시**: 한국어 자판일 때 입력칸 옆에 `한` / `A` 표시
+
+입력칸 판정: 표지판·책 편집 화면, 또는 포커스된 `EditBox` / `MultiLineEditBox` 가 있는 화면.
 
 ## 구조
 
