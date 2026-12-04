@@ -31,3 +31,6 @@ version.properties.tmp
 
 # 테스트 실행 시 log4j 가 프로젝트 루트에 만드는 로그
 /logs/
+
+# 서버 폴더
+Cobblemon_1211/
