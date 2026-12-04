@@ -14,7 +14,15 @@ data class WagyumonConfig(
     /** 모듈 활성화 여부. 키는 모듈 id. 누락된 모듈은 모듈의 기본값으로 자동 추가된다. */
     var modules: MutableMap<String, Boolean> = linkedMapOf(),
 
+    var network: NetworkConfig = NetworkConfig(),
     var announcer: AnnouncerConfig = AnnouncerConfig(),
+)
+
+data class NetworkConfig(
+    /** Wagyumon 이 설치되지 않은 클라이언트의 접속을 막는다 */
+    var requireClientMod: Boolean = true,
+    /** 서버와 업데이트 번호(u<N>)가 다른 클라이언트의 접속을 막는다 */
+    var requireSameVersion: Boolean = true,
 )
 
 data class AnnouncerConfig(

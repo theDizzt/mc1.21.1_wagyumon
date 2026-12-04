@@ -5,6 +5,7 @@ import com.wagyumon.core.command.WagyumonCommands
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.data.PlayerDataStore
 import com.wagyumon.core.module.ModuleManager
+import com.wagyumon.core.network.VersionHandshake
 import com.wagyumon.feature.announcer.AnnouncerModule
 import com.wagyumon.feature.stats.StatsModule
 import net.fabricmc.api.ModInitializer
@@ -37,6 +38,7 @@ object Wagyumon : ModInitializer {
         )
         ModuleManager.initialize()
 
+        VersionHandshake.register()
         CobblemonHooks.register()
         WagyumonCommands.register()
         registerLifecycle()

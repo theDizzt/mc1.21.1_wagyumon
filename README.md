@@ -50,8 +50,11 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
 - Fabric Language Kotlin
 
 서버와 클라이언트 **양쪽에 같은 jar 를 설치**합니다.
-현재는 레지스트리 콘텐츠(아이템/블록/엔티티)가 없어 클라이언트에 모드가 없어도 접속되지만,
-콘텐츠가 추가되면 클라이언트 설치가 필수가 됩니다.
+접속할 때(월드에 들어가기 전) 서버가 클라이언트의 Wagyumon 버전을 확인합니다.
+
+- 클라이언트에 Wagyumon 이 없으면 → 접속 거부 (`config.json` 의 `network.requireClientMod`)
+- 업데이트 번호(`u<N>`)가 다르면 → 서버/클라 버전을 보여 주며 접속 거부 (`network.requireSameVersion`)
+- 업데이트 번호가 같고 날짜만 다른 빌드는 접속 허용 (서버 로그에만 기록)
 
 ## 글꼴
 
@@ -98,6 +101,7 @@ src/
 │  │  ├─ Messages.kt                 채팅 메시지 헬퍼 (접두사, 플레이스홀더, 공지)
 │  │  ├─ config/                     config/wagyumon/config.json 스키마, 로드/저장/리로드
 │  │  ├─ data/                       플레이어별 데이터 (world/wagyumon/players/<uuid>.json, .bak 백업, 손상 시 .corrupt-* 보존)
+│  │  ├─ network/                    패킷 등록/전송 헬퍼, 접속 시 버전 확인
 │  │  ├─ module/                     기능 모듈 인터페이스, 등록/활성화/예외 격리
 │  │  └─ command/                    /wagyumon (/wm) 명령 트리, 권한 검사
 │  ├─ compat/                        다른 모드 연동
@@ -132,6 +136,16 @@ object WelcomeModule : WagyumonModule {
 
 모듈은 `config.json` 의 `modules.<id>` 로 켜고 끌 수 있으며, `/wagyumon reload` 로 즉시 반영됩니다.
 한 모듈에서 예외가 나도 다른 모듈과 Cobblemon 에는 영향을 주지 않습니다.
+
+### 패킷 추가하기
+
+`core/network/WagyumonNetwork` (공통) 와 `client/network/WagyumonClientNetwork` (클라) 를 사용합니다. 예시는 `WagyumonNetwork` 주석 참고.
+
+1. `CustomPacketPayload` 를 구현하는 data class 와 `StreamCodec` 을 만듭니다 (타입은 `WagyumonNetwork.type("이름")`).
+2. 공통 초기화에서 `WagyumonNetwork.s2c(...)` (서버→클라) 또는 `c2s(..., handler)` (클라→서버) 로 등록합니다.
+3. 서버에서 `WagyumonNetwork.send(player, payload)` / `broadcast(server, payload)`, 클라에서 `WagyumonClientNetwork.receive(TYPE) { payload, client -> }`.
+
+클라→서버 패킷은 요청일 뿐이므로 서버 핸들러에서 권한·값을 반드시 검증합니다.
 
 ### Cobblemon 이벤트 추가하기
 
