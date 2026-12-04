@@ -8,8 +8,12 @@ import java.util.UUID
  * 스키마 변경 없이 기능을 추가할 수 있도록 범용 맵을 사용한다.
  *  - stats : 누적 수치 (포획 수, 승리 수 등)
  *  - flags : 문자열 값 (퀘스트 진행 상태, 마지막 보상 수령일 등)
+ *
+ * 필드 이름·구조를 바꿀 때는 [CURRENT_VERSION] 을 올리고 PlayerDataStore 의 마이그레이션에 변환 단계를 추가한다.
  */
 data class PlayerData(
+    /** 저장 형식 버전. 버전 필드가 없던 파일은 0 으로 읽힌다. */
+    var dataVersion: Int = CURRENT_VERSION,
     var uuid: UUID? = null,
     var lastKnownName: String = "",
     var firstJoin: Long = System.currentTimeMillis(),
@@ -23,6 +27,10 @@ data class PlayerData(
         val value = stat(key) + amount
         stats[key] = value
         return value
+    }
+
+    companion object {
+        const val CURRENT_VERSION = 1
     }
 }
 

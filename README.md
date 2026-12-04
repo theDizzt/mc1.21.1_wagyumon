@@ -23,6 +23,7 @@ JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).
 ```bash
 ./gradlew runServer    # run/server 에서 Cobblemon 포함 개발 서버 실행 (최초 1회 run/server/eula.txt 에서 eula=true 로 동의 필요)
 ./gradlew runClient    # run/client 에서 클라이언트 실행 (접속 테스트용)
+./gradlew test         # 단위 테스트 (src/test, build·exportJar 때도 실행됨)
 ./gradlew exportJar    # 릴리스 빌드 → dist/wagyumon_1.21.1_u<업데이트>_<yyMMdd>.jar
 ```
 
@@ -96,7 +97,7 @@ src/
 │  ├─ core/                          기반 계층 (특정 기능/모드에 의존하지 않음)
 │  │  ├─ Messages.kt                 채팅 메시지 헬퍼 (접두사, 플레이스홀더, 공지)
 │  │  ├─ config/                     config/wagyumon/config.json 스키마, 로드/저장/리로드
-│  │  ├─ data/                       플레이어별 데이터 (world/wagyumon/players/<uuid>.json)
+│  │  ├─ data/                       플레이어별 데이터 (world/wagyumon/players/<uuid>.json, .bak 백업, 손상 시 .corrupt-* 보존)
 │  │  ├─ module/                     기능 모듈 인터페이스, 등록/활성화/예외 격리
 │  │  └─ command/                    /wagyumon (/wm) 명령 트리, 권한 검사
 │  ├─ compat/                        다른 모드 연동
