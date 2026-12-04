@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.wagyumon.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "FontPixelSnapMixin",
+    "FontTextureMixin",
+    "StyleBoldFontMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -15,6 +15,9 @@
       { "adapter": "kotlin", "value": "com.wagyumon.client.WagyumonClient" }
     ]
   },
+  "mixins": [
+    { "config": "wagyumon.client.mixins.json", "environment": "client" }
+  ],
   "depends": {
     "fabricloader": ">=${loader_version}",
     "minecraft": "~${minecraft_version}",

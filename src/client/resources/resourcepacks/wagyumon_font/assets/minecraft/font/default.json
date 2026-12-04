@@ -1,0 +1,7 @@
+{
+  "providers": [
+    { "type": "ttf", "file": "wagyumon:wagyumon_sans_regular.ttf", "shift": [0, 0], "size": 9, "oversample": 6 },
+    { "type": "reference", "id": "minecraft:include/default" },
+    { "type": "reference", "id": "minecraft:include/unifont" }
+  ]
+}

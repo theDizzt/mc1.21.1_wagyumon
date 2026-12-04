@@ -1,6 +1,7 @@
 package com.wagyumon.client
 
 import com.wagyumon.Wagyumon
+import com.wagyumon.client.font.WagyumonFonts
 import net.fabricmc.api.ClientModInitializer
 
 /**
@@ -11,6 +12,7 @@ import net.fabricmc.api.ClientModInitializer
  */
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
+        WagyumonFonts.register()
         Wagyumon.LOGGER.info("Wagyumon 클라이언트 초기화 완료")
     }
 }

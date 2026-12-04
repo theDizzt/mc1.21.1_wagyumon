@@ -50,6 +50,27 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
 현재는 레지스트리 콘텐츠(아이템/블록/엔티티)가 없어 클라이언트에 모드가 없어도 접속되지만,
 콘텐츠가 추가되면 클라이언트 설치가 필수가 됩니다.
 
+## 글꼴
+
+게임 기본 글꼴을 **Wagyumon Sans** 로 바꿉니다. `font/SUITE-Variable.ttf`(SUNN, SIL OFL 1.1)에서 고정 두께로 잘라낸 글꼴입니다.
+
+| 용도 | 파일 | 두께 (wght) |
+|---|---|---|
+| 일반 글씨 (기본 글꼴) | `wagyumon_sans_regular.ttf` | 600 |
+| 굵은 글씨 (`§l`, `ChatFormatting.BOLD`) | `wagyumon_sans_bold.ttf` | 800 |
+
+- **두께 변경**: `python scripts/make_fonts.py <regular> <bold>` (예: `python scripts/make_fonts.py 500 800`, 범위 300~900). 기본값은 스크립트의 `WEIGHTS`. fontTools 가 필요합니다.
+  Minecraft 의 TTF 렌더러는 가변 폰트의 두께 축을 지정하지 못해서(그대로 쓰면 기본값 300 Light 로 그려짐) 정적 인스턴스를 미리 만들어 둡니다.
+- **숫자는 고정폭**: 0~9 는 모두 같은 폭(tabular figures)이라 레벨·HP·카운트다운이 바뀌어도 흔들리지 않습니다.
+- **이름**: SUITE 는 예약 글꼴 이름(RFN)이라 변형본은 `Wagyumon Sans` 로 이름을 바꿨고, 라이선스는 `assets/wagyumon/font/ofl.txt` 로 함께 배포합니다.
+- **끄기**: 리소스팩 화면의 `Wagyumon Font` 내장 팩을 끄면 바닐라 글꼴로 돌아갑니다 (굵은 글씨 교체도 함께 꺼짐).
+  다른 리소스팩이 기본 글꼴을 덮어쓰면 그 팩을 따릅니다.
+- **특정 글꼴 지정**: `Style.withFont(WagyumonFonts.REGULAR / BOLD)` 로 팩 설정과 무관하게 쓸 수 있습니다.
+- **깔끔한 출력** (GunGang 모드에서 이식, `src/client/java/.../mixin`):
+  - `FontTextureMixin`: oversample 된 TTF 아틀라스를 선형 필터링 + 글리프 1텍셀 여백 → 계단 현상 없이 매끈하게
+  - `FontPixelSnapMixin`: 글리프 시작점을 화면 픽셀에 맞춰 같은 글자가 항상 똑같이 보이게
+  - `StyleBoldFontMixin`: 가짜 볼드(1px 겹쳐 찍기) 대신 Bold 글꼴 사용
+
 ## 구조
 
 Loom `splitEnvironmentSourceSets()` 로 소스셋을 나눕니다.
