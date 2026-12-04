@@ -1,10 +1,10 @@
-package com.wagyumon.modules
+package com.wagyumon.feature.announcer
 
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent
-import com.wagyumon.Messages
-import com.wagyumon.cobblemon.CobblemonBridge
-import com.wagyumon.config.ConfigManager
-import com.wagyumon.module.WagyumonModule
+import com.wagyumon.compat.cobblemon.CobblemonBridge
+import com.wagyumon.core.Messages
+import com.wagyumon.core.config.ConfigManager
+import com.wagyumon.core.module.WagyumonModule
 
 /** 이로치/전설 포획 시 서버 전체 공지 */
 object AnnouncerModule : WagyumonModule {

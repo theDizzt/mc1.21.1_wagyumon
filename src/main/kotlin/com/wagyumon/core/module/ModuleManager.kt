@@ -1,7 +1,7 @@
-package com.wagyumon.module
+package com.wagyumon.core.module
 
 import com.wagyumon.Wagyumon
-import com.wagyumon.config.ConfigManager
+import com.wagyumon.core.config.ConfigManager
 
 object ModuleManager {
     private val modules = linkedMapOf<String, WagyumonModule>()

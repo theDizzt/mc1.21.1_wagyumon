@@ -1,6 +1,6 @@
-package com.wagyumon
+package com.wagyumon.core
 
-import com.wagyumon.config.ConfigManager
+import com.wagyumon.core.config.ConfigManager
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer

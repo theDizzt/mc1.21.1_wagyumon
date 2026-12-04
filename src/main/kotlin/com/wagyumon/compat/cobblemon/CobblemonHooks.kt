@@ -1,10 +1,10 @@
-package com.wagyumon.cobblemon
+package com.wagyumon.compat.cobblemon
 
 import com.cobblemon.mod.common.api.Priority
 import com.cobblemon.mod.common.api.events.CobblemonEvents
 import com.cobblemon.mod.common.api.reactive.Observable
 import com.wagyumon.Wagyumon
-import com.wagyumon.module.ModuleManager
+import com.wagyumon.core.module.ModuleManager
 
 /**
  * Cobblemon 이벤트를 한 곳에서 구독하고, 활성화된 모듈에 전달한다.

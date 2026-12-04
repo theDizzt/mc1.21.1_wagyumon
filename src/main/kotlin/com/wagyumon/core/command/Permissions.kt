@@ -1,4 +1,4 @@
-package com.wagyumon.command
+package com.wagyumon.core.command
 
 import net.minecraft.commands.CommandSourceStack
 

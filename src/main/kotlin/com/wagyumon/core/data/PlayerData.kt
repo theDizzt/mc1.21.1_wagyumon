@@ -1,4 +1,4 @@
-package com.wagyumon.data
+package com.wagyumon.core.data
 
 import java.util.UUID
 

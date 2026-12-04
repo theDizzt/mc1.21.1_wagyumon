@@ -1,4 +1,4 @@
-package com.wagyumon.modules
+package com.wagyumon.feature.stats
 
 import com.cobblemon.mod.common.api.battles.model.actor.ActorType
 import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
@@ -6,11 +6,11 @@ import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent
 import com.cobblemon.mod.common.api.events.pokemon.evolution.EvolutionCompleteEvent
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.wagyumon.Messages
-import com.wagyumon.data.PlayerDataStore
-import com.wagyumon.data.StatKeys
-import com.wagyumon.module.ModuleManager
-import com.wagyumon.module.WagyumonModule
+import com.wagyumon.core.Messages
+import com.wagyumon.core.data.PlayerDataStore
+import com.wagyumon.core.data.StatKeys
+import com.wagyumon.core.module.ModuleManager
+import com.wagyumon.core.module.WagyumonModule
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.commands.arguments.EntityArgument

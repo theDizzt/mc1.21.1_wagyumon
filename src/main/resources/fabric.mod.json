@@ -3,13 +3,16 @@
   "id": "wagyumon",
   "version": "${version}",
   "name": "Wagyumon",
-  "description": "Wagyumon Cobblemon 서버용 확장 모드",
-  "authors": ["matchoi84"],
+  "description": "Wagyumon - Cobblemon 확장 모드 (서버 + 클라이언트)",
+  "authors": ["dizzt3942", "iamWagyu", "operaSeria", "matchoi84"],
   "license": "All-Rights-Reserved",
   "environment": "*",
   "entrypoints": {
     "main": [
       { "adapter": "kotlin", "value": "com.wagyumon.Wagyumon" }
+    ],
+    "client": [
+      { "adapter": "kotlin", "value": "com.wagyumon.client.WagyumonClient" }
     ]
   },
   "depends": {

@@ -35,39 +35,41 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
 - Fabric API
 - Fabric Language Kotlin
 
-서버 전용 기능 위주라 **클라이언트에는 이 모드가 없어도 접속 가능**합니다
-(메시지는 번역 키 대신 리터럴 텍스트를 사용합니다).
+서버와 클라이언트 **양쪽에 같은 jar 를 설치**합니다.
+현재는 레지스트리 콘텐츠(아이템/블록/엔티티)가 없어 클라이언트에 모드가 없어도 접속되지만,
+콘텐츠가 추가되면 클라이언트 설치가 필수가 됩니다.
 
 ## 구조
 
+Loom `splitEnvironmentSourceSets()` 로 소스셋을 나눕니다.
+`main` 은 `client` 를 참조할 수 없으므로, 클라이언트 전용 클래스를 서버 코드에서 실수로 쓰면 컴파일 단계에서 막힙니다.
+
 ```
-src/main/kotlin/com/wagyumon/
-├─ Wagyumon.kt                  진입점. 설정 로드 → 모듈 등록 → 이벤트/명령 등록
-├─ Messages.kt                  채팅 메시지 헬퍼 (접두사, 플레이스홀더, 공지)
-├─ config/
-│  ├─ WagyumonConfig.kt         config/wagyumon/config.json 스키마
-│  └─ ConfigManager.kt          로드/저장/리로드
-├─ cobblemon/
-│  ├─ CobblemonBridge.kt        Cobblemon API 헬퍼 (파티, PC, 포켓몬 생성/지급, 회복)
-│  ├─ CobblemonListener.kt      모듈이 받을 수 있는 Cobblemon 이벤트 목록
-│  └─ CobblemonHooks.kt         Cobblemon 이벤트 구독 → 활성 모듈에 전달
-├─ data/
-│  ├─ PlayerData.kt             플레이어별 데이터 (stats/flags 범용 맵)
-│  └─ PlayerDataStore.kt        world/wagyumon/players/<uuid>.json 저장/캐시
-├─ module/
-│  ├─ WagyumonModule.kt         기능 모듈 인터페이스
-│  └─ ModuleManager.kt          모듈 등록, 활성화 관리, 예외 격리
-├─ command/
-│  ├─ WagyumonCommands.kt       /wagyumon (/wm) 명령 트리
-│  └─ Permissions.kt            권한 검사 일원화 (현재 OP 레벨)
-└─ modules/                     실제 기능 (예제)
-   ├─ AnnouncerModule.kt        이로치/전설 포획 서버 공지
-   └─ StatsModule.kt            포획/승리/진화 통계 + /wagyumon stats
+src/
+├─ main/kotlin/com/wagyumon/          공통 + 서버 (데디케이티드 서버에서도 로드됨)
+│  ├─ Wagyumon.kt                    진입점. 설정 로드 → 모듈 등록 → 이벤트/명령 등록
+│  ├─ core/                          기반 계층 (특정 기능/모드에 의존하지 않음)
+│  │  ├─ Messages.kt                 채팅 메시지 헬퍼 (접두사, 플레이스홀더, 공지)
+│  │  ├─ config/                     config/wagyumon/config.json 스키마, 로드/저장/리로드
+│  │  ├─ data/                       플레이어별 데이터 (world/wagyumon/players/<uuid>.json)
+│  │  ├─ module/                     기능 모듈 인터페이스, 등록/활성화/예외 격리
+│  │  └─ command/                    /wagyumon (/wm) 명령 트리, 권한 검사
+│  ├─ compat/                        다른 모드 연동
+│  │  └─ cobblemon/                  Cobblemon API 헬퍼, 이벤트 구독 → 활성 모듈에 전달
+│  └─ feature/                       실제 기능 (기능마다 하위 패키지 하나)
+│     ├─ announcer/                  이로치/전설 포획 서버 공지
+│     └─ stats/                      포획/승리/진화 통계 + /wagyumon stats
+├─ main/resources/                   fabric.mod.json, data/ (데이터팩)
+├─ client/kotlin/com/wagyumon/client/  클라이언트 전용 (렌더러, GUI, HUD, 키바인드)
+│  └─ WagyumonClient.kt              클라이언트 진입점
+└─ client/resources/assets/wagyumon/ 모델, 텍스처, 언어 파일 (lang/ko_kr.json, en_us.json)
 ```
+
+의존 방향: `client → feature → compat → core` (아래 방향으로만 참조)
 
 ### 새 기능 추가하기
 
-1. `modules/` 에 `WagyumonModule` 을 구현하는 `object` 를 만듭니다.
+1. `feature/<기능>/` 에 `WagyumonModule` 을 구현하는 `object` 를 만듭니다. 클라이언트 쪽 코드(화면, 렌더러)는 `src/client/.../client/feature/<기능>/` 에 둡니다.
 2. 필요한 Cobblemon 이벤트 메서드(`onPokemonCaptured` 등)와 서버 이벤트(`onPlayerJoin` 등)를 override 합니다.
 3. `Wagyumon.kt` 의 `ModuleManager.register(...)` 에 추가합니다.
 4. 설정이 필요하면 `WagyumonConfig` 에 하위 설정 클래스를 추가합니다.

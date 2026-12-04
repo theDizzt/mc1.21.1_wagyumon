@@ -1,10 +1,10 @@
-package com.wagyumon.config
+package com.wagyumon.core.config
 
 import com.google.gson.GsonBuilder
 import com.wagyumon.Wagyumon
-import net.fabricmc.loader.api.FabricLoader
 import java.nio.file.Files
 import java.nio.file.Path
+import net.fabricmc.loader.api.FabricLoader
 
 object ConfigManager {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()

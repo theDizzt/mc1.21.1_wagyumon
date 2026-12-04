@@ -26,6 +26,18 @@ repositories {
 }
 
 loom {
+    // main = 공통 + 서버 코드, client = 클라이언트 전용 코드.
+    // main 에서 client 클래스(Minecraft, Screen 등)를 참조하면 컴파일 단계에서 막힌다.
+    // (데디케이티드 서버에서 ClassNotFoundException 으로 크래시 나는 것을 방지)
+    splitEnvironmentSourceSets()
+
+    mods {
+        create(property("mod_id") as String) {
+            sourceSet(sourceSets["main"])
+            sourceSet(sourceSets["client"])
+        }
+    }
+
     // Cobblemon 소스/예제와 동일한 Mojang 매핑을 사용 (ServerPlayer, Component 등)
     runs {
         named("server") {

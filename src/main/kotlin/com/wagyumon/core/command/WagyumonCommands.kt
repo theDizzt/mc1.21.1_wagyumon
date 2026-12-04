@@ -1,12 +1,12 @@
-package com.wagyumon.command
+package com.wagyumon.core.command
 
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.StringArgumentType
-import com.wagyumon.Messages
 import com.wagyumon.Wagyumon
-import com.wagyumon.cobblemon.CobblemonBridge
-import com.wagyumon.config.ConfigManager
-import com.wagyumon.module.ModuleManager
+import com.wagyumon.compat.cobblemon.CobblemonBridge
+import com.wagyumon.core.Messages
+import com.wagyumon.core.config.ConfigManager
+import com.wagyumon.core.module.ModuleManager
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.commands.CommandSourceStack

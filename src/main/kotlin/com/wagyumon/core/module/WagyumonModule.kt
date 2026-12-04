@@ -1,7 +1,7 @@
-package com.wagyumon.module
+package com.wagyumon.core.module
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.wagyumon.cobblemon.CobblemonListener
+import com.wagyumon.compat.cobblemon.CobblemonListener
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer

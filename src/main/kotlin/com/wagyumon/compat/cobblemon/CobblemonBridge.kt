@@ -1,4 +1,4 @@
-package com.wagyumon.cobblemon
+package com.wagyumon.compat.cobblemon
 
 import com.cobblemon.mod.common.Cobblemon
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties

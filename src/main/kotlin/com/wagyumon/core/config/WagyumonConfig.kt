@@ -1,4 +1,4 @@
-package com.wagyumon.config
+package com.wagyumon.core.config
 
 /**
  * config/wagyumon/config.json 에 저장되는 설정.

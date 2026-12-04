@@ -1,12 +1,12 @@
 package com.wagyumon
 
-import com.wagyumon.cobblemon.CobblemonHooks
-import com.wagyumon.command.WagyumonCommands
-import com.wagyumon.config.ConfigManager
-import com.wagyumon.data.PlayerDataStore
-import com.wagyumon.module.ModuleManager
-import com.wagyumon.modules.AnnouncerModule
-import com.wagyumon.modules.StatsModule
+import com.wagyumon.compat.cobblemon.CobblemonHooks
+import com.wagyumon.core.command.WagyumonCommands
+import com.wagyumon.core.config.ConfigManager
+import com.wagyumon.core.data.PlayerDataStore
+import com.wagyumon.core.module.ModuleManager
+import com.wagyumon.feature.announcer.AnnouncerModule
+import com.wagyumon.feature.stats.StatsModule
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents

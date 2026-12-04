@@ -1,15 +1,15 @@
-package com.wagyumon.data
+package com.wagyumon.core.data
 
 import com.google.gson.GsonBuilder
 import com.wagyumon.Wagyumon
-import net.minecraft.server.MinecraftServer
-import net.minecraft.server.level.ServerPlayer
-import net.minecraft.world.level.storage.LevelResource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.level.storage.LevelResource
 
 /**
  * 월드 폴더(world/wagyumon/players/<uuid>.json)에 플레이어 데이터를 저장한다.
