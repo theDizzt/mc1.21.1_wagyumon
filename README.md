@@ -19,18 +19,29 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).
 
 ```bash
-./gradlew build        # build/libs/wagyumon-<버전>.jar
 ./gradlew runServer    # run/server 에서 Cobblemon 포함 개발 서버 실행 (최초 1회 run/server/eula.txt 에서 eula=true 로 동의 필요)
 ./gradlew runClient    # run/client 에서 클라이언트 실행 (접속 테스트용)
+./gradlew exportJar    # 릴리스 빌드 → dist/wagyumon_1.21.1_u<업데이트>_<yyMMdd>.jar
 ```
 
 IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Minecraft Server/Client)을 만들어 줍니다.
+
+### 릴리스 빌드 (`export-jar.bat`)
+
+`export-jar.bat` 을 더블클릭하면 JDK 21 을 자동으로 찾아 빌드하고, 진행 막대와 함께 jar 를 `dist/` 로 내보낸 뒤 mods 폴더에 설치합니다.
+
+- **업데이트 번호**: `version.properties` 의 `update` 는 마지막으로 성공한 릴리스 번호입니다. 빌드는 `update + 1` 을 사용하고, **성공했을 때만** 번호가 저장됩니다 (`build`, `exportJar`. `runServer`/`runClient`/컴파일은 번호를 올리지 않습니다).
+- **버전 형식**: 모드 버전 `<업데이트>.<yyMMdd>` (예: `3.261204`), 파일 `wagyumon_1.21.1_u3_261204.jar` (날짜는 한국 시간 기준).
+- **번호 직접 지정**: `./gradlew exportJar -PreleaseUpdate=10` (마지막 번호보다 커야 함).
+- **자동 설치**: `export-paths.example.json` 을 `export-paths.json` 으로 복사하고 `serverMods` / `instanceMods` 에 mods 폴더의 절대 경로를 적습니다 (빈 값이면 건너뜀, 이 파일은 git 에 올라가지 않음). 기존 Wagyumon jar 만 교체하며, 이전 jar 는 `mods/.wagyumon-backups/` 에 보관됩니다.
+- **JDK 탐색 순서**: `JDK21_HOME` → `JAVA_HOME` → `C:\Program Files\Java\jdk-21*` 등.
+- 전체 Gradle 로그는 `build/export-jar.log`, 배너 아트는 `art.txt` 입니다.
 
 ### 서버 배포
 
 `mods/` 폴더에 다음을 넣습니다.
 
-- `wagyumon-*.jar` (이 모드)
+- `wagyumon_1.21.1_u*.jar` (이 모드, `dist/` 에서)
 - Cobblemon (Fabric) 1.8.4 이상
 - Fabric API
 - Fabric Language Kotlin

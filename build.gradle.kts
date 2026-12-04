@@ -1,21 +1,41 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Properties
 
 plugins {
     id("fabric-loom")
     kotlin("jvm")
 }
 
-val modVersion = property("mod_version") as String
+val modId = property("mod_id") as String
 val minecraftVersion = property("minecraft_version") as String
 val cobblemonVersion = property("cobblemon_version") as String
 val loaderVersion = property("loader_version") as String
 val fabricKotlinVersion = property("fabric_kotlin_version") as String
 
-version = "$modVersion+mc$minecraftVersion"
+// ── 릴리스 버전 ──────────────────────────────────────────────────────────────
+// version.properties 의 update 는 "마지막으로 성공한 릴리스 빌드 번호" 이고, 이번 빌드는 +1 을 쓴다.
+// 버전 = <업데이트>.<yyMMdd>  (예: 3.261204),  jar = wagyumon_1.21.1_u3_261204.jar
+// 번호를 직접 정하려면: ./gradlew exportJar -PreleaseUpdate=10  (마지막 번호보다 커야 함)
+val versionState = file("version.properties")
+val lastUpdate = Properties().apply { versionState.inputStream().use { load(it) } }.getProperty("update").trim().toInt()
+val nextUpdate = (findProperty("releaseUpdate") as String?)?.trim()?.toInt() ?: (lastUpdate + 1)
+if (nextUpdate <= lastUpdate) {
+    throw GradleException("releaseUpdate($nextUpdate) 는 마지막 성공 릴리스($lastUpdate) 보다 커야 합니다")
+}
+val releaseDate: String = LocalDate.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ofPattern("yyMMdd"))
+val releaseName = "u${nextUpdate}_$releaseDate"
+val releaseJarName = "${modId}_${minecraftVersion}_$releaseName.jar"
+
+version = "$nextUpdate.$releaseDate"
 group = property("maven_group") as String
 
 base {
-    archivesName.set(property("mod_id") as String)
+    archivesName.set(modId)
 }
 
 repositories {
@@ -32,7 +52,7 @@ loom {
     splitEnvironmentSourceSets()
 
     mods {
-        create(property("mod_id") as String) {
+        create(modId) {
             sourceSet(sourceSets["main"])
             sourceSet(sourceSets["client"])
         }
@@ -89,4 +109,32 @@ tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
 
+// ── 릴리스 jar / 내보내기 ────────────────────────────────────────────────────
+// 배포용 jar 는 remapJar 결과물 (build/libs). dev jar(build/devlibs)·sources jar 는 내보내지 않는다.
+tasks.remapJar {
+    archiveFileName.set(releaseJarName)
+}
 
+// 성공한 릴리스 빌드(build / exportJar)만 업데이트 번호를 올린다. 컴파일·runServer·runClient 는 올리지 않는다.
+fun commitRelease() {
+    val temp = file("version.properties.tmp")
+    temp.writeText("# Last successful release build. The next build uses this number + 1.\nupdate=$nextUpdate\n", Charsets.UTF_8)
+    Files.move(temp.toPath(), versionState.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    logger.lifecycle("Release $releaseName: saved update counter $nextUpdate")
+}
+
+tasks.named("build") {
+    doLast { if (!gradle.taskGraph.hasTask(":exportJar")) commitRelease() }
+}
+
+tasks.register<Copy>("exportJar") {
+    group = "build"
+    description = "빌드 후 설치용 모드 jar 를 dist 로 복사한다."
+    dependsOn("build")
+    from(tasks.remapJar.flatMap { it.archiveFile })
+    into(layout.projectDirectory.dir("dist"))
+    doLast {
+        commitRelease()
+        file("dist/latest-export.txt").writeText(releaseJarName + "\n", Charsets.UTF_8)
+    }
+}

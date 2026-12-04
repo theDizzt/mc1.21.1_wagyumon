@@ -1,0 +1,57 @@
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+title Wagyumon - Export JAR
+set "RESULT=1"
+set "BUILD_JAVA_HOME="
+pushd "%~dp0"
+if errorlevel 1 exit /b 1
+
+if defined JDK21_HOME call :checkJava "%JDK21_HOME%"
+if not defined BUILD_JAVA_HOME if defined JAVA_HOME call :checkJava "%JAVA_HOME%"
+if not defined BUILD_JAVA_HOME call :checkJava "%ProgramFiles%\Java\jdk-21"
+if not defined BUILD_JAVA_HOME for /d %%J in ("%ProgramFiles%\Java\jdk-21*" "%ProgramFiles%\Eclipse Adoptium\jdk-21*" "%ProgramFiles%\Microsoft\jdk-21*" "%USERPROFILE%\.jdks\*21*") do call :checkJava "%%~fJ"
+if not defined BUILD_JAVA_HOME goto :noJava
+
+set "JAVA_HOME=%BUILD_JAVA_HOME%"
+rem Banner, Gradle progress bar and mods-folder install all run in scripts\export-jar.ps1.
+rem Full Gradle output is written to build\export-jar.log.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\export-jar.ps1" -ConfigPath "%~dp0export-paths.json"
+if errorlevel 2 goto :installFailed
+if errorlevel 1 goto :buildFailed
+
+set "RESULT=0"
+echo   Java 21: "%JAVA_HOME%"
+echo   Restart the server and client to load the new version.
+goto :finish
+
+:noJava
+echo ERROR: Java 21 JDK was not found.
+echo Install a Java 21 JDK or set JDK21_HOME to its installation folder.
+goto :finish
+
+:buildFailed
+echo.
+echo ERROR: Build or export failed. See the error messages above.
+echo Existing files in dist may be from an earlier successful build.
+goto :finish
+
+:installFailed
+echo.
+echo ERROR: The JAR was built, but installation did not complete. See the error above.
+echo Close Minecraft and the server before retrying scripts\install-exported-jar.ps1.
+goto :finish
+
+:finish
+popd
+if /i not "%~1"=="--no-pause" pause
+endlocal & exit /b %RESULT%
+
+:checkJava
+if defined BUILD_JAVA_HOME exit /b
+if not exist "%~1\bin\java.exe" exit /b
+if not exist "%~1\bin\javac.exe" exit /b
+if not exist "%~1\release" exit /b
+set "DETECTED_JAVA_VERSION="
+for /f "usebackq tokens=1,* delims==" %%A in ("%~1\release") do if "%%A"=="JAVA_VERSION" set "DETECTED_JAVA_VERSION=%%~B"
+if "%DETECTED_JAVA_VERSION:~0,3%"=="21." set "BUILD_JAVA_HOME=%~1"
+exit /b
