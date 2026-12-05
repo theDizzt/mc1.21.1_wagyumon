@@ -1,0 +1,8 @@
+{
+  "providers": [
+    { "type": "ttf", "file": "wagyumon:hakgyoansim_edge.ttf", "shift": [0, 0], "size": 9, "oversample": 10 },
+    { "type": "ttf", "file": "wagyumon:wagyumon_sans_bold.ttf", "shift": [0, 0], "size": 9, "oversample": 10 },
+    { "type": "reference", "id": "minecraft:include/default" },
+    { "type": "reference", "id": "minecraft:include/unifont" }
+  ]
+}

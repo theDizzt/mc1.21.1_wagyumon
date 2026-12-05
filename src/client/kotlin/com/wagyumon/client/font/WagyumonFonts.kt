@@ -29,6 +29,10 @@ object WagyumonFonts {
     @JvmField
     val BOLD: ResourceLocation = Wagyumon.id("bold")
 
+    /** 지역 타이틀·시작 화면용 장식 글꼴 (학교안심 엣지, scripts/make_title_font.py) */
+    @JvmField
+    val TITLE: ResourceLocation = Wagyumon.id("title")
+
     private val DEFAULT_FONT_DEFINITION: ResourceLocation =
         ResourceLocation.withDefaultNamespace("font/default.json")
 

@@ -7,6 +7,8 @@ import com.cobblemon.mod.common.client.gui.pokedex.PokedexGUI;
 import com.cobblemon.mod.common.pokemon.Species;
 import com.wagyumon.client.mixin.PokedexGUIAccessor;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashMap;
@@ -21,6 +23,7 @@ import java.util.Map;
  * - 도감에서 회화지방 A/B 를 보고 있으면 그 도감 안의 순번.
  * - 그 밖의 모든 곳(요약 화면, 스타팅 선택 등)은 회화 도감 순번: 회화지방 A 에 있으면 A 순번,
  *   없고 B 에 있으면 B 순번. 어느 회화 도감에도 없으면 전국도감 번호.
+ * - 번호는 3자리로 채우고, 도감 화면에서는 부록 도감(B) 순번을 노란색으로 그린다.
  */
 public final class DexNumbering {
     private static final ResourceLocation HOEHWA_A = ResourceLocation.fromNamespaceAndPath("wagyumon", "hoehwa_a");
@@ -31,18 +34,43 @@ public final class DexNumbering {
 
     private DexNumbering() {}
 
+    /** 표시 번호 자리수. 회화 도감은 400 칸이 넘지 않으므로 3자리. */
+    public static final int DIGITS = 3;
+    /** 부록 도감(회화지방 B) 번호 색. 본 도감과 전국 번호는 흰색. */
+    public static final int APPENDIX_COLOR = 0xFFE14D;
+
+    /** 화면에 보이는 번호와 그 번호가 부록 도감(B) 순번인지. */
+    public record Shown(int number, boolean appendix) {}
+
     public static int number(Species species) {
+        return shown(species).number();
+    }
+
+    public static Shown shown(Species species) {
         ResourceLocation id = species.getResourceIdentifier();
         if (Minecraft.getInstance().screen instanceof PokedexGUI gui) {
             ResourceLocation region = selectedRegion((PokedexGUIAccessor) (Object) gui);
-            if (region != null && !region.getNamespace().equals("wagyumon")) return species.getNationalPokedexNumber();
+            if (region != null && !region.getNamespace().equals("wagyumon")) return new Shown(species.getNationalPokedexNumber(), false);
             Integer inSelected = region == null ? null : numberIn(region, id);
-            if (inSelected != null) return inSelected;
+            if (inSelected != null) return new Shown(inSelected, HOEHWA_B.equals(region));
         }
         Integer a = numberIn(HOEHWA_A, id);
-        if (a != null) return a;
+        if (a != null) return new Shown(a, false);
         Integer b = numberIn(HOEHWA_B, id);
-        return b != null ? b : species.getNationalPokedexNumber();
+        return b != null ? new Shown(b, true) : new Shown(species.getNationalPokedexNumber(), false);
+    }
+
+    /** 3자리로 채운 번호 (999 를 넘으면 그대로). */
+    public static String pad(int number) {
+        String s = String.valueOf(number);
+        return s.length() >= DIGITS ? s : "0".repeat(DIGITS - s.length()) + s;
+    }
+
+    /** 도감 화면용 번호 텍스트: 3자리, 부록 도감이면 노란색. */
+    public static MutableComponent label(Species species) {
+        Shown shown = shown(species);
+        return Component.literal(pad(shown.number()))
+                .withStyle(style -> style.withColor(shown.appendix() ? APPENDIX_COLOR : 0xFFFFFF));
     }
 
     private static ResourceLocation selectedRegion(PokedexGUIAccessor gui) {

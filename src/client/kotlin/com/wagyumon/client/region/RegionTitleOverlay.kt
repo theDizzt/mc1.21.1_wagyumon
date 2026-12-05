@@ -1,10 +1,11 @@
 package com.wagyumon.client.region
 
+import com.wagyumon.client.font.LogoText
+import com.wagyumon.client.font.WagyumonFonts
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.region.RegionTitlePayload
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
-import net.minecraft.ChatFormatting
 import net.minecraft.Util
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
@@ -25,6 +26,7 @@ import kotlin.math.sin
  * 타임라인 (ms):
  *  - 0~450     띠가 가운데에서 좌우로 펼쳐지고 장식선이 뻗어 나감
  *  - 250~      지역 이름이 한 글자씩 아래에서 떠오름 (글자당 55ms)
+ *              글꼴은 학교안심 엣지, 효과는 와규몬스터 로고 (은빛 테두리 + 하늘-보라 그라데이션) → LogoText
  *  - 이름 완성 후 빛줄기가 이름 위를 지나감
  *  - 설명 → 곡 정보가 차례로 페이드인, 띠 주변에 반짝이가 떠오름
  *  - 4600~5600 전체가 위로 살짝 떠오르며 사라짐
@@ -41,9 +43,9 @@ object RegionTitleOverlay {
     private const val SPARKLES = 18
 
     private class Active(val payload: RegionTitlePayload, val start: Long) {
-        val name: Component = Component.literal(payload.name).withStyle(ChatFormatting.BOLD)
+        val name: Component = Component.literal(payload.name).withStyle { it.withFont(WagyumonFonts.TITLE) }
         val letters: List<Component> = payload.name.codePoints().toArray()
-            .map { Component.literal(String(Character.toChars(it))).withStyle(ChatFormatting.BOLD) }
+            .map { Component.literal(String(Character.toChars(it))).withStyle { s -> s.withFont(WagyumonFonts.TITLE) } }
         var chimed = 0
     }
 
@@ -80,7 +82,7 @@ object RegionTitleOverlay {
         val nameH = (font.lineHeight * nameScale).roundToInt()
         val hasDesc = state.payload.description.isNotBlank()
         val hasSong = state.payload.song.isNotBlank()
-        val bandH = 14 + nameH + (if (hasDesc) 13 else 0) + (if (hasSong) 12 else 0) + 6
+        val bandH = 18 + nameH + (if (hasDesc) 13 else 0) + (if (hasSong) 12 else 0) + 6
         val centerY = (h * 0.22f).roundToInt() - rise.roundToInt()
         val top = centerY - bandH / 2
         val bottom = top + bandH
@@ -107,29 +109,40 @@ object RegionTitleOverlay {
 
         // 지역 이름: 한 글자씩
         val nameW = font.width(state.name) * nameScale
-        val nameY = top + 9f
+        val nameY = top + 11f
         val pose = graphics.pose()
-        var x = cx - nameW / 2f
-        state.letters.forEachIndexed { i, letter ->
-            val p = clamp01((t - LETTER_START_MS - i * LETTER_STEP_MS) / LETTER_MS)
-            val letterW = font.width(letter) * nameScale
-            if (p > 0f) {
-                val alpha = (255 * easeOutCubic(p) * fade).roundToInt()
-                val dy = (1f - easeOutBack(p)) * 8f
-                pose.pushPose()
-                pose.translate(x, nameY + dy, 0f)
-                pose.scale(nameScale, nameScale, 1f)
-                // 강조색 테두리 광채
-                val glow = argb(alpha / 3, accent)
-                if (alpha / 3 > 4) for ((ox, oy) in GLOW) graphics.drawString(font, letter, ox, oy, glow, false)
-                if (alpha > 4) graphics.drawString(font, letter, 0, 0, argb(alpha, 0xFFFFFF), true)
-                pose.popPose()
+        val box = LogoText.Box(cx - nameW / 2f, nameY, cx + nameW / 2f, nameY + nameH)
+        // 후광: 이름이 완성될 때 한 번 환하게 피었다가, 이후 천천히 숨 쉬듯 일렁인다.
+        val bloomAt = LETTER_START_MS + state.letters.size * LETTER_STEP_MS + LETTER_MS * 0.6f
+        val bloom = clamp01((t - bloomAt) / 500f)
+        val glow = 0.85f + 0.55f * sin(bloom * PI).toFloat() + 0.12f * sin(t / 420.0).toFloat()
+        // 층(그림자 → 크롬 테두리 → 안쪽 테두리 → 채움)마다 모든 글자를 그리고 flush 해서 순서를 지킨다.
+        for (layer in LogoText.LAYERS) {
+            var x = cx - nameW / 2f
+            state.letters.forEachIndexed { i, letter ->
+                val p = clamp01((t - LETTER_START_MS - i * LETTER_STEP_MS) / LETTER_MS)
+                if (p > 0f) {
+                    val dy = (1f - easeOutBack(p)) * 8f
+                    pose.pushPose()
+                    pose.translate(x, nameY + dy, 0f)
+                    pose.scale(nameScale, nameScale, 1f)
+                    LogoText.draw(graphics, font, letter, layer, box, easeOutCubic(p) * fade, glow)
+                    pose.popPose()
+                }
+                x += font.width(letter) * nameScale
             }
-            x += letterW
+            graphics.flush()
         }
 
         // 빛줄기: 이름이 다 나온 뒤 한 번 지나감
         val nameDone = LETTER_START_MS + state.letters.size * LETTER_STEP_MS + LETTER_MS * 0.6f
+        // 이름 끝의 별 (로고 오른쪽 별): 이름이 완성되면 튀어나와 반짝인다
+        val star = clamp01((t - nameDone) / 380f)
+        if (star > 0f) {
+            val size = (nameH * 0.42f + 2f * sin(t / 160.0).toFloat()) * easeOutBack(star)
+            drawStar(graphics, cx + nameW / 2f + nameH * 0.3f, nameY + nameH * 0.42f, size, 0xC56BFF, easeOutCubic(star) * fade)
+        }
+
         val sweep = clamp01((t - nameDone) / 700f)
         if (sweep in 0.001f..0.999f) {
             val left = (cx - nameW / 2f - 12).roundToInt()
@@ -163,7 +176,28 @@ object RegionTitleOverlay {
         }
     }
 
-    private val GLOW = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+    /** 네 꼭짓점 별: 가운데 흰빛, 끝으로 갈수록 [color] 로 가늘어진다. */
+    private fun drawStar(g: GuiGraphics, x: Float, y: Float, size: Float, color: Int, alpha: Float) {
+        if (size < 1f || alpha <= 0.02f) return
+        val cxI = x.roundToInt(); val cyI = y.roundToInt()
+        val n = size.roundToInt()
+        for (d in 0..n) {
+            val k = d / size
+            val half = ((1f - k) * size * 0.22f).roundToInt()
+            val a = (255 * alpha * (1f - k * 0.6f)).roundToInt()
+            val c = argb(a, if (k < 0.35f) 0xFFFFFF else color)
+            g.fill(cxI - half, cyI - d, cxI + half + 1, cyI - d + 1, c)
+            g.fill(cxI - half, cyI + d, cxI + half + 1, cyI + d + 1, c)
+            g.fill(cxI - d, cyI - half, cxI - d + 1, cyI + half + 1, c)
+            g.fill(cxI + d, cyI - half, cxI + d + 1, cyI + half + 1, c)
+        }
+        // 은은한 광채
+        val glow = (size * 0.9f).roundToInt()
+        for (r in glow downTo 1 step 2) {
+            val a = (40 * alpha * (1f - r.toFloat() / glow)).roundToInt()
+            if (a > 0) g.fill(cxI - r, cyI - r / 3, cxI + r + 1, cyI + r / 3 + 1, argb(a, color))
+        }
+    }
 
     private fun playChimes(mc: Minecraft, state: Active, t: Float) {
         if (!state.payload.chime) return
