@@ -17,6 +17,9 @@ import net.minecraft.util.valueproviders.ConstantFloat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.ByteBuffer;
+import java.io.IOException;
+import javax.sound.sampled.AudioFormat;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -25,17 +28,22 @@ public final class RegionMusicSound extends AbstractTickableSoundInstance {
     private final Path file;
     private final float targetVolume;
     private final int fadeTicks;
+    private final double loopStartSeconds;
+    private final double loopEndSeconds;
     private int age;
     private int fadeOutRemaining = -1;
     private int fadeOutLength;
     private float fadeOutVolume;
     private volatile boolean streamFailed;
 
-    public RegionMusicSound(ResourceLocation event, Path file, float volume, int fadeTicks, boolean loop) {
+    public RegionMusicSound(ResourceLocation event, Path file, float volume, int fadeTicks, boolean loop,
+                            double loopStartSeconds, double loopEndSeconds) {
         super(SoundEvent.createVariableRangeEvent(event), SoundSource.MUSIC, RandomSource.create());
         this.file = file;
         this.targetVolume = volume;
         this.fadeTicks = fadeTicks;
+        this.loopStartSeconds = loopStartSeconds;
+        this.loopEndSeconds = loopEndSeconds;
         this.volume = fadeTicks == 0 ? volume : 0;
         this.pitch = 1;
         this.looping = loop;
@@ -61,6 +69,9 @@ public final class RegionMusicSound extends AbstractTickableSoundInstance {
             try {
                 var input = Files.newInputStream(file);
                 try {
+                    if (repeat && loopEndSeconds > 0) {
+                        return new SectionLoopAudioStream(new JOrbisAudioStream(input), loopStartSeconds, loopEndSeconds);
+                    }
                     return repeat ? new LoopingAudioStream(JOrbisAudioStream::new, input) : new JOrbisAudioStream(input);
                 } catch (Exception error) {
                     input.close();
@@ -69,7 +80,20 @@ public final class RegionMusicSound extends AbstractTickableSoundInstance {
             } catch (Exception error) {
                 throw new CompletionException(error);
             }
-        }).whenComplete((stream, error) -> { if (error != null) streamFailed = true; });
+        }).thenApply(this::monitorFailures)
+                .whenComplete((stream, error) -> { if (error != null) streamFailed = true; });
+    }
+
+    // Errors such as an end point beyond EOF happen during reads, after the future completed.
+    private AudioStream monitorFailures(AudioStream delegate) {
+        return new AudioStream() {
+            @Override public AudioFormat getFormat() { return delegate.getFormat(); }
+            @Override public ByteBuffer read(int bytes) throws IOException {
+                try { return delegate.read(bytes); }
+                catch (IOException | RuntimeException error) { streamFailed = true; throw error; }
+            }
+            @Override public void close() throws IOException { delegate.close(); }
+        };
     }
 
     public boolean hasStreamFailed() { return streamFailed; }

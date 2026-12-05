@@ -65,7 +65,8 @@ def convert(server: Path) -> tuple[dict, dict]:
     }
     music_config = {"schemaVersion": 1, "tracks": [
         {"id": music_id, "title": "", "gameTitle": "", "file": f"{music_id}.ogg",
-         "introFile": "", "volume": 0.3, "fadeTicks": 30, "loop": True}
+         "introFile": "", "volume": 0.3, "fadeTicks": 10, "loop": True,
+         "loopStartSeconds": 0, "loopEndSeconds": 0}
         for music_id in music_ids
     ]}
     return region_config, music_config

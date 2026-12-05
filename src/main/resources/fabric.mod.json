@@ -16,6 +16,7 @@
     ]
   },
   "mixins": [
+    "wagyumon.mixins.json",
     { "config": "wagyumon.client.mixins.json", "environment": "client" }
   ],
   "depends": {

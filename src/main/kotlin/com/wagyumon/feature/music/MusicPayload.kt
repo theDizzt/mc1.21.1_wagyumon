@@ -10,17 +10,19 @@ data class MusicPayload(val layer: String, val track: MusicTrack?) : CustomPacke
     override fun type() = TYPE
 
     companion object {
-        val TYPE: CustomPacketPayload.Type<MusicPayload> = WagyumonNetwork.type("music")
+        // New channel prevents older clients from decoding the extended wire layout.
+        val TYPE: CustomPacketPayload.Type<MusicPayload> = WagyumonNetwork.type("music_v2")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, MusicPayload> {
             override fun decode(buffer: RegistryFriendlyByteBuf): MusicPayload {
                 val layer = buffer.readUtf(16)
-                require(layer == "region" || layer == "preview") { "Unknown music layer" }
+                require(layer in setOf("region", "preview", "wild", "victory_theme")) { "Unknown music layer" }
                 val track = if (!buffer.readBoolean()) null else MusicTrack(
                     id = buffer.readUtf(64), title = buffer.readUtf(256), sound = buffer.readUtf(256),
                     introSound = buffer.readUtf(256), volume = buffer.readFloat(),
                     fadeTicks = buffer.readVarInt(), loop = buffer.readBoolean(),
                     file = buffer.readUtf(100), introFile = buffer.readUtf(100),
                     gameTitle = buffer.readUtf(256),
+                    loopStartSeconds = buffer.readDouble(), loopEndSeconds = buffer.readDouble(),
                 ).also(MusicTrack::validate)
                 if (track != null) require(listOf(track.file, track.introFile).all {
                     it.isEmpty() || it.matches(Regex("[a-f0-9]{64}"))
@@ -37,6 +39,7 @@ data class MusicPayload(val layer: String, val track: MusicTrack?) : CustomPacke
                     buffer.writeFloat(it.volume); buffer.writeVarInt(it.fadeTicks); buffer.writeBoolean(it.loop)
                     buffer.writeUtf(it.file, 100); buffer.writeUtf(it.introFile, 100)
                     buffer.writeUtf(it.gameTitle, 256)
+                    buffer.writeDouble(it.loopStartSeconds); buffer.writeDouble(it.loopEndSeconds)
                 }
             }
         }

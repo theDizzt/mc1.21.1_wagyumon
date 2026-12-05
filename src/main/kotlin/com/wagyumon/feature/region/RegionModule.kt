@@ -11,6 +11,8 @@ import com.wagyumon.core.network.WagyumonNetwork
 import com.wagyumon.feature.music.MusicPayload
 import com.wagyumon.feature.music.MusicTrack
 import com.wagyumon.feature.music.ServerAudioLibrary
+import com.wagyumon.feature.music.BattleVictoryPayload
+import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -32,6 +34,7 @@ object RegionModule : WagyumonModule {
 
     override fun onInitialize() {
         WagyumonNetwork.s2c(MusicPayload.TYPE, MusicPayload.CODEC)
+        WagyumonNetwork.s2c(BattleVictoryPayload.TYPE, BattleVictoryPayload.CODEC)
         WagyumonNetwork.s2c(RegionTitlePayload.TYPE, RegionTitlePayload.CODEC)
         ServerAudioLibrary.register()
     }
@@ -46,6 +49,8 @@ object RegionModule : WagyumonModule {
             leave(player)
             WagyumonNetwork.send(player, MusicPayload("region", null))
             WagyumonNetwork.send(player, MusicPayload("preview", null))
+            WagyumonNetwork.send(player, MusicPayload("wild", null))
+            WagyumonNetwork.send(player, MusicPayload("victory_theme", null))
         }
         states.clear()
         ServerAudioLibrary.clear()
@@ -68,6 +73,7 @@ object RegionModule : WagyumonModule {
         Wagyumon.server?.playerList?.players?.forEach {
             WagyumonNetwork.send(it, MusicPayload("preview", null))
             update(it, force = true)
+            syncBattleMusic(it)
         }
         Wagyumon.LOGGER.info("영역 {}개 / 음악 {}개 로드 (활성: {})", ordered.size, tracks.size, next.enabled)
         return true
@@ -77,8 +83,27 @@ object RegionModule : WagyumonModule {
         if (server.tickCount % config.checkIntervalTicks == 0) server.playerList.players.forEach { update(it) }
     }
 
-    override fun onPlayerJoin(player: ServerPlayer) { update(player, force = true) }
+    override fun onPlayerJoin(player: ServerPlayer) {
+        update(player, force = true)
+        syncBattleMusic(player)
+    }
     override fun onPlayerLeave(player: ServerPlayer) { leave(player) }
+
+    private fun syncBattleMusic(player: ServerPlayer) {
+        val enabled = ModuleManager.isEnabled(this) && config.enabled && config.musicEnabled
+        ServerAudioLibrary.send(player, "wild", if (enabled) tracks[config.battleMusic.wild] else null)
+        ServerAudioLibrary.send(player, "victory_theme", if (enabled) tracks[config.battleMusic.victory] else null)
+    }
+
+    override fun onBattleVictory(event: BattleVictoryEvent) {
+        if (!config.enabled || !config.musicEnabled || config.battleMusic.victory.isEmpty()) return
+        if (event.wasWildCapture && !config.battleMusic.victoryOnCapture) return
+        // Actual winning players only: no spectators, defeated players, or flee events.
+        val server = Wagyumon.server ?: return
+        event.winners.flatMap { it.getPlayerUUIDs() }.distinct().forEach { uuid ->
+            server.playerList.getPlayer(uuid)?.let { WagyumonNetwork.send(it, BattleVictoryPayload(event.battle.battleId)) }
+        }
+    }
 
     private fun leave(player: ServerPlayer) {
         ServerAudioLibrary.leave(player.uuid)

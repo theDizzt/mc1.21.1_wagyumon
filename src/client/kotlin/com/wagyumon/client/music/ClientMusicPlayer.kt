@@ -1,12 +1,11 @@
 package com.wagyumon.client.music
 
-import com.cobblemon.mod.common.client.CobblemonClient
-import com.cobblemon.mod.common.client.sound.BattleMusicController
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.music.AudioChunkPayload
 import com.wagyumon.feature.music.MusicPayload
 import com.wagyumon.feature.music.MusicTrack
+import com.wagyumon.feature.music.BattleVictoryPayload
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.Minecraft
@@ -24,14 +23,20 @@ object ClientMusicPlayer {
     private var age = 0
     private var retryTicks = 0
     private var battle = false
+    private var selectedContext = ""
     private val warned = mutableSetOf<String>()
 
     fun register() {
         WagyumonClientNetwork.receive(MusicPayload.TYPE) { payload, _ ->
             val track = payload.track
-            if (track == null) requests.remove(payload.layer) else requests[payload.layer] = track
+            if (payload.layer == "wild" || payload.layer == "victory_theme") {
+                ClientBattleMusic.theme(payload.layer, track)
+            } else if (track == null) requests.remove(payload.layer) else requests[payload.layer] = track
+            // Explicit reload/preview can retry after a decoder or invalid-loop failure.
+            if (finished && track != null && sameAudio(selected, track)) finished = false
         }
         WagyumonClientNetwork.receive(AudioChunkPayload.TYPE) { payload, _ -> ClientAudioCache.receive(payload) }
+        WagyumonClientNetwork.receive(BattleVictoryPayload.TYPE) { payload, _ -> ClientBattleMusic.won(payload.battleId) }
         ClientTickEvents.END_CLIENT_TICK.register(::tick)
         ClientPlayConnectionEvents.DISCONNECT.register { _, client -> clear(client) }
     }
@@ -41,20 +46,31 @@ object ClientMusicPlayer {
 
     private fun tick(client: Minecraft) {
         if (client.isPaused) return
+        try { updatePlayback(client) }
+        finally {
+            BattleMusicBridge.update(client, selectedContext.isNotEmpty() && !finished &&
+                (selected?.volume == 0f || (playing != null && playing?.hasStreamFailed() == false)))
+            if (client.level != null && (playing != null || selected == null)) ClientBattleMusic.prefetch()
+        }
+    }
+
+    private fun updatePlayback(client: Minecraft) {
         ClientAudioCache.tick()
         if (client.level == null || client.player == null) return
         val manager = client.soundManager
-        battle = CobblemonClient.battle != null || BattleMusicController.music?.let { manager.isActive(it) } == true
+        val choice = ClientBattleMusic.choose(client)
+        battle = choice.blockAmbient
         val muted = client.options.getSoundSourceVolume(SoundSource.MUSIC) == 0f ||
             client.options.getSoundSourceVolume(SoundSource.MASTER) == 0f
-        val desired = if (battle || muted) null else requests["preview"] ?: requests["region"]
+        val desired = if (muted) null else choice.track ?: if (battle) null else requests["preview"] ?: requests["region"]
+        val context = if (!muted && choice.track != null) choice.key else ""
         ClientAudioCache.pinned = (requests.values + listOfNotNull(selected)).flatMap { listOf(it.file, it.introFile) }
-            .filter(String::isNotEmpty).toSet()
+            .filter(String::isNotEmpty).toSet() + ClientBattleMusic.hashes()
         outgoing.removeAll {
             if (it.isStopped || !manager.isActive(it)) { manager.stop(it); true } else false
         }
 
-        if (!sameAudio(selected, desired)) {
+        if (!sameAudio(selected, desired) || selectedContext != context) {
             playing?.let {
                 it.fadeOut(if (battle) minOf(10, selected?.fadeTicks ?: 10) else selected?.fadeTicks ?: 10)
                 outgoing.add(it)
@@ -66,21 +82,31 @@ object ClientMusicPlayer {
             finished = false; retryTicks = 0; age = 0
         }
         selected = desired
-        if (desired == null || finished || desired.volume == 0f) return
+        selectedContext = context
+        if (desired == null || finished) return
+        if (desired.volume == 0f) {
+            ClientBattleMusic.completed(selectedContext)
+            return
+        }
         if (retryTicks > 0) { retryTicks--; return }
 
         playing?.let { sound ->
             age++
             if (sound.hasStreamFailed()) {
-                manager.stop(sound); playing = null; retryTicks = 200
-                warn(desired.id, "OGG Vorbis 디코딩 실패. 음원 형식을 확인하세요.")
+                manager.stop(sound); playing = null; finished = true
+                ClientBattleMusic.completed(selectedContext)
+                warn(desired.id, "음원/루프 재생 실패. OGG Vorbis 형식, 루프 끝 시간과 실제 곡 길이, 임시 디스크 공간을 확인하세요. 수정 후 /wm region reload")
                 return
             }
             // SoundEngine retains stopped instances for a short cleanup period.
             if (age <= 20 || manager.isActive(sound)) return
             manager.stop(sound)
             playing = null
-            if (intro) intro = false else if (!desired.loop) { finished = true; return }
+            if (intro) intro = false else if (!desired.loop) {
+                finished = true
+                ClientBattleMusic.completed(selectedContext)
+                return
+            }
             else { retryTicks = 20; return }
         }
 
@@ -98,11 +124,12 @@ object ClientMusicPlayer {
             return
         }
         val sound = RegionMusicSound(event, file, desired.volume, if (intro || desired.introFile.isEmpty() && desired.introSound.isEmpty()) desired.fadeTicks else 0,
-            !intro && desired.loop)
+            !intro && desired.loop, if (intro) 0.0 else desired.loopStartSeconds, if (intro) 0.0 else desired.loopEndSeconds)
         client.musicManager.stopPlaying()
         playing = sound
         age = 0
         manager.play(sound)
+        ClientBattleMusic.started(selectedContext)
     }
 
     private fun warn(id: String, message: String) {
@@ -115,5 +142,8 @@ object ClientMusicPlayer {
         playing = null; outgoing.clear(); requests.clear(); selected = null
         battle = false; finished = false; intro = false; age = 0; retryTicks = 0; warned.clear()
         ClientAudioCache.clear()
+        selectedContext = ""
+        ClientBattleMusic.clear()
+        BattleMusicBridge.clear()
     }
 }

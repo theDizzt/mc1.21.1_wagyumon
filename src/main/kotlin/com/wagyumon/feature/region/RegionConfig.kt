@@ -3,6 +3,7 @@ package com.wagyumon.feature.region
 import com.google.gson.GsonBuilder
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.feature.music.MusicTrack
+import com.wagyumon.feature.music.BattleMusicConfig
 import net.minecraft.resources.ResourceLocation
 import java.nio.file.Files
 
@@ -17,6 +18,7 @@ data class RegionConfig(
     val titleSound: Boolean = true,
     val musicEnabled: Boolean = true,
     @Transient val tracks: List<MusicTrack> = emptyList(),
+    @Transient val battleMusic: BattleMusicConfig = BattleMusicConfig(),
     val regions: List<RegionDefinition> = emptyList(),
 ) {
     fun validate() {
@@ -30,6 +32,7 @@ data class RegionConfig(
         require(tracks.map { it.id }.distinct().size == tracks.size) { "Duplicate music id" }
         require(regions.map { it.id }.distinct().size == regions.size) { "Duplicate region id" }
         val trackIds = tracks.map { it.id }.toSet()
+        battleMusic.validate(trackIds)
         for (region in regions) {
             require(region.id.matches(Regex("[a-z0-9_./-]{1,64}"))) { "Invalid region id: ${region.id}" }
             require(region.name.isNotBlank() && region.name.length <= 256 && region.description.length <= 512) {
@@ -49,7 +52,11 @@ object RegionConfigFile {
     val path get() = ConfigManager.configDir.resolve("regions.json")
     val musicPath get() = ConfigManager.configDir.resolve("music.json")
 
-    private data class MusicCatalog(val schemaVersion: Int = 1, val tracks: List<MusicTrack> = emptyList())
+    private data class MusicCatalog(
+        val schemaVersion: Int = 1,
+        val tracks: List<MusicTrack> = emptyList(),
+        val battle: BattleMusicConfig = BattleMusicConfig(),
+    )
 
     /** Validate everything before the caller replaces the active snapshot. Never rewrite user JSON. */
     fun read(): RegionConfig {
@@ -66,6 +73,6 @@ object RegionConfigFile {
         require(catalog.schemaVersion == 1) { "Unsupported music.json schemaVersion" }
         val config = Files.newBufferedReader(path).use { gson.fromJson(it, RegionConfig::class.java) }
         requireNotNull(config) { "regions.json must contain an object" }
-        return config.copy(tracks = catalog.tracks).also(RegionConfig::validate)
+        return config.copy(tracks = catalog.tracks, battleMusic = catalog.battle).also(RegionConfig::validate)
     }
 }

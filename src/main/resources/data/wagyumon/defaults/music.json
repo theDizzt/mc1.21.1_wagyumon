@@ -9,7 +9,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm02",
@@ -19,7 +21,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm03",
@@ -29,7 +33,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm04",
@@ -39,7 +45,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm06",
@@ -49,7 +57,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm07",
@@ -59,7 +69,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm08",
@@ -69,7 +81,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm10",
@@ -79,7 +93,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm11",
@@ -89,7 +105,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm12",
@@ -99,7 +117,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm19",
@@ -109,7 +129,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm20",
@@ -119,7 +141,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm21",
@@ -129,7 +153,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm23",
@@ -139,7 +165,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm24",
@@ -149,7 +177,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm25",
@@ -159,7 +189,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm26",
@@ -169,7 +201,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm27",
@@ -179,7 +213,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm28",
@@ -189,7 +225,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm29",
@@ -199,7 +237,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm30",
@@ -209,7 +249,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm32",
@@ -219,7 +261,9 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     },
     {
       "id": "bgm33",
@@ -229,7 +273,38 @@
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
-      "loop": true
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
+    },
+    {
+      "id": "bgm52",
+      "title": "야생 포켓몬 배틀",
+      "gameTitle": "포켓몬 선 vs 악",
+      "file": "bgm52.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
+    },
+    {
+      "id": "bgm53",
+      "title": "배틀 승리",
+      "gameTitle": "하나지방",
+      "file": "bgm53.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": false,
+      "loopStartSeconds": 0,
+      "loopEndSeconds": 0
     }
-  ]
+  ],
+  "battle": {
+    "wild": "bgm52",
+    "victory": "bgm53",
+    "victoryOnCapture": false
+  }
 }

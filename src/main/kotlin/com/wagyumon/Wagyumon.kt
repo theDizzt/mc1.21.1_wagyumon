@@ -51,6 +51,7 @@ object Wagyumon : ModInitializer {
     private fun registerLifecycle() {
         ServerLifecycleEvents.SERVER_STARTED.register { srv ->
             server = srv
+            com.wagyumon.compat.addon.ModPackOrder.warnIfNotApplied()
             PlayerDataStore.attach(srv)
             ModuleManager.forEachEnabled("serverStarted") { it.onServerStarted(srv) }
         }

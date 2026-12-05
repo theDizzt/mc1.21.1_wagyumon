@@ -25,6 +25,7 @@ final class Win32 {
     static final int IMN_SETOPENSTATUS = 0x0008;
     static final int IACE_DEFAULT = 0x0010;
     static final int IME_CMODE_NATIVE = 0x0001; // 한국어 IME 에서는 한글 모드
+    static final int IME_CMODE_FULLSHAPE = 0x0008; // 전각(ａｂｃ) 모드
     static final int NI_COMPOSITIONSTR = 0x0015;
     static final int CPS_CANCEL = 0x0004;
     static final int LANG_KOREAN = 0x12;

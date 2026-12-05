@@ -93,6 +93,7 @@ public final class ImeController {
             if (wanted) {
                 Win32.Imm32.INSTANCE.ImmAssociateContextEx(hwnd, null, Win32.IACE_DEFAULT);
                 if (korean) setHangul(rememberedHangul);
+                forceHalfShape();
                 hangul = readHangul();
             } else {
                 if (Boolean.TRUE.equals(textMode)) {
@@ -185,7 +186,10 @@ public final class ImeController {
                     }
                 }
                 case Win32.WM_IME_NOTIFY -> {
-                    if (wParam == Win32.IMN_SETCONVERSIONMODE || wParam == Win32.IMN_SETOPENSTATUS) hangul = readHangul();
+                    if (wParam == Win32.IMN_SETCONVERSIONMODE || wParam == Win32.IMN_SETOPENSTATUS) {
+                        forceHalfShape();
+                        hangul = readHangul();
+                    }
                 }
                 default -> {
                 }
@@ -251,7 +255,28 @@ public final class ImeController {
             Win32.Imm32.INSTANCE.ImmSetOpenStatus(context, true);
             if (Win32.Imm32.INSTANCE.ImmGetConversionStatus(context, conversion, sentence)) {
                 int mode = on ? conversion.getValue() | Win32.IME_CMODE_NATIVE : conversion.getValue() & ~Win32.IME_CMODE_NATIVE;
+                mode &= ~Win32.IME_CMODE_FULLSHAPE;
                 Win32.Imm32.INSTANCE.ImmSetConversionStatus(context, mode, sentence.getValue());
+            }
+        } finally {
+            Win32.Imm32.INSTANCE.ImmReleaseContext(hwnd, context);
+        }
+    }
+
+    /**
+     * 전각 모드(Shift+Space, Alt+= 등으로 켜짐)를 끈다. 켜진 채로 두면 영문·숫자·기호가 'ｗｈａｔ' 처럼
+     * 전각 문자로 입력되어 명령어도 인식되지 않는다. 마인크래프트 입력에서 전각은 쓸 일이 없으므로 항상 반각으로 고정한다.
+     * 바꾼 뒤 다시 오는 IMN_SETCONVERSIONMODE 에서는 비트가 이미 꺼져 있으므로 반복되지 않는다.
+     */
+    private static void forceHalfShape() {
+        Pointer context = Win32.Imm32.INSTANCE.ImmGetContext(hwnd);
+        if (context == null) return;
+        try {
+            IntByReference conversion = new IntByReference();
+            IntByReference sentence = new IntByReference();
+            if (Win32.Imm32.INSTANCE.ImmGetConversionStatus(context, conversion, sentence)
+                    && (conversion.getValue() & Win32.IME_CMODE_FULLSHAPE) != 0) {
+                Win32.Imm32.INSTANCE.ImmSetConversionStatus(context, conversion.getValue() & ~Win32.IME_CMODE_FULLSHAPE, sentence.getValue());
             }
         } finally {
             Win32.Imm32.INSTANCE.ImmReleaseContext(hwnd, context);
