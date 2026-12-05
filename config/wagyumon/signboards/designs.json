@@ -1,0 +1,44 @@
+{
+  "designs": [
+    {
+      "id": "default",
+      "text": "폐\n고\n물\n상",
+      "font": "a로케트.ttf",
+      "width": 1.0,
+      "height": 4.0,
+      "depth": 0.12,
+      "board": true,
+      "boardColor": "#101010",
+      "color": "#FFF4DC",
+      "emissive": true,
+      "vertical": true
+    },
+    {
+      "id": "surf_school",
+      "image": "surf_school.png",
+      "width": 1.0,
+      "height": 3.0,
+      "depth": 0.01,
+      "board": true,
+      "emissive": true
+    },
+    {
+      "id": "financial_fraud_prevention",
+      "image": "financial_fraud_prevention.png",
+      "width": 1.0,
+      "height": 3.0,
+      "depth": 0.01,
+      "board": true,
+      "emissive": true
+    },
+    {
+      "id": "prism_city_concert",
+      "image": "prism_city_concert.png",
+      "width": 1.0,
+      "height": 3.0,
+      "depth": 0.01,
+      "board": true,
+      "emissive": true
+    }
+  ]
+}
