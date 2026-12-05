@@ -2,6 +2,7 @@ package com.wagyumon.feature.spawn
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.wagyumon.feature.weather.WeatherType
 
 /**
  * region_spawns.json 형식. Cobblemon 런타임 없이 검사·변환할 수 있는 부분만 모았다 (테스트 대상).
@@ -10,6 +11,8 @@ import com.google.gson.JsonObject
  * - `habitat`: land(육상) / water(수중) / surface(수면) / seafloor(해저) / lava(용암 바닥) / air(공중).
  *   Cobblemon 의 `spawnablePositionType` 으로 바뀐다. air 는 Cobblemon 에 공중 위치가 없어서
  *   하늘이 보이는 지면(grounded + canSeeSky)에 스폰되고, 날 수 있는 포켓몬은 스스로 날아오른다.
+ * - `weather`: 이 날씨일 때만 스폰 (예: ["sandstorm"]). 영역 날씨(region_weather.json) 기준이고,
+ *   영역 날씨가 없는 곳에서는 월드 날씨(맑음/비/뇌우)로 판정한다.
  * - 생략 시 기본값: type=pokemon, bucket=common, id=wagyumon-<영역>-<번호>.
  */
 object RegionSpawnFormat {
@@ -27,7 +30,9 @@ object RegionSpawnFormat {
     private val REGION_ID = Regex("[a-z0-9_./-]{1,64}")
     private const val MAX_SPAWNS = 4096
 
-    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<JsonObject>)
+    /** [weather] 가 비어 있으면 날씨와 무관. */
+    data class Entry(val json: JsonObject, val weather: Set<WeatherType>)
+    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>)
     data class Parsed(val enabled: Boolean, val tables: List<Table>)
 
     /** 파일 전체를 검사한다. 잘못된 곳이 있으면 위치를 담은 [IllegalArgumentException]. */
@@ -46,22 +51,31 @@ object RegionSpawnFormat {
             require(spawns.isJsonArray) { "$regionId.spawns 는 배열이어야 합니다" }
             val converted = spawns.asJsonArray.mapIndexed { index, element ->
                 require(element.isJsonObject) { "$regionId.spawns[$index]: 객체여야 합니다" }
-                toCobblemon(regionId, index, element.asJsonObject)
+                val entry = element.asJsonObject
+                Entry(toCobblemon(regionId, index, entry), weatherOf("$regionId.spawns[$index]", entry))
             }
             total += converted.size
             Table(regionId, table.get("replaceDefault")?.asBoolean ?: true, converted)
         }
         require(total <= MAX_SPAWNS) { "스폰 항목이 너무 많습니다 ($total > $MAX_SPAWNS)" }
-        require(tables.flatMap { t -> t.spawns.map { it.get("id").asString } }.let { it.size == it.toSet().size }) {
+        require(tables.flatMap { t -> t.spawns.map { it.json.get("id").asString } }.let { it.size == it.toSet().size }) {
             "같은 스폰 id 가 여러 번 쓰였습니다"
         }
         return Parsed(enabled, tables)
+    }
+
+    private fun weatherOf(where: String, entry: JsonObject): Set<WeatherType> {
+        val value = entry.get("weather") ?: return emptySet()
+        val ids = if (value.isJsonArray) value.asJsonArray.map { it.asString } else listOf(value.asString)
+        require(ids.isNotEmpty()) { "$where.weather: 비어 있습니다" }
+        return ids.map { WeatherType.byId(it) ?: throw IllegalArgumentException("$where.weather: 알 수 없는 날씨 '$it' (${WeatherType.IDS})") }.toSet()
     }
 
     /** 한 항목을 Cobblemon 스폰 항목 JSON 으로 바꾼다. 원본은 건드리지 않는다. */
     fun toCobblemon(regionId: String, index: Int, entry: JsonObject): JsonObject {
         val where = "$regionId.spawns[$index]"
         val out = entry.deepCopy()
+        out.remove("weather")
         val pokemon = out.get("pokemon")
         require(pokemon != null && pokemon.isJsonPrimitive && pokemon.asString.isNotBlank()) { "$where: pokemon 이 비어 있습니다" }
 

@@ -6,9 +6,12 @@
   "client": [
     "BakedGlyphMixin",
     "EditBoxImeMixin",
+    "FogRendererWeatherMixin",
     "FontPixelSnapMixin",
     "FontTextureMixin",
     "KeyboardHandlerInvoker",
+    "LevelRendererWeatherMixin",
+    "LevelWeatherMixin",
     "LogoRendererMixin",
     "MinecraftFontScaleMixin",
     "MinecraftImeMixin",

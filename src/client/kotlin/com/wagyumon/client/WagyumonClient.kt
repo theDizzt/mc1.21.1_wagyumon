@@ -22,6 +22,7 @@ object WagyumonClient : ClientModInitializer {
         WagyumonClientNetwork.register()
         ClientMusicPlayer.register()
         RegionTitleOverlay.register()
+        com.wagyumon.client.weather.ClientWeather.register()
         com.wagyumon.client.editor.EditorClient.register()
         com.wagyumon.client.species.SpeciesClient.register()
         com.wagyumon.client.music.MusicEditorClient.register()

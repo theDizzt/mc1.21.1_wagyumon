@@ -45,6 +45,7 @@
 | `level` | | `"5"` 또는 `"3-7"` |
 | `bucket` | | 희귀도 등급: `common`(기본) / `uncommon` / `rare` / `ultra-rare` / `boss` |
 | `condition` / `anticondition` | | Cobblemon 스폰 조건 (시간대 `timeRange`, 날씨 `isRaining`, 밝기, 바이옴 등) |
+| `weather` | | 이 날씨일 때만 스폰. 예: `"sandstorm"`, `["rain", "thunder"]`. 영역 날씨([날씨 문서](REGION_WEATHER.md)) 기준, 영역 날씨가 없으면 월드 날씨(`clear`/`rain`/`thunder`) |
 | `id` | | 생략하면 `wagyumon-<영역>-<번호>` |
 
 그 밖의 Cobblemon 스폰 항목 키(`presets`, `weightMultiplier`, `heldItems`, `drops` 등)도 그대로 쓸 수 있습니다.

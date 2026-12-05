@@ -18,6 +18,8 @@ import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.WagyumonModule
 import com.wagyumon.feature.region.RegionDefinition
 import com.wagyumon.feature.region.RegionModule
+import com.wagyumon.feature.weather.RegionWeatherModule
+import com.wagyumon.feature.weather.WeatherType
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.server.MinecraftServer
@@ -37,7 +39,7 @@ import java.util.IdentityHashMap
 object RegionSpawnModule : WagyumonModule {
     override val id = "region_spawns"
 
-    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>)
+    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>)
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>)
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
@@ -91,7 +93,7 @@ object RegionSpawnModule : WagyumonModule {
         val tables = parsed.tables.associate { raw ->
             val set = JsonObject().apply {
                 addProperty("enabled", true)
-                add("spawns", JsonArray().also { array -> raw.spawns.forEach(array::add) })
+                add("spawns", JsonArray().also { array -> raw.spawns.forEach { array.add(it.json) } })
             }
             val details = pool.gson.fromJson(set, SpawnSet::class.java).spawns
             details.forEachIndexed { index, detail ->
@@ -99,7 +101,9 @@ object RegionSpawnModule : WagyumonModule {
                 detail.onServerLoad(server)
             }
             ours += details
-            raw.regionId to Table(raw.regionId, raw.replaceDefault, details)
+            val weather = IdentityHashMap<SpawnDetail, Set<WeatherType>>()
+            details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
+            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather)
         }
         return Snapshot(parsed.enabled, tables, ours)
     }
@@ -122,13 +126,23 @@ object RegionSpawnModule : WagyumonModule {
         return region?.let { current.tables[it.id] }
     }
 
+    /** 영역 날씨, 없으면 월드 날씨 (맑음/비/뇌우). */
+    private fun currentWeather(position: SpawnablePosition): WeatherType =
+        RegionWeatherModule.weatherAt(position) ?: when {
+            position.world.isThundering -> WeatherType.THUNDER
+            position.world.isRaining -> WeatherType.RAIN
+            else -> WeatherType.CLEAR
+        }
+
     private object Influence : SpawningInfluence {
         override fun injectSpawns(bucket: String, spawnablePosition: SpawnablePosition): List<SpawnDetail> {
             val table = tableAt(spawnablePosition) ?: return emptyList()
             // Cobblemon does not re-check injected details, so apply type/condition checks here.
+            val weather by lazy { currentWeather(spawnablePosition) }
             return table.details.filter {
                 it.bucket == bucket &&
                     it.spawnablePositionType.clazz.isInstance(spawnablePosition) &&
+                    (table.weather[it]?.contains(weather) ?: true) &&
                     it.isSatisfiedBy(spawnablePosition)
             }
         }
@@ -174,7 +188,8 @@ object RegionSpawnModule : WagyumonModule {
                     table.details.forEach { detail ->
                         val habitat = detail.spawnablePositionType.name
                         val level = (detail as? PokemonSpawnDetail)?.levelRange?.let { "Lv.${it.first}-${it.last}" } ?: ""
-                        Messages.success(ctx.source, "· ${detail.getName().string} $level [$habitat, ${detail.bucket}, 가중치 ${detail.weight}]")
+                        val weather = table.weather[detail]?.joinToString("/") { it.label }?.let { ", 날씨 $it" } ?: ""
+                        Messages.success(ctx.source, "· ${detail.getName().string} $level [$habitat, ${detail.bucket}, 가중치 ${detail.weight}$weather]")
                     }
                 }
                 1

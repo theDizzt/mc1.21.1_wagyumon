@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import com.wagyumon.feature.weather.WeatherType
 
 class RegionSpawnFormatTest {
     private fun json(text: String): JsonObject = JsonParser.parseString(text).asJsonObject
@@ -19,7 +20,7 @@ class RegionSpawnFormatTest {
         assertTrue(parsed.enabled)
         val table = parsed.tables.single()
         assertTrue(table.replaceDefault)
-        val (land, water) = table.spawns
+        val (land, water) = table.spawns.map { it.json }
         assertEquals("grounded", land.get("spawnablePositionType").asString)
         assertEquals("pokemon", land.get("type").asString)
         assertEquals("common", land.get("bucket").asString)
@@ -44,6 +45,21 @@ class RegionSpawnFormatTest {
         RegionSpawnFormat.toCobblemon("z", 0, entry)
         assertTrue(entry.has("habitat"))
         assertFalse(entry.has("spawnablePositionType"))
+    }
+
+    @Test fun `weather filter is kept apart from the Cobblemon entry`() {
+        val parsed = RegionSpawnFormat.parse(json("""{"regions": {"z": {"spawns": [
+            {"pokemon": "sandile", "weight": 1, "weather": ["sandstorm", "clear"]},
+            {"pokemon": "pidgey", "weight": 1, "weather": "rain"},
+            {"pokemon": "rattata", "weight": 1}]}}}"""))
+        val (sand, rain, any) = parsed.tables.single().spawns
+        assertEquals(setOf(WeatherType.SANDSTORM, WeatherType.CLEAR), sand.weather)
+        assertFalse(sand.json.has("weather"))
+        assertEquals(setOf(WeatherType.RAIN), rain.weather)
+        assertTrue(any.weather.isEmpty())
+        assertThrows<IllegalArgumentException> {
+            RegionSpawnFormat.parse(json("""{"regions": {"z": {"spawns": [{"pokemon": "a", "weight": 1, "weather": ["hail"]}]}}}"""))
+        }
     }
 
     @Test fun `replaceDefault can be turned off`() {
