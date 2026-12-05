@@ -8,6 +8,8 @@ import com.wagyumon.core.Messages
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.feature.editor.PokemonEditor
+import com.wagyumon.feature.species.SpeciesEditor
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.commands.CommandSourceStack
@@ -21,7 +23,8 @@ import net.minecraft.commands.arguments.EntityArgument
  *  - modules                       : 모듈 목록/상태            (OP)
  *  - give <player> <properties>    : 포켓몬 지급               (OP)
  *  - party <player>                : 파티 조회                 (OP)
- *  - edit [player]                  : 포켓몬 편집 화면 (GUI)     (OP)
+ *  - edit [player]                : 포켓몬 개체 편집 화면 (GUI) (OP)
+ *  - species [species]             : 종 데이터 편집 화면 (GUI)   (OP, 그 종 전체에 적용)
  *  - heal <player>                 : 파티 회복                 (OP)
  *  - (모듈이 추가하는 하위 명령)
  */
@@ -87,6 +90,14 @@ object WagyumonCommands {
                 .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
                     openEditor(ctx.source, EntityArgument.getPlayer(ctx, "player"))
                 }))
+            .then(Commands.literal("species").requires(Permissions::isAdmin)
+                .executes { ctx -> openSpeciesEditor(ctx.source, "") }
+                .then(Commands.argument("species", StringArgumentType.word())
+                    .suggests { _, builder ->
+                        PokemonSpecies.species.forEach { if (it.name.lowercase().startsWith(builder.remainingLowerCase)) builder.suggest(it.name.lowercase()) }
+                        builder.buildFuture()
+                    }
+                    .executes { ctx -> openSpeciesEditor(ctx.source, StringArgumentType.getString(ctx, "species")) }))
             .then(Commands.literal("heal").requires(Permissions::isAdmin)
                 .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
                     val player = EntityArgument.getPlayer(ctx, "player")
@@ -115,6 +126,28 @@ object WagyumonCommands {
             return 0
         }
         if (!PokemonEditor.open(admin, target)) {
+            Messages.error(source, "편집 화면을 열 수 없습니다. 클라이언트에 Wagyumon 이 설치되어 있는지 확인하세요.")
+            return 0
+        }
+        return 1
+    }
+
+    private fun openSpeciesEditor(source: CommandSourceStack, name: String): Int {
+        val admin = source.player
+        if (admin == null) {
+            Messages.error(source, "편집기는 게임 안에서만 열 수 있습니다.")
+            return 0
+        }
+        var focus = ""
+        if (name.isNotEmpty()) {
+            val species = PokemonSpecies.getByName(name.lowercase())
+            if (species == null) {
+                Messages.error(source, "없는 포켓몬입니다: $name")
+                return 0
+            }
+            focus = species.resourceIdentifier.toString()
+        }
+        if (!SpeciesEditor.open(admin, focus)) {
             Messages.error(source, "편집 화면을 열 수 없습니다. 클라이언트에 Wagyumon 이 설치되어 있는지 확인하세요.")
             return 0
         }

@@ -37,7 +37,11 @@ object RegionModule : WagyumonModule {
         WagyumonNetwork.s2c(BattleVictoryPayload.TYPE, BattleVictoryPayload.CODEC)
         WagyumonNetwork.s2c(RegionTitlePayload.TYPE, RegionTitlePayload.CODEC)
         ServerAudioLibrary.register()
+        MusicEditor.register()
     }
+
+    /** 지금 불러와 있는 곡 (편집기 미리듣기용). */
+    fun track(id: String): MusicTrack? = tracks[id]
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
@@ -192,6 +196,16 @@ object RegionModule : WagyumonModule {
                 }
             }))
         root.then(Commands.literal("music").requires(Permissions::isAdmin)
+            .then(Commands.literal("edit").executes { ctx ->
+                val admin = ctx.source.player
+                if (admin == null) {
+                    Messages.error(ctx.source, "편집기는 게임 안에서만 열 수 있습니다.")
+                    0
+                } else if (!MusicEditor.open(admin)) {
+                    Messages.error(ctx.source, "편집 화면을 열 수 없습니다. 클라이언트에 Wagyumon 이 설치되어 있는지 확인하세요.")
+                    0
+                } else 1
+            })
             .then(Commands.literal("list").executes { ctx ->
                 tracks.values.forEach {
                     Messages.success(ctx.source, "${it.id}: ${it.title.ifEmpty { "곡명 미입력" }} / ${it.gameTitle.ifEmpty { "게임명 미입력" }} (${it.file.ifEmpty { it.sound }})")

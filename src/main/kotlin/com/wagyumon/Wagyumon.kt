@@ -43,6 +43,7 @@ object Wagyumon : ModInitializer {
         VersionHandshake.register()
         CobblemonHooks.register()
         com.wagyumon.feature.editor.PokemonEditor.register()
+        com.wagyumon.feature.species.SpeciesEditor.register()
         WagyumonCommands.register()
         registerLifecycle()
 

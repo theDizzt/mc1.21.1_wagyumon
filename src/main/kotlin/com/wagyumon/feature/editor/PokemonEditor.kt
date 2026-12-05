@@ -11,6 +11,7 @@ import com.cobblemon.mod.common.api.types.tera.TeraTypes
 import com.cobblemon.mod.common.battles.BattleRegistry
 import com.cobblemon.mod.common.pokemon.Gender
 import com.cobblemon.mod.common.pokemon.Pokemon
+import com.cobblemon.mod.common.pokemon.abilities.HiddenAbility
 import com.wagyumon.Wagyumon
 import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.command.Permissions
@@ -128,7 +129,8 @@ object PokemonEditor {
             forms = pokemon.species.forms.map { it.name }.ifEmpty { listOf(pokemon.species.standardForm.name) },
             genders = form.possibleGenders.map { it.name },
             abilities = abilities.map { it.template.name }.distinct(),
-            hiddenAbilities = abilities.filter { it.priority.ordinal > Priority.NORMAL.ordinal }.map { it.template.name }.distinct(),
+            // 우선순위로는 구분할 수 없다 (일반 특성 LOWEST, 숨겨진 특성 LOW). 클래스로 구분한다.
+            hiddenAbilities = abilities.filterIsInstance<HiddenAbility>().map { it.template.name }.distinct(),
             legalMoves = form.moves.getAllLegalMoves().map { it.name }.distinct().sorted(),
         )
     }
