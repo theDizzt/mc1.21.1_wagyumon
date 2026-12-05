@@ -8,6 +8,7 @@ import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.core.network.VersionHandshake
 import com.wagyumon.feature.announcer.AnnouncerModule
 import com.wagyumon.feature.stats.StatsModule
+import com.wagyumon.feature.safety.NoDrowningModule
 import com.wagyumon.feature.region.RegionModule
 import com.wagyumon.feature.spawn.RegionSpawnModule
 import com.wagyumon.feature.weather.RegionWeatherModule
@@ -38,6 +39,7 @@ object Wagyumon : ModInitializer {
         ModuleManager.register(
             AnnouncerModule,
             StatsModule,
+            NoDrowningModule,
             RegionModule,
             RegionSpawnModule, // after RegionModule: reads its definitions on start/reload
             RegionWeatherModule, // after RegionModule: same reason
