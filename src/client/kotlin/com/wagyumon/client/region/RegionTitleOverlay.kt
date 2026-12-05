@@ -29,7 +29,7 @@ import kotlin.math.sin
  *              글꼴은 학교안심 엣지, 효과는 와규몬스터 로고 (은빛 테두리 + 하늘-보라 그라데이션) → LogoText
  *  - 이름 완성 후 빛줄기가 이름 위를 지나감
  *  - 설명 → 곡 정보가 차례로 페이드인, 띠 주변에 반짝이가 떠오름
- *  - 4600~5600 전체가 위로 살짝 떠오르며 사라짐
+ *  - 3400~4200 전체가 위로 살짝 떠오르며 사라짐
  *
  * 게임 시간 대신 실제 시간을 써서 일시정지/TPS 와 무관하게 부드럽게 움직인다.
  */
@@ -38,8 +38,8 @@ object RegionTitleOverlay {
     private const val LETTER_START_MS = 250f
     private const val LETTER_STEP_MS = 55f
     private const val LETTER_MS = 320f
-    private const val FADE_START_MS = 4600f
-    private const val TOTAL_MS = 5600f
+    private const val FADE_START_MS = 3400f
+    private const val TOTAL_MS = 4200f
     private const val SPARKLES = 18
 
     private class Active(val payload: RegionTitlePayload, val start: Long) {
@@ -251,8 +251,8 @@ object RegionTitleOverlay {
         for (i in 0 until SPARKLES) {
             // 개체별 고정 난수
             val r1 = hash(i * 3 + 1); val r2 = hash(i * 3 + 2); val r3 = hash(i * 3 + 3)
-            val born = 300f + r1 * 2600f
-            val life = 900f + r2 * 900f
+            val born = 300f + r1 * 1700f
+            val life = 800f + r2 * 700f
             val p = (t - born) / life
             if (p !in 0f..1f) continue
             val x = cx + ((r3 * 2f - 1f) * half).roundToInt()

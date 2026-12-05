@@ -1,7 +1,9 @@
 param(
     [string]$ConfigPath = (Join-Path $PSScriptRoot '..\export-paths.json'),
     [string]$JarPath,
-    [switch]$WhatIf
+    [switch]$WhatIf,
+    # Wait until a running server/client releases the old JARs instead of failing immediately.
+    [switch]$WaitForUnlock
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -23,6 +25,21 @@ function Test-WagyumonJar([string]$Path) {
     } finally { $zip.Dispose() }
 }
 
+function Get-Sha256([string]$Path) {
+    # .NET instead of Get-FileHash: that cmdlet fails to autoload when Windows PowerShell is
+    # started from a PowerShell 7 terminal (inherited PSModulePath).
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '' }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+function Test-FileLocked([string]$Path) {
+    # A running Minecraft client/server keeps its mod JARs open, so Windows refuses to delete them.
+    try { [IO.File]::Open($Path, 'Open', 'ReadWrite', 'None').Dispose(); return $false }
+    catch [IO.FileNotFoundException] { return $false }
+    catch { return $true }
+}
+
 try {
     if (-not (Test-Path -LiteralPath $ConfigPath)) {
         Write-Host 'No export-paths.json: installation skipped. Copy export-paths.example.json to configure it.'
@@ -39,7 +56,7 @@ try {
     }
     if ($name -notmatch '^wagyumon_1\.21\.1_u\d+_\d+\.jar$') { throw 'Invalid latest-export.txt artifact name.' }
     if (-not (Test-WagyumonJar $source)) { throw "Export is not a Wagyumon mod: $source" }
-    $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+    $hash = Get-Sha256 $source
     $plans = @()
     $seen = @{}
     # Resolve every destination before changing any files. Blank paths disable that destination.
@@ -64,6 +81,20 @@ try {
         }
         $plans += [pscustomobject]@{ Target=$target; Old=$old; Destination=$destination }
     }
+    # Check every destination for locked JARs before touching any of them, so the server and
+    # client never end up on different versions because only one of them could be replaced.
+    $lockedNow = { @($plans | ForEach-Object { $_.Old } | Where-Object { Test-FileLocked $_.FullName } | ForEach-Object { $_.FullName }) }
+    $locked = & $lockedNow
+    if ($locked.Count -gt 0 -and -not $WhatIf) {
+        if (-not $WaitForUnlock) {
+            throw ("Close Minecraft and the server first. JARs in use:`n  " + ($locked -join "`n  "))
+        }
+        Write-Host 'Waiting: close Minecraft and the server (Ctrl+C to cancel). JARs in use:'
+        $locked | ForEach-Object { Write-Host "  $_" }
+        while ($locked.Count -gt 0) { Start-Sleep -Seconds 1; $locked = & $lockedNow }
+        Start-Sleep -Milliseconds 500
+        Write-Host 'Released. Installing.'
+    }
     foreach ($plan in $plans) {
         Write-Host "Install $name -> $($plan.Target) (replace $($plan.Old.Count) Wagyumon JARs)"
         if ($WhatIf) { continue }
@@ -76,7 +107,7 @@ try {
         $installed = $false
         try {
             Copy-Item -LiteralPath $source -Destination $stage
-            if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $hash) { throw 'Staged JAR checksum mismatch.' }
+            if ((Get-Sha256 $stage) -ne $hash) { throw 'Staged JAR checksum mismatch.' }
             New-Item -ItemType Directory -Path $backup -Force | Out-Null
             foreach ($file in $plan.Old) { Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $backup $file.Name) }
             foreach ($file in $plan.Old) {

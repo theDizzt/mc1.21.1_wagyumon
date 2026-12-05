@@ -267,19 +267,25 @@ Write-Host ''
 
 # ---------------------------------------------------------------- 3. install
 Write-Phase 3 'Installing into mods folders'
-$installOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-exported-jar.ps1') -ConfigPath $ConfigPath 2>&1
-$installCode = $LASTEXITCODE
-foreach ($line in $installOutput) {
-    $text = "$line"
+$ErrorActionPreference = 'Continue'   # PS 5.1: child stderr via 2>&1 must not abort this script
+# Output is rendered as it arrives, so the "waiting for Minecraft/server to close" notice shows live.
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-exported-jar.ps1') -ConfigPath $ConfigPath -WaitForUnlock 2>&1 | ForEach-Object {
+    $text = "$_"
     if ($text -match '^Install (.+) -> (.+) \(replace (\d+) Wagyumon JARs\)$') {
         Write-Host "       $ARROW $($Matches[2])" -NoNewline -ForegroundColor Gray
         Write-Host "  (replaced $($Matches[3]))" -ForegroundColor DarkGray
     } elseif ($text -match '^Installed\.') {
         Write-Host "       $OK $text" -ForegroundColor Green
+    } elseif ($text -match '^(Waiting|Released)') {
+        Write-Host "       $text" -ForegroundColor Yellow
+    } elseif ($_ -is [Management.Automation.ErrorRecord]) {
+        Write-Host "       $text" -ForegroundColor Red
     } else {
-        Write-Host "       $text" -ForegroundColor ($(if ($installCode -ne 0) { 'Red' } else { 'DarkGray' }))
+        Write-Host "       $text" -ForegroundColor DarkGray
     }
 }
+$installCode = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
 if ($installCode -ne 0) { exit 2 }
 
 Write-Host ''

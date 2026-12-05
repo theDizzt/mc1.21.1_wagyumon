@@ -14,7 +14,10 @@ import net.minecraft.network.chat.MutableComponent;
 @Mixin(targets = "com.cobblemon.mod.common.client.gui.pokedex.widgets.PokemonSlotWidget$Companion")
 public abstract class PokedexSlotNumberMixin {
     @Unique private static final String PAD = "Lkotlin/text/StringsKt;padStart(Ljava/lang/String;IC)Ljava/lang/String;";
-    @Unique private static final String TEXT = "Lcom/cobblemon/mod/common/api/text/TextKt;text(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;";
+    // 반환형(MutableComponent)을 디스크립터에 쓰면 안 된다: remap = false 라서 배포 환경(intermediary, class_5250)에서
+    // 매칭되지 않아 도감을 열 때 크래시가 난다. 이름만으로 매칭하고, slice(padStart 이후) + ordinal 0 으로
+    // text(String) 호출 하나를 가리킨다 (다른 오버로드는 text(Object...) 뿐).
+    @Unique private static final String TEXT = "Lcom/cobblemon/mod/common/api/text/TextKt;text";
 
     /** 바로 다음 번호 텍스트에 쓸 종 (getNationalPokedexNumber 가로채기에서 받아 둔다). */
     @Unique private Species wagyumon$species;

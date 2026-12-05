@@ -24,7 +24,8 @@ object LogoText {
     /** 한 층. [draw] 는 이 층을 글자마다 한 번씩 호출해야 한다. */
     enum class Layer { GLOW, SHADOW, CHROME, INNER, FILL }
 
-    val LAYERS = Layer.entries
+    // GLOW(네온 후광)는 셰이더 환경에서 번져 보이는 버그가 있어 잠시 끈다. 다시 켜려면 Layer.entries 로 되돌린다.
+    val LAYERS = Layer.entries.filter { it != Layer.GLOW }
 
     // 테두리 두께 (글꼴 단위, 9 = 글자 높이)
     private const val CHROME_R = 1.15f

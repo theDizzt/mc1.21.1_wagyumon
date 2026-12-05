@@ -2,7 +2,6 @@ package com.wagyumon.client.title
 
 import com.mojang.blaze3d.systems.RenderSystem
 import com.wagyumon.Wagyumon
-import com.wagyumon.client.font.LogoText
 import com.wagyumon.client.font.WagyumonFonts
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
@@ -28,7 +27,7 @@ object WagyumonLogo {
     }
 
     private val label: Component by lazy {
-        Component.literal("UPDATE $update").withStyle { it.withFont(WagyumonFonts.TITLE) }
+        Component.literal("UPDATE $update").withStyle { it.withFont(WagyumonFonts.BOLD) }
     }
 
     /** [height] 는 바닐라 로고의 위쪽 y (보통 30). */
@@ -52,7 +51,11 @@ object WagyumonLogo {
         g.blit(TEXTURE, left, top, logoW, logoH, 0f, 0f, TEX_W, TEX_H, TEX_W, TEX_H)
         g.setColor(1f, 1f, 1f, 1f)
 
-        val textW = font.width(label)
-        LogoText.drawLine(g, font, label, (screenWidth - textW) / 2f, (top + logoH + 2).toFloat(), 1f, alpha)
+        // 업데이트 번호: SUITE(Wagyumon Sans Bold), 흰색 단색
+        val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
+        if (a > 4) {
+            val textW = font.width(label)
+            g.drawString(font, label, (screenWidth - textW) / 2, top + logoH + 3, (a shl 24) or 0xFFFFFF, true)
+        }
     }
 }

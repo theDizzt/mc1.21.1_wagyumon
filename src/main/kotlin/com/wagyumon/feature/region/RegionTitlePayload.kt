@@ -23,7 +23,8 @@ data class RegionTitlePayload(
     override fun type() = TYPE
 
     companion object {
-        const val DEFAULT_ACCENT = 0xF2C94C
+        /** 기본 강조색: 은색 (지역별 titleColor 로 바꿀 수 있다) */
+        const val DEFAULT_ACCENT = 0xC8D0DC
 
         val TYPE: CustomPacketPayload.Type<RegionTitlePayload> = WagyumonNetwork.type("region_title")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, RegionTitlePayload> {
