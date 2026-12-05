@@ -58,7 +58,7 @@ object ClientPoleImages {
             val header = ByteBuffer.wrap(data)
             check(data.size >= 33 && header.getLong(0) == -8552249625308161526L && header.getInt(8) == 13 &&
                 header.getInt(12) == 0x49484452 && header.getInt(16) == info.width && header.getInt(20) == info.height)
-            val pixels = NativeImage.read(data)
+            val pixels = NativeImage.read(java.io.ByteArrayInputStream(data)) // read(byte[]) copies onto the 64KB LWJGL stack
             var texture: DynamicTexture? = null
             try {
                 check(pixels.width == info.width && pixels.height == info.height)
