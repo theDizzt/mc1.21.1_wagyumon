@@ -1,0 +1,324 @@
+package com.wagyumon.feature.editor
+
+import com.cobblemon.mod.common.Cobblemon
+import com.cobblemon.mod.common.api.Priority
+import com.cobblemon.mod.common.api.abilities.Abilities
+import com.cobblemon.mod.common.api.moves.Moves
+import com.cobblemon.mod.common.api.pokeball.PokeBalls
+import com.cobblemon.mod.common.api.pokemon.Natures
+import com.cobblemon.mod.common.api.pokemon.stats.Stats
+import com.cobblemon.mod.common.api.types.tera.TeraTypes
+import com.cobblemon.mod.common.battles.BattleRegistry
+import com.cobblemon.mod.common.pokemon.Gender
+import com.cobblemon.mod.common.pokemon.Pokemon
+import com.wagyumon.Wagyumon
+import com.wagyumon.compat.cobblemon.CobblemonBridge
+import com.wagyumon.core.command.Permissions
+import com.wagyumon.core.network.WagyumonNetwork
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import java.util.UUID
+
+/**
+ * 관리자용 포켓몬 개체 편집기 (서버 쪽).
+ *
+ * `/wagyumon edit <플레이어>` 로 관리자 클라이언트에 편집 화면을 띄운다. 대상은 접속 중인 플레이어의 파티와 PC.
+ * 수정 요청은 [validate] 로 전부 검사한 뒤 문제가 없을 때만 [apply] 한다 (일부만 바뀌는 일이 없다).
+ * 모든 수정은 서버 로그에 남는다.
+ */
+object PokemonEditor {
+    /** IV/EV 칸 순서 (패킷과 화면도 같은 순서). */
+    val STATS = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
+    const val MAX_IV = 31
+    const val MAX_EV = 252
+    const val MAX_EV_TOTAL = 510
+    const val MAX_FRIENDSHIP = 255
+    const val MAX_NICKNAME = 32
+    const val MOVE_SLOTS = 4
+
+    fun register() {
+        WagyumonNetwork.s2c(EditorOpenPayload.TYPE, EditorOpenPayload.CODEC)
+        WagyumonNetwork.s2c(EditorDetailPayload.TYPE, EditorDetailPayload.CODEC)
+        WagyumonNetwork.c2s(EditorSelectPayload.TYPE, EditorSelectPayload.CODEC) { payload, admin ->
+            if (!isAdmin(admin)) return@c2s
+            sendDetail(admin, payload.target, payload.pokemon, "", true)
+        }
+        WagyumonNetwork.c2s(EditorApplyPayload.TYPE, EditorApplyPayload.CODEC) { payload, admin ->
+            if (!isAdmin(admin)) return@c2s
+            handleApply(admin, payload)
+        }
+    }
+
+    private fun isAdmin(player: ServerPlayer): Boolean {
+        if (Permissions.isAdmin(player.createCommandSourceStack())) return true
+        Wagyumon.LOGGER.warn("[편집기] 권한 없는 편집 요청을 무시했습니다: {}", player.gameProfile.name)
+        return false
+    }
+
+    /** 편집 화면을 연다. 관리자 클라이언트에 Wagyumon 이 없으면 false. */
+    fun open(admin: ServerPlayer, target: ServerPlayer): Boolean =
+        WagyumonNetwork.send(admin, EditorOpenPayload(target.uuid, target.gameProfile.name, CobblemonBridge.pc(target).boxes.size, entries(target)))
+
+    private fun entries(target: ServerPlayer): List<EditorEntry> {
+        val list = ArrayList<EditorEntry>()
+        val party = CobblemonBridge.party(target)
+        for (slot in 0 until party.size()) {
+            party.get(slot)?.let { list += entry(it, -1, slot) }
+        }
+        CobblemonBridge.pc(target).boxes.forEachIndexed { boxIndex, box ->
+            box.getNonEmptySlots().forEach { (slot, pokemon) -> list += entry(pokemon, boxIndex, slot) }
+        }
+        return list
+    }
+
+    private fun entry(pokemon: Pokemon, box: Int, slot: Int) = EditorEntry(
+        uuid = pokemon.uuid,
+        box = box,
+        slot = slot,
+        species = pokemon.species.resourceIdentifier.toString(),
+        label = pokemon.getDisplayName(false).string,
+        level = pokemon.level,
+        shiny = pokemon.shiny,
+    )
+
+    private fun find(target: ServerPlayer, uuid: UUID): Pokemon? =
+        CobblemonBridge.party(target)[uuid] ?: CobblemonBridge.pc(target)[uuid]
+
+    private fun sendDetail(admin: ServerPlayer, targetId: UUID, pokemonId: UUID, message: String, success: Boolean) {
+        val target = admin.server.playerList.getPlayer(targetId)
+        val pokemon = target?.let { find(it, pokemonId) }
+        val payload = if (pokemon == null) {
+            EditorDetailPayload(targetId, pokemonId, null, null, "포켓몬을 찾을 수 없습니다 (대상이 접속을 끊었거나 포켓몬이 옮겨졌습니다).", false)
+        } else {
+            EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message, success)
+        }
+        WagyumonNetwork.send(admin, payload)
+    }
+
+    // ------------------------------------------------------------------ 읽기
+
+    fun specOf(pokemon: Pokemon) = PokemonSpec(
+        species = pokemon.species.resourceIdentifier.toString(),
+        form = pokemon.form.name,
+        level = pokemon.level,
+        ivs = STATS.map { pokemon.ivs[it] ?: 0 },
+        evs = STATS.map { pokemon.evs[it] ?: 0 },
+        nature = pokemon.nature.name.toString(),
+        mintedNature = pokemon.mintedNature?.name?.toString() ?: "",
+        ability = pokemon.ability.name,
+        moves = pokemon.moveSet.getMovesWithNulls().map { it?.name ?: "" }.let { it + List((MOVE_SLOTS - it.size).coerceAtLeast(0)) { "" } }.take(MOVE_SLOTS),
+        shiny = pokemon.shiny,
+        gender = pokemon.gender.name,
+        nickname = pokemon.nickname?.string ?: "",
+        ball = pokemon.caughtBall.name.toString(),
+        heldItem = pokemon.heldItem().let { if (it.isEmpty) "" else BuiltInRegistries.ITEM.getKey(it.item).toString() },
+        friendship = pokemon.friendship,
+        teraType = pokemon.teraType.id.toString(),
+        originalTrainer = pokemon.originalTrainerName ?: pokemon.originalTrainer ?: "",
+    )
+
+    fun optionsOf(pokemon: Pokemon): SpecOptions {
+        val form = pokemon.form
+        val abilities = form.abilities.toList()
+        return SpecOptions(
+            forms = pokemon.species.forms.map { it.name }.ifEmpty { listOf(pokemon.species.standardForm.name) },
+            genders = form.possibleGenders.map { it.name },
+            abilities = abilities.map { it.template.name }.distinct(),
+            hiddenAbilities = abilities.filter { it.priority.ordinal > Priority.NORMAL.ordinal }.map { it.template.name }.distinct(),
+            legalMoves = form.moves.getAllLegalMoves().map { it.name }.distinct().sorted(),
+        )
+    }
+
+    // ------------------------------------------------------------------ 수정
+
+    private fun handleApply(admin: ServerPlayer, payload: EditorApplyPayload) {
+        val target = admin.server.playerList.getPlayer(payload.target)
+        if (target == null) {
+            sendDetail(admin, payload.target, payload.pokemon, "", false)
+            return
+        }
+        if (BattleRegistry.getBattleByParticipatingPlayer(target) != null) {
+            sendDetail(admin, payload.target, payload.pokemon, "${target.gameProfile.name} 님이 배틀 중이라 수정할 수 없습니다.", false)
+            return
+        }
+        val pokemon = find(target, payload.pokemon)
+        if (pokemon == null) {
+            sendDetail(admin, payload.target, payload.pokemon, "", false)
+            return
+        }
+        val errors = validate(pokemon, payload.spec)
+        if (errors.isNotEmpty()) {
+            sendDetail(admin, payload.target, payload.pokemon, "수정하지 않았습니다: " + errors.joinToString(" / "), false)
+            return
+        }
+        val before = specOf(pokemon)
+        val changed = apply(pokemon, before, payload.spec)
+        if (changed.isEmpty()) {
+            sendDetail(admin, payload.target, payload.pokemon, "바뀐 값이 없습니다.", true)
+            return
+        }
+        Wagyumon.LOGGER.info(
+            "[편집기] {} → {} 의 {} ({}) 수정: {}",
+            admin.gameProfile.name, target.gameProfile.name, before.species, pokemon.uuid,
+            changed.joinToString(", ") { field -> "$field ${describe(before, field)} → ${describe(specOf(pokemon), field)}" },
+        )
+        sendDetail(admin, payload.target, payload.pokemon, "적용했습니다: " + changed.joinToString(", "), true)
+        open(admin, target) // 목록의 이름·레벨 갱신
+    }
+
+    private fun id(text: String): ResourceLocation? = ResourceLocation.tryParse(text)
+
+    /** 모든 값을 검사한다. 문제가 하나라도 있으면 아무것도 바꾸지 않는다. */
+    fun validate(pokemon: Pokemon, spec: PokemonSpec): List<String> {
+        val errors = ArrayList<String>()
+        if (spec.species != pokemon.species.resourceIdentifier.toString()) errors += "종은 바꿀 수 없습니다"
+        val form = pokemon.species.forms.firstOrNull { it.name == spec.form } ?: pokemon.species.standardForm.takeIf { it.name == spec.form }
+        if (form == null) errors += "없는 폼: ${spec.form}"
+        val maxLevel = Cobblemon.config.maxPokemonLevel
+        if (spec.level !in 1..maxLevel) errors += "레벨은 1~$maxLevel"
+        if (spec.ivs.size != STATS.size || spec.ivs.any { it !in 0..MAX_IV }) errors += "개체값은 0~$MAX_IV"
+        if (spec.evs.size != STATS.size || spec.evs.any { it !in 0..MAX_EV }) errors += "노력치는 칸마다 0~$MAX_EV"
+        else if (spec.evs.sum() > MAX_EV_TOTAL) errors += "노력치 합계는 $MAX_EV_TOTAL 이하 (현재 ${spec.evs.sum()})"
+        if (id(spec.nature)?.let(Natures::getNature) == null) errors += "없는 성격: ${spec.nature}"
+        if (spec.mintedNature.isNotEmpty() && id(spec.mintedNature)?.let(Natures::getNature) == null) errors += "없는 민트 성격: ${spec.mintedNature}"
+        if (Abilities.get(spec.ability) == null) errors += "없는 특성: ${spec.ability}"
+        if (spec.moves.size != MOVE_SLOTS) errors += "기술 칸은 $MOVE_SLOTS 개"
+        val moves = spec.moves.filter { it.isNotEmpty() }
+        if (moves.isEmpty()) errors += "기술이 하나 이상 있어야 합니다"
+        moves.filter { Moves.getByName(it) == null }.forEach { errors += "없는 기술: $it" }
+        if (moves.size != moves.distinct().size) errors += "같은 기술이 두 번 있습니다"
+        val gender = Gender.entries.firstOrNull { it.name == spec.gender }
+        if (gender == null || (form != null && gender !in form.possibleGenders)) errors += "이 포켓몬이 가질 수 없는 성별: ${spec.gender}"
+        if (spec.nickname.length > MAX_NICKNAME) errors += "별명은 $MAX_NICKNAME 자 이하"
+        if (id(spec.ball)?.let(PokeBalls::getPokeBall) == null) errors += "없는 볼: ${spec.ball}"
+        if (spec.heldItem.isNotEmpty()) {
+            val item = id(spec.heldItem)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }
+            if (item == null || item == Items.AIR) errors += "없는 아이템: ${spec.heldItem}"
+        }
+        if (spec.friendship !in 0..MAX_FRIENDSHIP) errors += "친밀도는 0~$MAX_FRIENDSHIP"
+        if (id(spec.teraType)?.let(TeraTypes::get) == null) errors += "없는 테라 타입: ${spec.teraType}"
+        if (spec.originalTrainer.length > MAX_NICKNAME) errors += "어버이 이름은 $MAX_NICKNAME 자 이하"
+        return errors
+    }
+
+    /** 검사를 통과한 값 중 바뀐 것만 반영한다. 반영한 항목 이름 목록을 돌려준다. */
+    private fun apply(pokemon: Pokemon, before: PokemonSpec, spec: PokemonSpec): List<String> {
+        val changed = ArrayList<String>()
+        // 폼을 먼저 바꾼다: 폼이 바뀌면 Cobblemon 이 특성 등을 다시 정할 수 있어서, 그 뒤에 나머지를 덮어쓴다.
+        if (spec.form != before.form) {
+            pokemon.form = pokemon.species.forms.firstOrNull { it.name == spec.form } ?: pokemon.species.standardForm
+            changed += "폼"
+        }
+        if (spec.level != before.level) {
+            pokemon.level = spec.level
+            changed += "레벨"
+        }
+        if (spec.ivs != before.ivs) {
+            STATS.forEachIndexed { i, stat -> pokemon.setIV(stat, spec.ivs[i]) }
+            changed += "개체값"
+        }
+        if (spec.evs != before.evs) {
+            // 합계 제한 때문에 먼저 모두 0 으로 만든 뒤 새 값을 넣는다.
+            STATS.forEach { pokemon.setEV(it, 0) }
+            STATS.forEachIndexed { i, stat -> pokemon.setEV(stat, spec.evs[i]) }
+            changed += "노력치"
+        }
+        if (spec.nature != before.nature) {
+            pokemon.nature = Natures.getNature(id(spec.nature)!!)!!
+            changed += "성격"
+        }
+        if (spec.mintedNature != before.mintedNature) {
+            pokemon.mintedNature = if (spec.mintedNature.isEmpty()) null else Natures.getNature(id(spec.mintedNature)!!)
+            changed += "민트 성격"
+        }
+        // 폼이 바뀌며 특성이 다시 정해졌을 수 있으므로 지금 포켓몬 값과 비교한다.
+        if (spec.ability != pokemon.ability.name) {
+            val template = Abilities.get(spec.ability)!!
+            val potential = pokemon.form.abilities.firstOrNull { it.template.name == template.name }
+            // 이 폼의 특성 목록에 없는 특성은 forced 로 넣어야 Cobblemon 이 되돌리지 않는다.
+            pokemon.updateAbility(template.create(potential == null, potential?.priority ?: Priority.NORMAL))
+            changed += "특성"
+        }
+        if (spec.moves != before.moves) {
+            setMoves(pokemon, spec.moves)
+            changed += "기술"
+        }
+        if (spec.shiny != before.shiny) {
+            pokemon.shiny = spec.shiny
+            changed += "색이 다른 포켓몬"
+        }
+        if (spec.gender != before.gender) {
+            pokemon.gender = Gender.valueOf(spec.gender)
+            changed += "성별"
+        }
+        if (spec.nickname != before.nickname) {
+            pokemon.nickname = if (spec.nickname.isEmpty()) null else Component.literal(spec.nickname)
+            changed += "별명"
+        }
+        if (spec.ball != before.ball) {
+            pokemon.caughtBall = PokeBalls.getPokeBall(id(spec.ball)!!)!!
+            changed += "볼"
+        }
+        if (spec.heldItem != before.heldItem) {
+            if (spec.heldItem.isEmpty()) {
+                pokemon.removeHeldItem()
+            } else {
+                pokemon.swapHeldItem(ItemStack(BuiltInRegistries.ITEM.get(id(spec.heldItem)!!)), false)
+            }
+            changed += "지닌 물건"
+        }
+        if (spec.friendship != before.friendship) {
+            pokemon.setFriendship(spec.friendship)
+            changed += "친밀도"
+        }
+        if (spec.teraType != before.teraType) {
+            pokemon.teraType = TeraTypes.get(id(spec.teraType)!!)!!
+            changed += "테라 타입"
+        }
+        if (spec.originalTrainer != before.originalTrainer && spec.originalTrainer.isNotBlank()) {
+            // 접속 중인 플레이어 이름이면 그 플레이어로, 아니면 이름만 있는 어버이로 기록한다.
+            val online = Wagyumon.server?.playerList?.getPlayerByName(spec.originalTrainer)
+            if (online != null) pokemon.setOriginalTrainer(online.uuid) else pokemon.setOriginalTrainer(spec.originalTrainer)
+            changed += "어버이"
+        }
+        return changed
+    }
+
+    /** 이미 있던 기술은 PP 상태를 유지하도록 같은 Move 객체를 다시 쓴다. */
+    private fun setMoves(pokemon: Pokemon, names: List<String>) {
+        val moveSet = pokemon.moveSet
+        val existing = moveSet.getMoves().toMutableList()
+        val next = names.filter { it.isNotEmpty() }.map { name ->
+            existing.firstOrNull { it.name == name }?.also { existing.remove(it) } ?: Moves.getByName(name)!!.create()
+        }
+        moveSet.doWithoutEmitting {
+            moveSet.clear()
+            next.forEach { moveSet.add(it) }
+        }
+        moveSet.update()
+    }
+
+    private fun describe(spec: PokemonSpec, field: String): String = when (field) {
+        "폼" -> spec.form
+        "레벨" -> spec.level.toString()
+        "개체값" -> spec.ivs.joinToString("/")
+        "노력치" -> spec.evs.joinToString("/")
+        "성격" -> spec.nature
+        "민트 성격" -> spec.mintedNature.ifEmpty { "없음" }
+        "특성" -> spec.ability
+        "기술" -> spec.moves.joinToString("/") { it.ifEmpty { "-" } }
+        "색이 다른 포켓몬" -> spec.shiny.toString()
+        "성별" -> spec.gender
+        "별명" -> spec.nickname.ifEmpty { "없음" }
+        "볼" -> spec.ball
+        "지닌 물건" -> spec.heldItem.ifEmpty { "없음" }
+        "친밀도" -> spec.friendship.toString()
+        "테라 타입" -> spec.teraType
+        "어버이" -> spec.originalTrainer
+        else -> "?"
+    }
+}

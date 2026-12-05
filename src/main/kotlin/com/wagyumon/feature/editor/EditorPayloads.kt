@@ -1,0 +1,272 @@
+package com.wagyumon.feature.editor
+
+import com.wagyumon.core.network.WagyumonNetwork
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload
+import java.util.UUID
+
+/*
+ * 포켓몬 개체 편집기 패킷 (관리자 전용).
+ *
+ *  서버 → 클라  EditorOpenPayload    : 편집 화면 열기 / 목록 갱신 (대상 플레이어의 파티 + PC 요약)
+ *  클라 → 서버  EditorSelectPayload  : 포켓몬 하나의 상세 정보 요청
+ *  서버 → 클라  EditorDetailPayload  : 상세 정보 + 고를 수 있는 값 + 처리 결과 메시지
+ *  클라 → 서버  EditorApplyPayload   : 수정 요청 (서버가 권한과 모든 값을 검사한 뒤에만 반영)
+ *
+ * 클라→서버 패킷은 요청일 뿐이다. 서버는 매번 관리자 권한을 다시 확인한다.
+ */
+
+private const val ID_MAX = 256
+private const val TEXT_MAX = 64
+
+private fun RegistryFriendlyByteBuf.writeStrings(list: List<String>) {
+    writeVarInt(list.size)
+    list.forEach { writeUtf(it, ID_MAX) }
+}
+
+private fun RegistryFriendlyByteBuf.readStrings(max: Int = 4096): List<String> {
+    val size = readVarInt().coerceIn(0, max)
+    return List(size) { readUtf(ID_MAX) }
+}
+
+private fun RegistryFriendlyByteBuf.writeInts(list: List<Int>) {
+    writeVarInt(list.size)
+    list.forEach { writeVarInt(it) }
+}
+
+private fun RegistryFriendlyByteBuf.readInts(max: Int = 16): List<Int> {
+    val size = readVarInt().coerceIn(0, max)
+    return List(size) { readVarInt() }
+}
+
+/** 목록에 보일 포켓몬 요약. box = -1 이면 파티, 아니면 PC 박스 번호(0부터). */
+data class EditorEntry(
+    val uuid: UUID,
+    val box: Int,
+    val slot: Int,
+    val species: String,
+    val label: String,
+    val level: Int,
+    val shiny: Boolean,
+) {
+    val inParty get() = box < 0
+
+    fun write(buf: RegistryFriendlyByteBuf) {
+        buf.writeUUID(uuid)
+        buf.writeVarInt(box + 1)
+        buf.writeVarInt(slot)
+        buf.writeUtf(species, ID_MAX)
+        buf.writeUtf(label, TEXT_MAX * 2)
+        buf.writeVarInt(level)
+        buf.writeBoolean(shiny)
+    }
+
+    companion object {
+        fun read(buf: RegistryFriendlyByteBuf) = EditorEntry(
+            uuid = buf.readUUID(),
+            box = buf.readVarInt() - 1,
+            slot = buf.readVarInt(),
+            species = buf.readUtf(ID_MAX),
+            label = buf.readUtf(TEXT_MAX * 2),
+            level = buf.readVarInt(),
+            shiny = buf.readBoolean(),
+        )
+    }
+}
+
+/**
+ * 편집할 수 있는 값 전체. 식별자는 모두 문자열(예: "cobblemon:adamant", "minecraft:apple")로 주고받고,
+ * 빈 문자열은 '없음'(별명 없음, 민트 성격 없음, 지닌 물건 없음, 빈 기술 칸)을 뜻한다.
+ * IV/EV 순서: HP, 공격, 방어, 특수공격, 특수방어, 스피드.
+ */
+data class PokemonSpec(
+    val species: String,
+    val form: String,
+    val level: Int,
+    val ivs: List<Int>,
+    val evs: List<Int>,
+    val nature: String,
+    val mintedNature: String,
+    val ability: String,
+    val moves: List<String>,
+    val shiny: Boolean,
+    val gender: String,
+    val nickname: String,
+    val ball: String,
+    val heldItem: String,
+    val friendship: Int,
+    val teraType: String,
+    val originalTrainer: String,
+) {
+    fun write(buf: RegistryFriendlyByteBuf) {
+        buf.writeUtf(species, ID_MAX)
+        buf.writeUtf(form, ID_MAX)
+        buf.writeVarInt(level)
+        buf.writeInts(ivs)
+        buf.writeInts(evs)
+        buf.writeUtf(nature, ID_MAX)
+        buf.writeUtf(mintedNature, ID_MAX)
+        buf.writeUtf(ability, ID_MAX)
+        buf.writeStrings(moves)
+        buf.writeBoolean(shiny)
+        buf.writeUtf(gender, ID_MAX)
+        buf.writeUtf(nickname, TEXT_MAX)
+        buf.writeUtf(ball, ID_MAX)
+        buf.writeUtf(heldItem, ID_MAX)
+        buf.writeVarInt(friendship)
+        buf.writeUtf(teraType, ID_MAX)
+        buf.writeUtf(originalTrainer, TEXT_MAX)
+    }
+
+    companion object {
+        fun read(buf: RegistryFriendlyByteBuf) = PokemonSpec(
+            species = buf.readUtf(ID_MAX),
+            form = buf.readUtf(ID_MAX),
+            level = buf.readVarInt(),
+            ivs = buf.readInts(),
+            evs = buf.readInts(),
+            nature = buf.readUtf(ID_MAX),
+            mintedNature = buf.readUtf(ID_MAX),
+            ability = buf.readUtf(ID_MAX),
+            moves = buf.readStrings(8),
+            shiny = buf.readBoolean(),
+            gender = buf.readUtf(ID_MAX),
+            nickname = buf.readUtf(TEXT_MAX),
+            ball = buf.readUtf(ID_MAX),
+            heldItem = buf.readUtf(ID_MAX),
+            friendship = buf.readVarInt(),
+            teraType = buf.readUtf(ID_MAX),
+            originalTrainer = buf.readUtf(TEXT_MAX),
+        )
+    }
+}
+
+/** 이 포켓몬(종·폼)에 맞는 선택지. 서버의 현재 종 데이터 기준이라 서버 전용 밸런스가 반영된다. */
+data class SpecOptions(
+    val forms: List<String>,
+    val genders: List<String>,
+    val abilities: List<String>,
+    val hiddenAbilities: List<String>,
+    val legalMoves: List<String>,
+) {
+    fun write(buf: RegistryFriendlyByteBuf) {
+        buf.writeStrings(forms)
+        buf.writeStrings(genders)
+        buf.writeStrings(abilities)
+        buf.writeStrings(hiddenAbilities)
+        buf.writeStrings(legalMoves)
+    }
+
+    companion object {
+        fun read(buf: RegistryFriendlyByteBuf) = SpecOptions(
+            forms = buf.readStrings(),
+            genders = buf.readStrings(),
+            abilities = buf.readStrings(),
+            hiddenAbilities = buf.readStrings(),
+            legalMoves = buf.readStrings(),
+        )
+    }
+}
+
+data class EditorOpenPayload(
+    val target: UUID,
+    val targetName: String,
+    val boxCount: Int,
+    val entries: List<EditorEntry>,
+) : CustomPacketPayload {
+    override fun type() = TYPE
+
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorOpenPayload> = WagyumonNetwork.type("editor_open")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, EditorOpenPayload> {
+            override fun decode(buf: RegistryFriendlyByteBuf): EditorOpenPayload {
+                val target = buf.readUUID()
+                val name = buf.readUtf(TEXT_MAX)
+                val boxes = buf.readVarInt()
+                val size = buf.readVarInt().coerceIn(0, 10_000)
+                return EditorOpenPayload(target, name, boxes, List(size) { EditorEntry.read(buf) })
+            }
+
+            override fun encode(buf: RegistryFriendlyByteBuf, value: EditorOpenPayload) {
+                buf.writeUUID(value.target)
+                buf.writeUtf(value.targetName, TEXT_MAX)
+                buf.writeVarInt(value.boxCount)
+                buf.writeVarInt(value.entries.size)
+                value.entries.forEach { it.write(buf) }
+            }
+        }
+    }
+}
+
+data class EditorSelectPayload(val target: UUID, val pokemon: UUID) : CustomPacketPayload {
+    override fun type() = TYPE
+
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorSelectPayload> = WagyumonNetwork.type("editor_select")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, EditorSelectPayload> {
+            override fun decode(buf: RegistryFriendlyByteBuf) = EditorSelectPayload(buf.readUUID(), buf.readUUID())
+            override fun encode(buf: RegistryFriendlyByteBuf, value: EditorSelectPayload) {
+                buf.writeUUID(value.target)
+                buf.writeUUID(value.pokemon)
+            }
+        }
+    }
+}
+
+/** spec 이 null 이면 포켓몬을 찾지 못한 것 (목록에서 빠짐). message 는 상태 줄에 그대로 보인다. */
+data class EditorDetailPayload(
+    val target: UUID,
+    val pokemon: UUID,
+    val spec: PokemonSpec?,
+    val options: SpecOptions?,
+    val message: String,
+    val success: Boolean,
+) : CustomPacketPayload {
+    override fun type() = TYPE
+
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorDetailPayload> = WagyumonNetwork.type("editor_detail")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, EditorDetailPayload> {
+            override fun decode(buf: RegistryFriendlyByteBuf): EditorDetailPayload {
+                val target = buf.readUUID()
+                val pokemon = buf.readUUID()
+                val found = buf.readBoolean()
+                val spec = if (found) PokemonSpec.read(buf) else null
+                val options = if (found) SpecOptions.read(buf) else null
+                return EditorDetailPayload(target, pokemon, spec, options, buf.readUtf(1024), buf.readBoolean())
+            }
+
+            override fun encode(buf: RegistryFriendlyByteBuf, value: EditorDetailPayload) {
+                buf.writeUUID(value.target)
+                buf.writeUUID(value.pokemon)
+                val found = value.spec != null && value.options != null
+                buf.writeBoolean(found)
+                if (found) {
+                    value.spec!!.write(buf)
+                    value.options!!.write(buf)
+                }
+                buf.writeUtf(value.message, 1024)
+                buf.writeBoolean(value.success)
+            }
+        }
+    }
+}
+
+data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: PokemonSpec) : CustomPacketPayload {
+    override fun type() = TYPE
+
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorApplyPayload> = WagyumonNetwork.type("editor_apply")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, EditorApplyPayload> {
+            override fun decode(buf: RegistryFriendlyByteBuf) =
+                EditorApplyPayload(buf.readUUID(), buf.readUUID(), PokemonSpec.read(buf))
+
+            override fun encode(buf: RegistryFriendlyByteBuf, value: EditorApplyPayload) {
+                buf.writeUUID(value.target)
+                buf.writeUUID(value.pokemon)
+                value.spec.write(buf)
+            }
+        }
+    }
+}

@@ -7,6 +7,7 @@ import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.Messages
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.ModuleManager
+import com.wagyumon.feature.editor.PokemonEditor
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.commands.CommandSourceStack
@@ -20,6 +21,7 @@ import net.minecraft.commands.arguments.EntityArgument
  *  - modules                       : 모듈 목록/상태            (OP)
  *  - give <player> <properties>    : 포켓몬 지급               (OP)
  *  - party <player>                : 파티 조회                 (OP)
+ *  - edit [player]                  : 포켓몬 편집 화면 (GUI)     (OP)
  *  - heal <player>                 : 파티 회복                 (OP)
  *  - (모듈이 추가하는 하위 명령)
  */
@@ -80,6 +82,11 @@ object WagyumonCommands {
                     }
                     1
                 }))
+            .then(Commands.literal("edit").requires(Permissions::isAdmin)
+                .executes { ctx -> openEditor(ctx.source, ctx.source.playerOrException) }
+                .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
+                    openEditor(ctx.source, EntityArgument.getPlayer(ctx, "player"))
+                }))
             .then(Commands.literal("heal").requires(Permissions::isAdmin)
                 .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
                     val player = EntityArgument.getPlayer(ctx, "player")
@@ -98,5 +105,19 @@ object WagyumonCommands {
 
         val node = dispatcher.register(root)
         dispatcher.register(Commands.literal("wm").redirect(node))
+    }
+
+    /** 편집 화면은 GUI 라 게임 안의 관리자만 열 수 있다 (콘솔 불가). */
+    private fun openEditor(source: CommandSourceStack, target: net.minecraft.server.level.ServerPlayer): Int {
+        val admin = source.player
+        if (admin == null) {
+            Messages.error(source, "편집기는 게임 안에서만 열 수 있습니다.")
+            return 0
+        }
+        if (!PokemonEditor.open(admin, target)) {
+            Messages.error(source, "편집 화면을 열 수 없습니다. 클라이언트에 Wagyumon 이 설치되어 있는지 확인하세요.")
+            return 0
+        }
+        return 1
     }
 }

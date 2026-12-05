@@ -22,6 +22,7 @@ object WagyumonClient : ClientModInitializer {
         WagyumonClientNetwork.register()
         ClientMusicPlayer.register()
         RegionTitleOverlay.register()
+        com.wagyumon.client.editor.EditorClient.register()
 
         // 한/영 개선은 게임 창이 만들어진 뒤에 붙인다 (Windows 전용, 다른 OS 에서는 아무것도 하지 않음)
         ClientLifecycleEvents.CLIENT_STARTED.register(ImeController::init)
