@@ -13,7 +13,7 @@ data class MusicTrack(
     val file: String = "",
     val introFile: String = "",
     val volume: Float = 0.3f,
-    val fadeTicks: Int = 30,
+    val fadeTicks: Int = 10,
     val loop: Boolean = true,
 ) {
     fun validate() {

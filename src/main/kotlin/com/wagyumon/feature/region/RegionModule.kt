@@ -32,6 +32,7 @@ object RegionModule : WagyumonModule {
 
     override fun onInitialize() {
         WagyumonNetwork.s2c(MusicPayload.TYPE, MusicPayload.CODEC)
+        WagyumonNetwork.s2c(RegionTitlePayload.TYPE, RegionTitlePayload.CODEC)
         ServerAudioLibrary.register()
     }
 
@@ -108,16 +109,23 @@ object RegionModule : WagyumonModule {
         ServerAudioLibrary.send(player, "region", track)
         val top = regions.firstOrNull()
         if (config.showTitles && top != null && top.announce && top.id != previous?.regions?.firstOrNull()?.id) {
-            player.connection.send(ClientboundSetTitlesAnimationPacket(10, 50, 20))
-            val song = if (config.showMusicInSubtitle && track != null) {
-                listOf(track.title, track.gameTitle).filter(String::isNotBlank).joinToString(" — ")
-            } else ""
-            val subtitle = listOf(top.description, song).filter(String::isNotBlank).joinToString(" · ")
-            player.connection.send(ClientboundSetSubtitleTextPacket(Component.literal(subtitle)))
-            player.connection.send(ClientboundSetTitleTextPacket(
-                Component.literal(top.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
-            ))
+            announce(player, top, track)
         }
+    }
+
+    /** Modded clients draw the animated banner; others fall back to the vanilla title. */
+    private fun announce(player: ServerPlayer, region: RegionDefinition, track: MusicTrack?) {
+        val song = if (config.showMusicInSubtitle && track != null) {
+            listOf(track.title, track.gameTitle).filter(String::isNotBlank).joinToString(" — ")
+        } else ""
+        val accent = RegionTitlePayload.parseColor(region.titleColor) ?: RegionTitlePayload.DEFAULT_ACCENT
+        if (WagyumonNetwork.send(player, RegionTitlePayload(region.name, region.description, song, accent, config.titleSound))) return
+        player.connection.send(ClientboundSetTitlesAnimationPacket(10, 50, 20))
+        val subtitle = listOf(region.description, song).filter(String::isNotBlank).joinToString(" · ")
+        player.connection.send(ClientboundSetSubtitleTextPacket(Component.literal(subtitle)))
+        player.connection.send(ClientboundSetTitleTextPacket(
+            Component.literal(region.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
+        ))
     }
 
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
@@ -134,6 +142,21 @@ object RegionModule : WagyumonModule {
                 ordered.forEach { Messages.success(ctx.source, "${it.id}: ${it.name} [${it.music.ifEmpty { "상위 영역 음악" }}]") }
                 1
             })
+            .then(Commands.literal("title").requires(Permissions::isAdmin)
+                .then(Commands.argument("region", StringArgumentType.string())
+                    .suggests { _, builder -> ordered.map { it.id }.filter { it.startsWith(builder.remaining) }.forEach(builder::suggest); builder.buildFuture() }
+                    .executes { ctx ->
+                        val id = StringArgumentType.getString(ctx, "region")
+                        val region = ordered.firstOrNull { it.id == id }
+                        if (region == null) {
+                            Messages.error(ctx.source, "존재하지 않는 영역입니다: $id")
+                            0
+                        } else {
+                            announce(ctx.source.playerOrException, region, tracks[region.music])
+                            Messages.success(ctx.source, "진입 연출 미리보기: ${region.name}")
+                            1
+                        }
+                    }))
             .then(Commands.literal("reload").requires(Permissions::isAdmin).executes { ctx ->
                 if (reloadDefinitions()) {
                     Messages.success(ctx.source, "영역/음악 설정을 다시 불러왔습니다.")

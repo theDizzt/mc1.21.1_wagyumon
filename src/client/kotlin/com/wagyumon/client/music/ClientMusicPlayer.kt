@@ -56,7 +56,7 @@ object ClientMusicPlayer {
 
         if (!sameAudio(selected, desired)) {
             playing?.let {
-                it.fadeOut(if (battle) minOf(10, selected?.fadeTicks ?: 10) else selected?.fadeTicks ?: 30)
+                it.fadeOut(if (battle) minOf(10, selected?.fadeTicks ?: 10) else selected?.fadeTicks ?: 10)
                 outgoing.add(it)
             }
             // Fast boundary crossings cannot create an unbounded stack of fading songs.
@@ -108,9 +108,6 @@ object ClientMusicPlayer {
     private fun warn(id: String, message: String) {
         if (warned.add(id)) Wagyumon.LOGGER.warn("음악 {}: {}", id, message)
     }
-
-    @JvmStatic
-    fun suppressVanilla(): Boolean = !battle && (playing != null || outgoing.isNotEmpty() || selected?.volume == 0f)
 
     private fun clear(client: Minecraft) {
         playing?.let(client.soundManager::stop)

@@ -13,6 +13,8 @@ data class RegionConfig(
     val checkIntervalTicks: Int = 5,
     val showTitles: Boolean = true,
     val showMusicInSubtitle: Boolean = true,
+    /** 진입 연출 효과음. 모드가 있는 클라이언트의 HUD 연출에만 적용. */
+    val titleSound: Boolean = true,
     val musicEnabled: Boolean = true,
     @Transient val tracks: List<MusicTrack> = emptyList(),
     val regions: List<RegionDefinition> = emptyList(),
@@ -34,6 +36,7 @@ data class RegionConfig(
                 "Invalid region name/description: ${region.id}"
             }
             require(ResourceLocation.tryParse(region.dimension) != null) { "Invalid dimension: ${region.id}" }
+            require(RegionTitlePayload.parseColor(region.titleColor) != null) { "Invalid titleColor (#RRGGBB): ${region.id}" }
             require(region.music.isEmpty() || region.music in trackIds) { "Unknown music ${region.music}: ${region.id}" }
             require(region.shapes.size in 1..256) { "Region requires 1..256 shapes: ${region.id}" }
             region.shapes.forEach(RegionShape::validate)

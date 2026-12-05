@@ -5,6 +5,7 @@ import com.wagyumon.client.font.WagyumonFonts
 import com.wagyumon.client.ime.ImeController
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.client.music.ClientMusicPlayer
+import com.wagyumon.client.region.RegionTitleOverlay
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
@@ -20,6 +21,7 @@ object WagyumonClient : ClientModInitializer {
         WagyumonFonts.register()
         WagyumonClientNetwork.register()
         ClientMusicPlayer.register()
+        RegionTitleOverlay.register()
 
         // 한/영 개선은 게임 창이 만들어진 뒤에 붙인다 (Windows 전용, 다른 OS 에서는 아무것도 하지 않음)
         ClientLifecycleEvents.CLIENT_STARTED.register(ImeController::init)

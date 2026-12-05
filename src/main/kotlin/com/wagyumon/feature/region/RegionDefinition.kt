@@ -12,6 +12,8 @@ data class RegionDefinition(
     val priority: Int = 0,
     val music: String = "",
     val announce: Boolean = true,
+    /** 진입 연출 강조색 `#RRGGBB`. 비우면 기본 금색. */
+    val titleColor: String = "",
     val shapes: List<RegionShape> = emptyList(),
     /** Future spawn/weather/map modules can consume these without changing the schema. */
     val properties: JsonObject = JsonObject(),
