@@ -10,6 +10,7 @@
     "FontTextureMixin",
     "KeyboardHandlerInvoker",
     "MinecraftImeMixin",
+    "RegionMusicManagerMixin",
     "StyleBoldFontMixin"
   ],
   "injectors": {

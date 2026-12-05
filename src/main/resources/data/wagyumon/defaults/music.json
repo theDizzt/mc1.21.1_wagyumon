@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "tracks": [
+    {
+      "id": "bgm01",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm01.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm02",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm02.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm03",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm03.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm04",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm04.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm06",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm06.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm07",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm07.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm08",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm08.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm10",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm10.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm11",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm11.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm12",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm12.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm19",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm19.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm20",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm20.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm21",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm21.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm23",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm23.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm24",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm24.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm25",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm25.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm26",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm26.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm27",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm27.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm28",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm28.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm29",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm29.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm30",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm30.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm32",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm32.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    },
+    {
+      "id": "bgm33",
+      "title": "",
+      "gameTitle": "",
+      "file": "bgm33.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 30,
+      "loop": true
+    }
+  ]
+}

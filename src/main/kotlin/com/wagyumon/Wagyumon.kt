@@ -8,6 +8,7 @@ import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.core.network.VersionHandshake
 import com.wagyumon.feature.announcer.AnnouncerModule
 import com.wagyumon.feature.stats.StatsModule
+import com.wagyumon.feature.region.RegionModule
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -35,6 +36,7 @@ object Wagyumon : ModInitializer {
         ModuleManager.register(
             AnnouncerModule,
             StatsModule,
+            RegionModule,
         )
         ModuleManager.initialize()
 
@@ -72,7 +74,14 @@ object Wagyumon : ModInitializer {
     }
 
     fun reload() {
+        val previouslyEnabled = ModuleManager.enabled.toSet()
         ConfigManager.load()
+        for (module in previouslyEnabled) {
+            if (!ModuleManager.isEnabled(module)) {
+                try { module.onDisabled() }
+                catch (e: Exception) { LOGGER.error("모듈 {} 비활성화 정리 실패", module.id, e) }
+            }
+        }
         ModuleManager.forEachEnabled("reload") { it.onReload() }
         LOGGER.info("설정 리로드 완료 (활성 모듈: {})", ModuleManager.enabled.joinToString { it.id })
     }

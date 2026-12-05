@@ -1,0 +1,120 @@
+package com.wagyumon.feature.music
+
+import com.wagyumon.Wagyumon
+import com.wagyumon.core.config.ConfigManager
+import com.wagyumon.core.network.WagyumonNetwork
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.minecraft.server.level.ServerPlayer
+import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.UUID
+
+/** Serves only configured OGG files explicitly offered to that player, with bounded tick bandwidth. */
+object ServerAudioLibrary {
+    private data class Audio(val path: Path, val size: Int, val modified: Long, val hash: String)
+    private data class Transfer(val audio: Audio, val stream: InputStream, var offset: Int = 0)
+    private var byName = emptyMap<String, Audio>()
+    private var byHash = emptyMap<String, Audio>()
+    private val offered = mutableMapOf<UUID, MutableSet<String>>()
+    private val transfers = linkedMapOf<UUID, Transfer>()
+    private val requestedAt = mutableMapOf<UUID, Int>()
+
+    fun register() {
+        WagyumonNetwork.s2c(AudioChunkPayload.TYPE, AudioChunkPayload.CODEC)
+        WagyumonNetwork.c2s(AudioRequestPayload.TYPE, AudioRequestPayload.CODEC) { payload, player -> request(player, payload.hash) }
+        ServerTickEvents.END_SERVER_TICK.register { server ->
+            // At most 256 KiB/tick globally, 16 KiB/player/tick; rotate for fairness.
+            for (uuid in transfers.keys.take(16)) {
+                val transfer = transfers.remove(uuid) ?: continue
+                val player = server.playerList.getPlayer(uuid)
+                if (player == null) { runCatching { transfer.stream.close() }; continue }
+                try {
+                    val bytes = transfer.stream.readNBytes(minOf(AUDIO_CHUNK_BYTES, transfer.audio.size - transfer.offset))
+                    check(bytes.isNotEmpty()) { "Audio file changed while streaming" }
+                    WagyumonNetwork.send(player, AudioChunkPayload(transfer.audio.hash, transfer.audio.size, transfer.offset, bytes))
+                    transfer.offset += bytes.size
+                    if (transfer.offset == transfer.audio.size) transfer.stream.close() else transfers[uuid] = transfer
+                } catch (e: Exception) {
+                    runCatching { transfer.stream.close() }
+                    unavailable(player, transfer.audio.hash)
+                    Wagyumon.LOGGER.warn("음원 전송 실패: {}", transfer.audio.path.fileName, e)
+                }
+            }
+        }
+    }
+
+    fun reload(tracks: List<MusicTrack>) {
+        val root = ConfigManager.configDir.resolve("music")
+        Files.createDirectories(root)
+        val realRoot = root.toRealPath()
+        val loaded = mutableMapOf<String, Audio>()
+        for (name in tracks.flatMap { listOf(it.file, it.introFile) }.filter(String::isNotEmpty).distinct()) {
+            try {
+                val path = realRoot.resolve(name).toRealPath()
+                require(path.parent == realRoot && Files.isRegularFile(path)) { "음원 폴더 밖의 파일" }
+                val size = Files.size(path)
+                require(size in 4..MAX_AUDIO_BYTES.toLong()) { "음원은 최대 32 MiB" }
+                val digest = MessageDigest.getInstance("SHA-256")
+                Files.newInputStream(path).use { input ->
+                    val header = input.readNBytes(4)
+                    require(header.contentEquals(byteArrayOf(79, 103, 103, 83))) { "OGG 파일이 아닙니다" }
+                    digest.update(header)
+                    val buffer = ByteArray(64 * 1024)
+                    var count = input.read(buffer)
+                    while (count >= 0) { digest.update(buffer, 0, count); count = input.read(buffer) }
+                }
+                loaded[name] = Audio(path, size.toInt(), Files.getLastModifiedTime(path).toMillis(), HexFormat.of().formatHex(digest.digest()))
+            } catch (e: Exception) {
+                Wagyumon.LOGGER.warn("음원 {} 사용 불가: {}. config/wagyumon/music 에 OGG 파일을 넣고 /wm region reload", name, e.message)
+            }
+        }
+        clear()
+        byName = loaded
+        byHash = loaded.values.associateBy { it.hash }
+    }
+
+    fun send(player: ServerPlayer, layer: String, track: MusicTrack?): Boolean {
+        val resolved = track?.let {
+            val file = if (it.file.isEmpty()) "" else byName[it.file]?.hash ?: return@let null
+            val intro = if (it.introFile.isEmpty()) "" else byName[it.introFile]?.hash ?: return@let null
+            it.copy(file = file, introFile = intro)
+        }
+        val allowed = offered.getOrPut(player.uuid) { mutableSetOf() }
+        resolved?.let { allowed.addAll(listOf(it.file, it.introFile).filter(String::isNotEmpty)) }
+        // Never accumulate more than the finite configured library.
+        allowed.retainAll(byHash.keys)
+        return WagyumonNetwork.send(player, MusicPayload(layer, resolved)) && (track == null || resolved != null)
+    }
+
+    private fun request(player: ServerPlayer, hash: String) {
+        val tick = player.server.tickCount
+        if (tick - (requestedAt[player.uuid] ?: (tick - 10)) < 10) { unavailable(player, hash); return }
+        requestedAt[player.uuid] = tick
+        val audio = byHash[hash]
+        if (audio == null || hash !in offered[player.uuid].orEmpty()) { unavailable(player, hash); return }
+        if (transfers[player.uuid]?.audio?.hash == hash) return
+        transfers.remove(player.uuid)?.let { runCatching { it.stream.close() } }
+        try {
+            check(Files.size(audio.path) == audio.size.toLong() && Files.getLastModifiedTime(audio.path).toMillis() == audio.modified)
+            transfers[player.uuid] = Transfer(audio, Files.newInputStream(audio.path))
+        } catch (e: Exception) { unavailable(player, hash) }
+    }
+
+    private fun unavailable(player: ServerPlayer, hash: String) {
+        WagyumonNetwork.send(player, AudioChunkPayload(hash, 0, 0, byteArrayOf()))
+    }
+
+    fun leave(uuid: UUID) {
+        transfers.remove(uuid)?.let { runCatching { it.stream.close() } }
+        offered.remove(uuid)
+        requestedAt.remove(uuid)
+    }
+
+    fun clear() {
+        transfers.values.forEach { runCatching { it.stream.close() } }
+        transfers.clear(); offered.clear(); requestedAt.clear()
+    }
+}

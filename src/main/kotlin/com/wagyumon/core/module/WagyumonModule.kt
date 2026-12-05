@@ -33,6 +33,9 @@ interface WagyumonModule : CobblemonListener {
     /** /wagyumon reload 이후 */
     fun onReload() {}
 
+    /** Called once when reload disables this module; release persistent client/server state. */
+    fun onDisabled() {}
+
     /** /wagyumon 아래에 하위 명령을 붙인다. 비활성 모듈의 명령도 등록되므로 실행 시 [ModuleManager.isEnabled] 를 확인할 것. */
     fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {}
 }

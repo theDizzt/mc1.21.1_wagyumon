@@ -1,0 +1,822 @@
+{
+  "schemaVersion": 1,
+  "enabled": false,
+  "checkIntervalTicks": 5,
+  "showTitles": true,
+  "showMusicInSubtitle": true,
+  "musicEnabled": true,
+  "regions": [
+    {
+      "id": "zone01",
+      "name": "모란마을",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 1,
+      "music": "bgm01",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -101,
+            50,
+            20
+          ],
+          "max": [
+            8,
+            83,
+            110
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 1
+      }
+    },
+    {
+      "id": "zone02",
+      "name": "와일드 존 01",
+      "description": "모란교 산책길",
+      "dimension": "minecraft:overworld",
+      "priority": 2,
+      "music": "bgm20",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -57,
+            50,
+            110
+          ],
+          "max": [
+            8,
+            83,
+            220
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 2
+      }
+    },
+    {
+      "id": "zone03",
+      "name": "고목마을",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 3,
+      "music": "bgm02",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -78,
+            50,
+            237
+          ],
+          "max": [
+            43,
+            115,
+            330
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 3
+      }
+    },
+    {
+      "id": "zone04",
+      "name": "와일드 존 02",
+      "description": "고목 비탈길",
+      "dimension": "minecraft:overworld",
+      "priority": 4,
+      "music": "bgm21",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -222,
+            60,
+            224
+          ],
+          "max": [
+            -95,
+            125,
+            271
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 4
+      }
+    },
+    {
+      "id": "zone06",
+      "name": "와일드 존 03",
+      "description": "사철 폭포수길",
+      "dimension": "minecraft:overworld",
+      "priority": 5,
+      "music": "bgm23",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -58,
+            50,
+            347
+          ],
+          "max": [
+            48,
+            115,
+            397
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 6
+      }
+    },
+    {
+      "id": "zone07",
+      "name": "사철시티",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 6,
+      "music": "bgm03",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -46,
+            68,
+            414
+          ],
+          "max": [
+            44,
+            133,
+            566
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 7
+      }
+    },
+    {
+      "id": "zone08",
+      "name": "와일드 존 04",
+      "description": "별무리 사막",
+      "dimension": "minecraft:overworld",
+      "priority": 7,
+      "music": "bgm24",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            69,
+            64,
+            420
+          ],
+          "max": [
+            170,
+            129,
+            578
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 8
+      }
+    },
+    {
+      "id": "zone09",
+      "name": "와일드 존 04",
+      "description": "별무리 동굴",
+      "dimension": "minecraft:overworld",
+      "priority": 8,
+      "music": "bgm25",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            170,
+            39,
+            412
+          ],
+          "max": [
+            295,
+            104,
+            618
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 9
+      }
+    },
+    {
+      "id": "zone10",
+      "name": "벼루마을",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 9,
+      "music": "bgm04",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -9,
+            48,
+            579
+          ],
+          "max": [
+            170,
+            113,
+            671
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 10
+      }
+    },
+    {
+      "id": "zone12",
+      "name": "와일드 존 05",
+      "description": "5번가역 철길 건널목",
+      "dimension": "minecraft:overworld",
+      "priority": 10,
+      "music": "bgm26",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -112,
+            50,
+            688
+          ],
+          "max": [
+            68,
+            115,
+            776
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 12
+      }
+    },
+    {
+      "id": "zone14",
+      "name": "프리즘시티",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 11,
+      "music": "bgm06",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -265,
+            55,
+            621
+          ],
+          "max": [
+            -129,
+            191,
+            819
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 14
+      }
+    },
+    {
+      "id": "zone15",
+      "name": "프리즘스타디움",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 12,
+      "music": "bgm07",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -259,
+            39,
+            394
+          ],
+          "max": [
+            -118,
+            104,
+            621
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 15
+      }
+    },
+    {
+      "id": "zone16",
+      "name": "와일드 존 06",
+      "description": "금빛 해변",
+      "dimension": "minecraft:overworld",
+      "priority": 13,
+      "music": "bgm27",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -397,
+            55,
+            515
+          ],
+          "max": [
+            -282,
+            120,
+            747
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 16
+      }
+    },
+    {
+      "id": "zone17",
+      "name": "너울제도",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 14,
+      "music": "bgm08",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -573,
+            55,
+            507
+          ],
+          "max": [
+            -414,
+            120,
+            653
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 17
+      }
+    },
+    {
+      "id": "zone18",
+      "name": "와일드 존 07",
+      "description": "망양대 자갈해변",
+      "dimension": "minecraft:overworld",
+      "priority": 15,
+      "music": "bgm28",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -568,
+            55,
+            653
+          ],
+          "max": [
+            -424,
+            120,
+            738
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 18
+      }
+    },
+    {
+      "id": "zone19",
+      "name": "와일드 존 08",
+      "description": "풍류마을 아랫길",
+      "dimension": "minecraft:overworld",
+      "priority": 16,
+      "music": "bgm29",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -652,
+            60,
+            603
+          ],
+          "max": [
+            -583,
+            125,
+            796
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 19
+      }
+    },
+    {
+      "id": "zone21",
+      "name": "와일드 존 09",
+      "description": "거울 호수",
+      "dimension": "minecraft:overworld",
+      "priority": 17,
+      "music": "bgm30",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -511,
+            55,
+            784
+          ],
+          "max": [
+            -351,
+            120,
+            937
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 21
+      }
+    },
+    {
+      "id": "zone23",
+      "name": "와일드 존 10",
+      "description": "백단산 얼음동굴",
+      "dimension": "minecraft:overworld",
+      "priority": 18,
+      "music": "bgm32",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -454,
+            55,
+            979
+          ],
+          "max": [
+            -259,
+            139,
+            1170
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 23
+      }
+    },
+    {
+      "id": "zone24",
+      "name": "와일드 존 10",
+      "description": "백단산 태양의제단",
+      "dimension": "minecraft:overworld",
+      "priority": 19,
+      "music": "bgm33",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -454,
+            139,
+            979
+          ],
+          "max": [
+            -294,
+            204,
+            1170
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 24
+      }
+    },
+    {
+      "id": "zone25",
+      "name": "화로마을",
+      "description": "영원히 꺼지지 않는 불씨의 마을",
+      "dimension": "minecraft:overworld",
+      "priority": 20,
+      "music": "bgm10",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -259,
+            55,
+            949
+          ],
+          "max": [
+            -149,
+            135,
+            1056
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 25
+      }
+    },
+    {
+      "id": "zone26",
+      "name": "누리고원",
+      "description": "백단산 태양의 힘이 깃든 따스한 고원",
+      "dimension": "minecraft:overworld",
+      "priority": 21,
+      "music": "bgm11",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -295,
+            135,
+            1031
+          ],
+          "max": [
+            -149,
+            200,
+            1170
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 26
+      }
+    },
+    {
+      "id": "zone29",
+      "name": "와일드 존 12",
+      "description": "칼리고스 미로 정원",
+      "dimension": "minecraft:overworld",
+      "priority": 22,
+      "music": "bgm28",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -984,
+            69,
+            795
+          ],
+          "max": [
+            -753,
+            134,
+            998
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 29
+      }
+    },
+    {
+      "id": "zone31",
+      "name": "칼리고스 성",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 23,
+      "music": "bgm12",
+      "announce": true,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -1206,
+            80,
+            787
+          ],
+          "max": [
+            -984,
+            181,
+            1107
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 31
+      }
+    },
+    {
+      "id": "zone91",
+      "name": "도로게이트",
+      "description": "",
+      "dimension": "minecraft:overworld",
+      "priority": 34,
+      "music": "bgm19",
+      "announce": false,
+      "shapes": [
+        {
+          "type": "cuboid",
+          "min": [
+            -42,
+            64,
+            220
+          ],
+          "max": [
+            -33,
+            70,
+            237
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -95,
+            64,
+            249
+          ],
+          "max": [
+            -78,
+            70,
+            258
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -42,
+            64,
+            330
+          ],
+          "max": [
+            -33,
+            70,
+            347
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            26,
+            79,
+            397
+          ],
+          "max": [
+            35,
+            85,
+            414
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            44,
+            72,
+            477
+          ],
+          "max": [
+            69,
+            82,
+            485
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            52,
+            64,
+            671
+          ],
+          "max": [
+            61,
+            70,
+            688
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -129,
+            64,
+            689
+          ],
+          "max": [
+            -112,
+            70,
+            698
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -282,
+            64,
+            689
+          ],
+          "max": [
+            -265,
+            70,
+            698
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -414,
+            65,
+            620
+          ],
+          "max": [
+            -397,
+            71,
+            629
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -583,
+            76,
+            710
+          ],
+          "max": [
+            -568,
+            82,
+            717
+          ],
+          "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -606,
+            66,
+            586
+          ],
+          "max": [
+            -597,
+            72,
+            603
+          ],
+          "intersectPlayer": true
+        }
+      ],
+      "properties": {
+        "legacyZone": 91
+      }
+    }
+  ]
+}
