@@ -9,6 +9,7 @@ import com.wagyumon.core.network.VersionHandshake
 import com.wagyumon.feature.announcer.AnnouncerModule
 import com.wagyumon.feature.stats.StatsModule
 import com.wagyumon.feature.region.RegionModule
+import com.wagyumon.feature.spawn.RegionSpawnModule
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -37,6 +38,7 @@ object Wagyumon : ModInitializer {
             AnnouncerModule,
             StatsModule,
             RegionModule,
+            RegionSpawnModule, // after RegionModule: reads its definitions on start/reload
         )
         ModuleManager.initialize()
 

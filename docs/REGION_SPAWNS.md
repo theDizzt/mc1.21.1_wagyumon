@@ -1,0 +1,80 @@
+# 영역별 야생 포켓몬 스폰
+
+`regions.json` 의 영역마다 등장하는 야생 포켓몬을 정합니다. 설정 파일은 서버의 `config/wagyumon/region_spawns.json` 입니다 (없으면 빈 설정으로 만들어집니다).
+
+영역 시스템(`regions.json` 의 `enabled`)이 켜져 있어야 동작합니다.
+
+## 예시
+
+```json
+{
+  "schemaVersion": 1,
+  "enabled": true,
+  "regions": {
+    "zone02": {
+      "replaceDefault": true,
+      "spawns": [
+        { "pokemon": "pidgey",   "habitat": "land",  "level": "3-6", "weight": 10 },
+        { "pokemon": "rattata",  "habitat": "land",  "level": "2-5", "weight": 8 },
+        { "pokemon": "hoothoot", "habitat": "land",  "level": "4-6", "weight": 6, "condition": { "timeRange": "night" } },
+        { "pokemon": "magikarp", "habitat": "water", "level": "2-5", "weight": 10 },
+        { "pokemon": "spearow",  "habitat": "air",   "level": "4-7", "weight": 3, "bucket": "uncommon" }
+      ]
+    }
+  }
+}
+```
+
+## 영역 설정
+
+| 키 | 설명 |
+|---|---|
+| `regions` 의 키 | `regions.json` 의 영역 `id` (예: `zone02`) |
+| `replaceDefault` | `true`(기본): 이 영역 안에서는 이 목록의 포켓몬만 스폰. Cobblemon·애드온 모드의 기본 야생 스폰은 막음.<br>`false`: 기본 스폰은 그대로 두고 이 목록을 더함 |
+| `spawns` | 스폰 항목 목록 |
+
+영역이 겹치면 **스폰 목록이 있는 영역 중 우선순위(`priority`)가 가장 높은 영역** 하나만 적용됩니다. 예를 들어 마을 안 시설 영역에 목록이 없으면 마을의 목록을 따릅니다.
+
+## 스폰 항목
+
+| 키 | 필수 | 설명 |
+|---|---|---|
+| `pokemon` | ✔ | 포켓몬과 속성. Cobblemon 형식 그대로 (예: `"vulpix alolan"`, `"floette flower=red"`) |
+| `weight` | ✔ | 같은 등급(`bucket`) 안에서의 상대 확률. 0보다 큰 수 |
+| `habitat` | | 서식지. 생략하면 `land` |
+| `level` | | `"5"` 또는 `"3-7"` |
+| `bucket` | | 희귀도 등급: `common`(기본) / `uncommon` / `rare` / `ultra-rare` / `boss` |
+| `condition` / `anticondition` | | Cobblemon 스폰 조건 (시간대 `timeRange`, 날씨 `isRaining`, 밝기, 바이옴 등) |
+| `id` | | 생략하면 `wagyumon-<영역>-<번호>` |
+
+그 밖의 Cobblemon 스폰 항목 키(`presets`, `weightMultiplier`, `heldItems`, `drops` 등)도 그대로 쓸 수 있습니다.
+
+### 서식지 (`habitat`)
+
+| 값 | 스폰 위치 |
+|---|---|
+| `land` | 육상 (지면 위) |
+| `water` | 수중 (물속) |
+| `surface` | 수면 위 |
+| `seafloor` | 물 바닥 |
+| `lava` | 용암 바닥 |
+| `air` | 공중. Cobblemon 에는 공중 스폰 위치가 없어서, **하늘이 보이는 지면**에 스폰되고 날 수 있는 포켓몬은 스스로 날아오릅니다 |
+
+`seafloor`, `lava` 는 Cobblemon 기본 설정의 `spawnablePositionTypeWeights` 에 들어 있지 않아 야생 스포너가 그 위치를 거의(또는 전혀) 고르지 않을 수 있습니다. 실제로 나오는지 게임에서 확인하세요.
+
+## 알아둘 점
+
+- **등급별로 뽑습니다.** Cobblemon 은 먼저 등급(기본값 common 94 · uncommon 5 · rare 0.5 · boss 0.3 · ultra-rare 0.2 비율. `config/cobblemon` 의 best spawner 설정 `worldBuckets`)을 고르고, 그 등급의 항목 중에서 `weight` 로 고릅니다. `replaceDefault` 영역에 어떤 등급의 항목이 없으면 그 등급이 뽑힌 차례에는 아무것도 나오지 않습니다 (스폰이 조금 줄어듦).
+- **서식지별로도 마찬가지입니다.** `replaceDefault` 영역에 `water` 항목이 없으면 그 영역 물에서는 야생 포켓몬이 나오지 않습니다.
+- **낚시는 바뀌지 않습니다.** 낚시는 Cobblemon 의 낚시 스폰 목록을 따릅니다.
+- 존재하지 않는 포켓몬, 잘못된 값이 하나라도 있으면 파일 전체를 적용하지 않고 기존 설정을 유지합니다. 서버 로그와 명령 결과에 위치(`zone02.spawns[3]` 등)가 나옵니다.
+
+## 명령어 (관리자)
+
+| 명령 | 설명 |
+|---|---|
+| `/wm spawn reload` | `region_spawns.json` 다시 불러오기 |
+| `/wm spawn here` | 지금 서 있는 곳에 적용되는 영역과 스폰 목록 |
+| `/wm spawn list` | 스폰 목록이 있는 영역 전체 |
+
+`/wm reload` 도 함께 다시 불러옵니다.

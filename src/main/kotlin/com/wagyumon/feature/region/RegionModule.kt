@@ -22,12 +22,15 @@ import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.phys.AABB
 import java.util.UUID
 
 object RegionModule : WagyumonModule {
     override val id = "regions"
-    private var config = RegionConfig()
-    private var ordered = emptyList<RegionDefinition>()
+    @Volatile private var config = RegionConfig()
+    @Volatile private var ordered = emptyList<RegionDefinition>()
+    /** Cached so spawn lookups (possibly off the main tick) never touch the mutable module config. */
+    @Volatile private var lookupActive = false
     private var tracks = emptyMap<String, MusicTrack>()
     private data class State(val dimension: String, val regions: List<RegionDefinition>)
     private val states = mutableMapOf<UUID, State>()
@@ -58,6 +61,7 @@ object RegionModule : WagyumonModule {
         }
         states.clear()
         ServerAudioLibrary.clear()
+        lookupActive = false
     }
 
     fun reloadDefinitions(): Boolean {
@@ -74,6 +78,7 @@ object RegionModule : WagyumonModule {
         // The id tie-breaker makes equal priorities independent of JSON ordering.
         ordered = next.regions.sortedWith(compareByDescending<RegionDefinition> { it.priority }.thenBy { it.id })
         tracks = next.tracks.associateBy { it.id }
+        lookupActive = next.enabled && ModuleManager.isEnabled(this)
         Wagyumon.server?.playerList?.players?.forEach {
             WagyumonNetwork.send(it, MusicPayload("preview", null))
             update(it, force = true)
@@ -113,6 +118,18 @@ object RegionModule : WagyumonModule {
         ServerAudioLibrary.leave(player.uuid)
         val previous = states.remove(player.uuid)?.regions.orEmpty()
         if (previous.isNotEmpty()) RegionEvents.CHANGE.invoker().changed(player, previous, emptyList())
+    }
+
+    /** Active definitions, highest priority first. Empty while the region system is off. */
+    fun definitions(): List<RegionDefinition> = if (lookupActive) ordered else emptyList()
+
+    /**
+     * Regions containing a position, highest priority first, tested as if a player stood there
+     * (so imported `intersectPlayer` shapes behave the same as for title/music).
+     */
+    fun regionsAt(dimension: String, x: Double, y: Double, z: Double): List<RegionDefinition> {
+        val box = AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3)
+        return definitions().filter { it.contains(dimension, x, y, z, box) }
     }
 
     /** All memberships, highest priority first, for future spawn/weather/map features. */
