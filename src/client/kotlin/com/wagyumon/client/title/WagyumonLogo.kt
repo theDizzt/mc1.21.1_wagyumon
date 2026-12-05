@@ -55,7 +55,8 @@ object WagyumonLogo {
         val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
         if (a > 4) {
             val textW = font.width(label)
-            g.drawString(font, label, (screenWidth - textW) / 2, top + logoH + 3, (a shl 24) or 0xFFFFFF, true)
+            // 로고 그림 아래쪽 여백에 살짝 겹치게 올려 로고에 붙어 보이게 한다.
+            g.drawString(font, label, (screenWidth - textW) / 2, top + logoH - 3, (a shl 24) or 0xFFFFFF, true)
         }
     }
 }
