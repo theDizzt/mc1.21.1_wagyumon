@@ -15,8 +15,12 @@
 | `signboards/designs.json` | 간판 문구, 그림, 글꼴, 크기, 두께, 색상 설정 |
 
 두 이미지 폴더는 독립적입니다. 같은 그림을 양쪽에서 사용하려면 각각 넣으세요.
-완성된 서핑교실, 금융사기 예방, 프리즘 시티 콘서트 배너 3종을 양쪽에 포함했습니다.
-이미지 원본은 모두 724×2172로 세로 1:3입니다.
+폴사인에는 `asset/ad_banners/`의 배너 9종을 포함했습니다.
+`aguccim`, `bibeoni-coin`, `carligo-arcade`, `cucumber`, `dragon-air`,
+`financial_fraud_prevention`, `gungang`, `prism_city_concert`, `surf_school` 순서로 순환합니다.
+폴사인용 사본은 전체 이미지 제한에 맞춰 512×1536(세로 1:3)으로 조정했습니다.
+원본은 `asset/ad_banners/`에 보관합니다.
+고정 간판 폴더에는 기존 서핑교실, 금융사기 예방, 프리즘 시티 콘서트 3종이 들어 있습니다.
 
 ## 순환 광고 사용
 
