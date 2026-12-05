@@ -1,0 +1,16 @@
+{
+    "variants":  {
+                     "facing=north":  {
+                                          "model":  "wagyumon:block/sign_board"
+                                      },
+                     "facing=south":  {
+                                          "model":  "wagyumon:block/sign_board"
+                                      },
+                     "facing=east":  {
+                                         "model":  "wagyumon:block/sign_board"
+                                     },
+                     "facing=west":  {
+                                         "model":  "wagyumon:block/sign_board"
+                                     }
+                 }
+}

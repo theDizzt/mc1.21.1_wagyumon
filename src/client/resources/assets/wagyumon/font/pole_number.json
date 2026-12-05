@@ -2,9 +2,9 @@
   "providers": [
     {
       "type": "ttf",
-      "file": "wagyumon:font/gfc_red_spirit_black.ttf",
+      "file": "wagyumon:gfc_red_spirit_black.ttf",
       "shift": [0, 0],
-      "size": 11,
+      "size": 9,
       "oversample": 4
     }
   ]

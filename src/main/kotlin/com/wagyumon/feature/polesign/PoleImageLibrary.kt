@@ -12,6 +12,8 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 import javax.imageio.stream.FileImageInputStream
 
@@ -26,6 +28,9 @@ object PoleImageLibrary : WagyumonModule {
     private var generation = 0
     private val pending = linkedMapOf<UUID, Transfer>()
     private val directory get() = ConfigManager.configDir.resolve("polesign/images")
+    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "wagyumon-pole-images").apply { isDaemon = true } }
+    private var loading: CompletableFuture<List<Image>>? = null
+    private var reloadRequested = false
 
     override fun onInitialize() {
         WagyumonNetwork.s2c(PoleImageListPayload.TYPE, PoleImageListPayload.CODEC)
@@ -41,7 +46,10 @@ object PoleImageLibrary : WagyumonModule {
         generation++
         Wagyumon.server?.let { WagyumonNetwork.broadcast(it, PoleImageListPayload(generation, emptyList())) }
     }
-    private fun clear() { pending.clear(); library = emptyList(); sources = emptyList() }
+    private fun clear() {
+        pending.clear(); library = emptyList(); sources = emptyList()
+        loading?.cancel(true); loading = null; reloadRequested = false
+    }
 
     private fun scan(): List<Source> {
         Files.createDirectories(directory)
@@ -58,12 +66,16 @@ object PoleImageLibrary : WagyumonModule {
         }
     }
     private fun reloadLibrary(server: MinecraftServer, force: Boolean) {
+        if (loading != null) { reloadRequested = reloadRequested || force; return }
         val found = try { scan() } catch (e: Exception) {
             Wagyumon.LOGGER.warn("폴사인 이미지 폴더를 읽지 못했습니다: {}", e.message)
             return
         }
         if (!force && found == sources) return
         sources = found
+        loading = CompletableFuture.supplyAsync({ readImages(found) }, worker)
+    }
+    private fun readImages(found: List<Source>): List<Image> {
         val loaded = mutableListOf<Image>()
         var pixels = 0L
         var bytes = 0L
@@ -101,11 +113,7 @@ object PoleImageLibrary : WagyumonModule {
                 Wagyumon.LOGGER.warn("폴사인 이미지 {} 제외: {}", source.path.fileName, e.message)
             }
         }
-        library = loaded
-        generation++
-        pending.clear()
-        server.playerList.players.forEach(::send)
-        Wagyumon.LOGGER.info("폴사인 광고 {}장 로드: {}", loaded.size, directory)
+        return loaded
     }
     private fun send(player: ServerPlayer) {
         if (WagyumonNetwork.send(player, PoleImageListPayload(generation, library.map { it.info })) && library.isNotEmpty()) {
@@ -113,6 +121,15 @@ object PoleImageLibrary : WagyumonModule {
         }
     }
     override fun onServerTick(server: MinecraftServer) {
+        loading?.takeIf { it.isDone }?.let { future ->
+            loading = null
+            runCatching { future.join() }.onSuccess { loaded ->
+                library = loaded; generation++; pending.clear()
+                server.playerList.players.forEach(::send)
+                Wagyumon.LOGGER.info("폴사인 광고 {}장 로드: {}", loaded.size, directory)
+            }.onFailure { Wagyumon.LOGGER.warn("폴사인 이미지 로드 실패", it) }
+        }
+        if (reloadRequested && loading == null) { reloadRequested = false; reloadLibrary(server, true) }
         if (server.tickCount % 100 == 0) reloadLibrary(server, false)
         // 128 KiB/tick globally, 16 KiB/player; rotate so large servers do not starve later joins.
         for (uuid in pending.keys.take(8)) {

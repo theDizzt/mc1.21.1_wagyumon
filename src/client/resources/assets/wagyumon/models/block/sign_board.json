@@ -1,0 +1,40 @@
+{
+    "textures":  {
+                     "metal":  "minecraft:block/polished_deepslate",
+                     "particle":  "minecraft:block/polished_deepslate"
+                 },
+    "elements":  [
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#metal"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#metal"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#metal"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#metal"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#metal"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#metal"
+                                                }
+                                   },
+                         "from":  [
+                                      5,
+                                      0,
+                                      5
+                                  ],
+                         "to":  [
+                                    11,
+                                    4,
+                                    11
+                                ]
+                     }
+                 ]
+}

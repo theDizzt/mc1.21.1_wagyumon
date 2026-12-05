@@ -1,0 +1,106 @@
+{
+    "parent":  "minecraft:block/block",
+    "elements":  [
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#panel"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#panel"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#panel"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#panel"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#panel"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#panel"
+                                                }
+                                   },
+                         "from":  [
+                                      5,
+                                      0,
+                                      7
+                                  ],
+                         "to":  [
+                                    11,
+                                    16,
+                                    9
+                                ]
+                     },
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#letters"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#letters"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#letters"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#letters"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#letters"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#letters"
+                                                }
+                                   },
+                         "from":  [
+                                      6,
+                                      10,
+                                      9
+                                  ],
+                         "to":  [
+                                    10,
+                                    14,
+                                    10
+                                ]
+                     },
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#letters"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#letters"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#letters"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#letters"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#letters"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#letters"
+                                                }
+                                   },
+                         "from":  [
+                                      6,
+                                      4,
+                                      9
+                                  ],
+                         "to":  [
+                                    10,
+                                    8,
+                                    10
+                                ]
+                     }
+                 ],
+    "textures":  {
+                     "letters":  "minecraft:block/quartz_block",
+                     "panel":  "minecraft:block/black_concrete",
+                     "particle":  "minecraft:block/polished_deepslate"
+                 }
+}

@@ -1,0 +1,227 @@
+package com.wagyumon.feature.signboard
+
+import com.google.gson.GsonBuilder
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import com.wagyumon.Wagyumon
+import com.wagyumon.core.config.ConfigManager
+import com.wagyumon.core.module.WagyumonModule
+import com.wagyumon.core.network.WagyumonNetwork
+import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.Commands
+import net.minecraft.commands.SharedSuggestionProvider
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument
+import net.minecraft.network.chat.Component
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerPlayer
+import java.awt.Color
+import java.awt.Font
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import javax.imageio.ImageIO
+import javax.imageio.stream.FileImageInputStream
+import kotlin.math.*
+
+/** Font shaping/image rasterization happens off-thread; clients receive only small normalized PNGs. */
+object SignBoardLibrary : WagyumonModule {
+    override val id = "sign_boards"
+    data class Spec(
+        var id: String = "default", var text: String = "폐\n고\n물\n상", var font: String = "a로케트.ttf",
+        var image: String = "", var width: Float = 1f, var height: Float = 4f, var depth: Float = 0.12f,
+        var board: Boolean = true, var boardColor: String = "#101010", var color: String = "#FFF4DC",
+        var emissive: Boolean = true, var vertical: Boolean = true, var keyColor: String = "",
+    )
+    data class Settings(var designs: List<Spec> = listOf(Spec()))
+    private data class Loaded(val fingerprint: String, val designs: List<SignDesign>)
+    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "wagyumon-sign-boards").apply { isDaemon = true } }
+    private var loading: CompletableFuture<Loaded?>? = null
+    private var fingerprint = ""
+    private var forceReload = true
+    private var generation = 0
+    private var designs = emptyList<SignDesign>()
+    private val pending = linkedMapOf<UUID, Int>()
+    private val root get() = ConfigManager.configDir.resolve("signboards")
+    private val bundledFonts = linkedMapOf("a로케트.ttf" to "rocket.ttf", "GFCRedSpirit-Black.ttf" to "red_spirit.ttf",
+        "HakgyoansimEdgeTTF.ttf" to "edge.ttf", "kodia.ttf" to "kodia.ttf",
+        "NeoDunggeunmoPro-Regular.ttf" to "neodunggeunmo.ttf", "SUITE-Variable.ttf" to "suite.ttf")
+
+    override fun onInitialize() {
+        SignBoards.register()
+        WagyumonNetwork.s2c(SignCatalogPayload.TYPE, SignCatalogPayload.CODEC)
+        WagyumonNetwork.s2c(SignDesignPayload.TYPE, SignDesignPayload.CODEC)
+    }
+    override fun onServerStarted(server: MinecraftServer) { forceReload = true }
+    override fun onReload() { forceReload = true }
+    override fun onPlayerJoin(player: ServerPlayer) { send(player) }
+    override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid) }
+    override fun onServerStopping(server: MinecraftServer) { clear() }
+    override fun onDisabled() {
+        clear(); generation++
+        Wagyumon.server?.let { WagyumonNetwork.broadcast(it, SignCatalogPayload(generation, emptyList())) }
+    }
+    private fun clear() {
+        loading?.cancel(true); loading = null; designs = emptyList(); pending.clear(); fingerprint = ""; forceReload = true
+    }
+    private fun send(player: ServerPlayer) {
+        if (WagyumonNetwork.send(player, SignCatalogPayload(generation, designs.map { it.id })) && designs.isNotEmpty()) pending[player.uuid] = 0
+    }
+    override fun onServerTick(server: MinecraftServer) {
+        loading?.takeIf { it.isDone }?.let { future ->
+            loading = null
+            runCatching { future.join() }.onSuccess { loaded ->
+                if (loaded != null) {
+                    fingerprint = loaded.fingerprint; designs = loaded.designs; generation++; pending.clear()
+                    server.playerList.players.forEach(::send)
+                    Wagyumon.LOGGER.info("입체 간판 디자인 {}개 로드", designs.size)
+                }
+            }.onFailure { Wagyumon.LOGGER.warn("입체 간판 설정 로드 실패, 이전 디자인 유지", it) }
+        }
+        if (loading == null && (forceReload || server.tickCount % 100 == 0)) {
+            val previous = if (forceReload) "" else fingerprint
+            forceReload = false
+            loading = CompletableFuture.supplyAsync({ load(previous) }, worker)
+        }
+        for (uuid in pending.keys.take(2)) {
+            val index = pending.remove(uuid) ?: continue
+            val player = server.playerList.getPlayer(uuid) ?: continue
+            val design = designs.getOrNull(index) ?: continue
+            if (WagyumonNetwork.send(player, SignDesignPayload(generation, design)) && index + 1 < designs.size) pending[uuid] = index + 1
+        }
+    }
+    private fun load(previous: String): Loaded? {
+        Files.createDirectories(root.resolve("fonts")); Files.createDirectories(root.resolve("images"))
+        for ((name, resource) in bundledFonts) {
+            val target = root.resolve("fonts").resolve(name)
+            if (!Files.exists(target)) javaClass.getResourceAsStream("/data/wagyumon/sign_fonts/$resource")?.use { Files.copy(it, target) }
+        }
+        val config = root.resolve("designs.json")
+        if (!Files.exists(config)) Files.newBufferedWriter(config).use { gson.toJson(Settings(), it) }
+        val paths = listOf(config) + listOf("fonts", "images").flatMap { folder ->
+            Files.list(root.resolve(folder)).use { it.sorted().limit(256).toList() }
+        }
+        val signature = paths.joinToString("|") { "$it:${Files.size(it)}:${Files.getLastModifiedTime(it).toMillis()}" }
+        if (signature == previous) return null
+        require(Files.size(config) <= 128 * 1024) { "designs.json 최대 128 KiB" }
+        val settings = Files.newBufferedReader(config).use { gson.fromJson(it, Settings::class.java) } ?: Settings()
+        require(settings.designs.size <= 32) { "최대 32개 디자인" }
+        val specs = settings.designs.toMutableList()
+        // Dropping an image in the folder is enough to create an independently selectable design.
+        paths.filter { it.parent == root.resolve("images") && it.fileName.toString().substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg") }
+            .forEach { path ->
+                val name = path.fileName.toString()
+                val imageId = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(64)
+                if (imageId.isNotEmpty() && specs.none { it.id == imageId } && specs.size < 32) specs += Spec(id = imageId, image = name)
+            }
+        val result = specs.mapNotNull { spec ->
+            try { rasterize(spec) } catch (e: Exception) {
+                Wagyumon.LOGGER.warn("간판 디자인 {} 제외: {}", spec.id, e.message); null
+            }
+        }
+        require(result.map { it.id }.distinct().size == result.size) { "간판 디자인 ID 중복" }
+        return Loaded(signature, result)
+    }
+    private fun safeFile(folder: String, name: String): Path {
+        val base = root.resolve(folder).toRealPath()
+        val path = base.resolve(name).toRealPath()
+        require(path.parent == base && Files.isRegularFile(path)) { "지정 폴더 안의 파일만 사용 가능" }
+        return path
+    }
+    private fun color(value: String): Int {
+        require(value.matches(Regex("#[a-fA-F0-9]{6}"))) { "색상은 #RRGGBB 형식" }
+        return value.substring(1).toInt(16) or (0xFF shl 24)
+    }
+    private fun rasterize(s: Spec): SignDesign {
+        require(s.id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) { "ID는 문자/숫자/_/- 1~64자" }
+        require(s.width in 0.25f..8f && s.height in 0.25f..8f && s.depth in 0.01f..0.5f) { "크기 0.25~8, 두께 0.01~0.5 블록" }
+        val density = min(32f, 128f / max(s.width, s.height))
+        val width = max(1, (s.width * density).roundToInt()); val height = max(1, (s.height * density).roundToInt())
+        val raster = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        try {
+            val g = raster.createGraphics()
+            try {
+                if (s.image.isNotEmpty()) {
+                    val file = safeFile("images", s.image)
+                    require(Files.size(file) <= 8 * 1024 * 1024) { "이미지 최대 8 MiB" }
+                    FileImageInputStream(file.toFile()).use { input ->
+                        val readers = ImageIO.getImageReaders(input); require(readers.hasNext()) { "지원하지 않는 이미지" }
+                        val reader = readers.next()
+                        try {
+                            reader.input = input
+                            require(reader.getWidth(0) in 1..4096 && reader.getHeight(0) in 1..4096 &&
+                                reader.getWidth(0).toLong() * reader.getHeight(0) <= 4 * 1024 * 1024) { "이미지 최대 변 4096px, 4메가픽셀" }
+                            val source = reader.read(0)
+                            try {
+                                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
+                                g.drawImage(source, 0, 0, width, height, null)
+                            } finally { source.flush() }
+                        } finally { reader.dispose() }
+                    }
+                } else {
+                    require(s.text.isNotBlank() && s.text.length <= 256) { "문구는 1~256자" }
+                    val file = safeFile("fonts", s.font)
+                    require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
+                    val base = Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
+                    val lines = if (s.vertical && !s.text.contains('\n')) s.text.codePoints().toArray().map { String(Character.toChars(it)) } else s.text.split('\n')
+                    require(lines.size <= 32) { "최대 32줄" }
+                    val cell = height.toFloat() / lines.size
+                    val initial = base.deriveFont(cell * 0.95f)
+                    val bounds = lines.map { initial.createGlyphVector(g.fontRenderContext, it).visualBounds }
+                    val scale = min(1.0, min((width - 2).coerceAtLeast(1) / max(1.0, bounds.maxOf { it.width }),
+                        (cell - 2).coerceAtLeast(1f) / max(1.0, bounds.maxOf { it.height })))
+                    g.font = initial.deriveFont((initial.size2D * scale).toFloat())
+                    g.color = Color(color(s.color), true)
+                    g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF)
+                    lines.forEachIndexed { index, line ->
+                        val glyphs = g.font.createGlyphVector(g.fontRenderContext, line)
+                        val box = glyphs.visualBounds
+                        g.drawGlyphVector(glyphs, ((width - box.width) / 2 - box.x).toFloat(),
+                            (index * cell + (cell - box.height) / 2 - box.y).toFloat())
+                    }
+                }
+            } finally { g.dispose() }
+            val key = if (s.keyColor.isEmpty()) null else color(s.keyColor) and 0xFFFFFF
+            for (y in 0 until height) for (x in 0 until width) {
+                val pixel = raster.getRGB(x, y)
+                raster.setRGB(x, y, if ((pixel ushr 24) < 128 || (key != null && (pixel and 0xFFFFFF) == key)) 0 else pixel or (0xFF shl 24))
+            }
+            // Keep silhouette complexity bounded before sending it to clients.
+            fun solid(x: Int, y: Int) = x in 0 until width && y in 0 until height && (raster.getRGB(x, y) ushr 24) >= 128
+            var edges = 0
+            for (y in 0 until height) for (x in 0 until width) if (solid(x, y)) {
+                if (!solid(x-1,y)) edges++; if (!solid(x+1,y)) edges++
+                if (!solid(x,y-1)) edges++; if (!solid(x,y+1)) edges++
+            }
+            require(edges <= 8192) { "이미지 윤곽이 너무 복잡합니다. 투명한 점을 줄이거나 단순한 그림을 사용하세요." }
+            val png = ByteArrayOutputStream().use { output -> check(ImageIO.write(raster, "PNG", output)); output.toByteArray() }
+            require(png.size <= MAX_SIGN_BYTES)
+            return SignDesign(s.id, s.width, s.height, s.depth, s.board, color(s.boardColor), s.emissive, png)
+        } finally { raster.flush() }
+    }
+    override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
+        root.then(Commands.literal("signboard").requires { it.hasPermission(2) }
+            .then(Commands.literal("list").executes { ctx ->
+                ctx.source.sendSuccess({ Component.literal("간판 디자인: " + designs.joinToString { it.id }) }, false); 1
+            })
+            .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                .then(Commands.argument("design", StringArgumentType.string())
+                    .suggests { _, builder -> SharedSuggestionProvider.suggest(designs.map { it.id }, builder) }
+                    .executes { ctx ->
+                        val id = StringArgumentType.getString(ctx, "design")
+                        val pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos")
+                        val entity = ctx.source.level.getBlockEntity(pos) as? SignBoardEntity
+                        if (entity == null || designs.none { it.id == id }) {
+                            ctx.source.sendFailure(Component.literal("간판 블록 위치와 디자인 ID를 확인하세요. /wm signboard list")); 0
+                        } else {
+                            entity.setDesign(id)
+                            ctx.source.sendSuccess({ Component.literal("간판 디자인: $id") }, true); 1
+                        }
+                    })))
+    }
+}

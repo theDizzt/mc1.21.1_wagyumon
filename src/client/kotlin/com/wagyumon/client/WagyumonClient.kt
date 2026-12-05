@@ -25,6 +25,11 @@ object WagyumonClient : ClientModInitializer {
         )
         WagyumonClientNetwork.register()
         com.wagyumon.client.polesign.ClientPoleImages.register()
+        com.wagyumon.client.signboard.ClientSignBoards.register()
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
+            com.wagyumon.feature.signboard.SignBoards.ENTITY,
+            { context -> com.wagyumon.client.signboard.SignBoardRenderer(context) }
+        )
         ClientMusicPlayer.register()
         RegionTitleOverlay.register()
         com.wagyumon.client.weather.ClientWeather.register()

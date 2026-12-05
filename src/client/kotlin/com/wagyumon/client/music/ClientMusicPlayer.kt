@@ -48,7 +48,7 @@ object ClientMusicPlayer {
         if (client.isPaused) return
         try { updatePlayback(client) }
         finally {
-            BattleMusicBridge.update(client, selectedContext.isNotEmpty() && !finished &&
+            BattleMusicBridge.update(client, ClientBattleMusic.holdsBattle() || selectedContext.isNotEmpty() && !finished &&
                 (selected?.volume == 0f || (playing != null && playing?.hasStreamFailed() == false)))
             if (client.level != null && (playing != null || selected == null)) ClientBattleMusic.prefetch()
         }

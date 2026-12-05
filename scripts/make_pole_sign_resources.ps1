@@ -44,7 +44,27 @@ Write-Json "$data/wagyumon/loot_table/blocks/pole_sign.json" @{
     type='minecraft:block'
     pools=@(@{rolls=1; conditions=@(@{condition='minecraft:block_state_property'; block='wagyumon:pole_sign'; properties=@{part='0'}}, @{condition='minecraft:survives_explosion'}); entries=@(@{type='minecraft:item'; name='wagyumon:pole_sign'})})
 }
-Write-Json "$data/minecraft/tags/block/mineable/pickaxe.json" @{replace=$false; values=@('wagyumon:pole_sign')}
+Write-Json "$data/minecraft/tags/block/mineable/pickaxe.json" @{replace=$false; values=@('wagyumon:pole_sign','wagyumon:sign_board')}
+
+$signVariants = @{}
+foreach ($direction in @('north','south','east','west')) { $signVariants["facing=$direction"] = @{model='wagyumon:block/sign_board'} }
+Write-Json "$assets/blockstates/sign_board.json" @{variants=$signVariants}
+Write-Json "$assets/models/block/sign_board.json" @{
+    textures=@{metal='minecraft:block/polished_deepslate'; particle='minecraft:block/polished_deepslate'}
+    elements=@((Box @(5,0,5) @(11,4,11) '#metal'))
+}
+Write-Json "$assets/models/item/sign_board.json" @{
+    parent='minecraft:block/block'; textures=@{panel='minecraft:block/black_concrete'; letters='minecraft:block/quartz_block'; particle='minecraft:block/polished_deepslate'}
+    elements=@((Box @(5,0,7) @(11,16,9) '#panel'),(Box @(6,10,9) @(10,14,10) '#letters'),(Box @(6,4,9) @(10,8,10) '#letters'))
+}
+Write-Json "$data/wagyumon/loot_table/blocks/sign_board.json" @{
+    type='minecraft:block'; pools=@(@{rolls=1; conditions=@(@{condition='minecraft:survives_explosion'}); entries=@(@{type='minecraft:item';name='wagyumon:sign_board'})})
+}
+[IO.Directory]::CreateDirectory("$assets/textures/signboard") | Out-Null
+$whitePixel = [Drawing.Bitmap]::new(1,1)
+$whitePixel.SetPixel(0,0,[Drawing.Color]::White)
+$whitePixel.Save("$assets/textures/signboard/white.png",[Drawing.Imaging.ImageFormat]::Png)
+$whitePixel.Dispose()
 
 # Simple original geometric posters; replace these PNGs in a resource pack for real advertisements.
 [IO.Directory]::CreateDirectory("$assets/textures/polesign") | Out-Null

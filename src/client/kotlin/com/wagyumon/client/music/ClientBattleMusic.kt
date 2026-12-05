@@ -15,6 +15,7 @@ object ClientBattleMusic {
     private var lastVictory: UUID? = null
     private var waitingTicks = 0
     private var victoryStarted = false
+    private var victoryDone: UUID? = null
 
     fun theme(layer: String, track: MusicTrack?) {
         if (layer == "wild") wild = track
@@ -34,22 +35,36 @@ object ClientBattleMusic {
         victoryStarted = false
     }
 
+    /**
+     * Victory plays from the server's win notice (faint → result log) while the battle screen is still up,
+     * and is cut as soon as the client leaves the battle. Nothing plays after leaving.
+     */
     fun choose(client: Minecraft): Choice {
         val current = CobblemonClient.battle
-        if (current != null) {
-            if (pendingVictory != null && current.battleId != pendingVictory) pendingVictory = null
-            return if (BattleMusicBridge.isWildParticipant()) {
-                Choice(wild, "wild:${current.battleId}", true)
-            } else Choice(blockAmbient = true)
+        if (current == null) {
+            pendingVictory = null; victoryDone = null
+            val native = BattleMusicController.music
+            return Choice(blockAmbient = native != null && client.soundManager.isActive(native))
         }
+        if (pendingVictory != null && current.battleId != pendingVictory) pendingVictory = null
+        if (victoryDone != null && current.battleId != victoryDone) victoryDone = null
         val pending = pendingVictory
         if (pending != null) {
             // Do not play a stale fanfare long after a failed/slow download.
             if ((victoryStarted || ++waitingTicks <= 600) && victory != null) return Choice(victory, "victory:$pending", true)
-            pendingVictory = null
+            pendingVictory = null; victoryDone = pending
         }
-        val native = BattleMusicController.music
-        return Choice(blockAmbient = native != null && client.soundManager.isActive(native))
+        // Fanfare over (or given up): stay silent until the battle is left instead of restarting the theme.
+        if (current.battleId == victoryDone) return Choice(blockAmbient = true)
+        return if (BattleMusicBridge.isWildParticipant()) {
+            Choice(wild, "wild:${current.battleId}", true)
+        } else Choice(blockAmbient = true)
+    }
+
+    /** True while this battle's victory has been handled, so Cobblemon's own battle theme must not come back. */
+    fun holdsBattle(): Boolean {
+        val id = CobblemonClient.battle?.battleId ?: return false
+        return id == pendingVictory || id == victoryDone
     }
 
     fun started(key: String) {
@@ -57,7 +72,7 @@ object ClientBattleMusic {
     }
 
     fun completed(key: String) {
-        if (key == "victory:$pendingVictory") pendingVictory = null
+        if (key == "victory:$pendingVictory") { victoryDone = pendingVictory; pendingVictory = null }
     }
 
     fun hashes(): Set<String> = listOfNotNull(wild, victory).flatMap { listOf(it.file, it.introFile) }
@@ -66,6 +81,6 @@ object ClientBattleMusic {
     fun prefetch() { hashes().forEach(ClientAudioCache::ensure) }
 
     fun clear() {
-        wild = null; victory = null; pendingVictory = null; lastVictory = null; waitingTicks = 0; victoryStarted = false
+        wild = null; victory = null; pendingVictory = null; lastVictory = null; waitingTicks = 0; victoryStarted = false; victoryDone = null
     }
 }

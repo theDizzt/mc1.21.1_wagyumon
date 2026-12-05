@@ -41,6 +41,7 @@ object Wagyumon : ModInitializer {
             AnnouncerModule,
             StatsModule,
             com.wagyumon.feature.polesign.PoleImageLibrary,
+            com.wagyumon.feature.signboard.SignBoardLibrary,
             NoDrowningModule,
             RegionModule,
             RegionSpawnModule, // after RegionModule: reads its definitions on start/reload
