@@ -10,8 +10,15 @@
     "FontTextureMixin",
     "KeyboardHandlerInvoker",
     "MinecraftImeMixin",
+    "PokedexGUIAccessor",
+    "PokedexMovesNumberMixin",
+    "PokedexNameNumberMixin",
+    "PokedexRegionsMixin",
+    "PokedexSlotNumberMixin",
     "RegionMusicManagerMixin",
-    "StyleBoldFontMixin"
+    "StarterNumberMixin",
+    "StyleBoldFontMixin",
+    "SummaryInfoNumberMixin"
   ],
   "injectors": {
     "defaultRequire": 1

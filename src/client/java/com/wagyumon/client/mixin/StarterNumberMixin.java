@@ -1,0 +1,18 @@
+package com.wagyumon.client.mixin;
+
+import com.cobblemon.mod.common.client.gui.startselection.StarterSelectionScreen;
+import com.cobblemon.mod.common.pokemon.Species;
+import com.wagyumon.client.pokedex.DexNumbering;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
+
+/** 스타팅 선택 화면의 도감 번호 → 회화 도감 순번. */
+@Mixin(StarterSelectionScreen.class)
+public abstract class StarterNumberMixin {
+    @Redirect(method = "render", at = @At(value = "INVOKE",
+            target = "Lcom/cobblemon/mod/common/pokemon/Species;getNationalPokedexNumber()I", remap = false))
+    private int wagyumon$starterNumber(Species species) {
+        return DexNumbering.number(species);
+    }
+}

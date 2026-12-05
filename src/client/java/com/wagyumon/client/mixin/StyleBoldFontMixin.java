@@ -24,11 +24,15 @@ public abstract class StyleBoldFontMixin {
     @Shadow @Final @Nullable Boolean bold;
     @Shadow @Final @Nullable ResourceLocation font;
 
+    /** Cobblemon 도감 등의 큰 제목 글꼴. Wagyumon 글꼴 팩이 이것도 Wagyumon Sans 로 바꾼다. */
+    @Unique
+    private static final ResourceLocation WAGYUMON$UNIFORM = ResourceLocation.withDefaultNamespace("uniform");
+
     @Unique
     private boolean wagyumon$realBold() {
         return WagyumonFonts.active
                 && Boolean.TRUE.equals(bold)
-                && (font == null || Style.DEFAULT_FONT.equals(font));
+                && (font == null || Style.DEFAULT_FONT.equals(font) || WAGYUMON$UNIFORM.equals(font));
     }
 
     @Inject(method = "getFont", at = @At("HEAD"), cancellable = true)
