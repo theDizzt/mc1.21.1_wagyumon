@@ -3,6 +3,7 @@ package com.wagyumon.client.mixin;
 import com.mojang.blaze3d.font.SheetGlyphInfo;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.wagyumon.client.font.PaddedGlyph;
+import com.wagyumon.client.font.SmoothGlyph;
 import net.minecraft.client.gui.font.FontTexture;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -28,6 +29,17 @@ public abstract class FontTextureMixin extends AbstractTexture {
     @Unique
     private boolean wagyumon$smooth;
 
+    @Unique
+    private boolean wagyumon$hasGlyphs;
+
+    @Inject(method = "add", at = @At("HEAD"), cancellable = true)
+    private void wagyumon$separateFiltering(SheetGlyphInfo glyph, CallbackInfoReturnable<BakedGlyph> callback) {
+        boolean smooth = !glyph.isColored() && glyph.getOversample() > 1.0f;
+        // Filtering belongs to the whole texture. Keep bitmap fallbacks separate,
+        // regardless of which glyph was requested first.
+        if (wagyumon$hasGlyphs && smooth != wagyumon$smooth) callback.setReturnValue(null);
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void wagyumon$clear(CallbackInfo callback) {
         // 새 GL 텍스처에는 이전 아틀라스 같은 쓰레기 값이 남아 있을 수 있다.
@@ -45,7 +57,9 @@ public abstract class FontTextureMixin extends AbstractTexture {
     @Inject(method = "add", at = @At("RETURN"))
     private void wagyumon$filterGlyph(SheetGlyphInfo glyph, CallbackInfoReturnable<BakedGlyph> callback) {
         if (callback.getReturnValue() == null) return;
-        wagyumon$smooth |= !glyph.isColored() && glyph.getOversample() > 1.0f;
+        wagyumon$hasGlyphs = true;
+        wagyumon$smooth = !glyph.isColored() && glyph.getOversample() > 1.0f;
+        ((SmoothGlyph) callback.getReturnValue()).wagyumon$setSmooth(wagyumon$smooth);
         // NativeImage.upload 가 글리프를 올릴 때마다 필터를 초기화한다.
         if (wagyumon$smooth) setFilter(true, false);
     }

@@ -4,6 +4,7 @@
   "package": "com.wagyumon.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "BakedGlyphMixin",
     "EditBoxImeMixin",
     "FontPixelSnapMixin",
     "FontTextureMixin",

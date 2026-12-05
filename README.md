@@ -73,9 +73,14 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
   다른 리소스팩이 기본 글꼴을 덮어쓰면 그 팩을 따릅니다.
 - **특정 글꼴 지정**: `Style.withFont(WagyumonFonts.REGULAR / BOLD)` 로 팩 설정과 무관하게 쓸 수 있습니다.
 - **깔끔한 출력** (GunGang 모드에서 이식, `src/client/java/.../mixin`):
-  - `FontTextureMixin`: oversample 된 TTF 아틀라스를 선형 필터링 + 글리프 1텍셀 여백 → 계단 현상 없이 매끈하게
-  - `FontPixelSnapMixin`: 글리프 시작점을 화면 픽셀에 맞춰 같은 글자가 항상 똑같이 보이게
+  - `FontTextureMixin`: oversample 된 TTF 아틀라스를 선형 필터링 + 글리프 1텍셀 여백으로 처리. 비트맵/unifont 대체 글리프는 별도 아틀라스에 보관해 필터가 섞이지 않게 합니다.
+  - `FontPixelSnapMixin`: GUI의 TTF 글자와 그림자를 같은 화면 픽셀 기준으로 정렬. 그림자는 0.5 GUI 픽셀 간격(화면 픽셀로 반올림, 최소 1픽셀), 기존 알파의 80%로 표시하며 밑줄·취소선도 같은 간격/알파를 따릅니다.
+  - `TextPixelGrid`: 실제 투영 행렬과 화면 크기로 픽셀 간격 계산. 문자열 폭·줄바꿈·커서 계산은 유지하며, 원근 투영/회전된 텍스트에는 적용하지 않습니다. 그림자 간격과 알파 계수는 이 클래스의 상수로 조절합니다.
   - `StyleBoldFontMixin`: 가짜 볼드(1px 겹쳐 찍기) 대신 Bold 글꼴 사용
+
+  [ModernUI-MC의 ModernTextRenderer와 TextLayout](https://github.com/BloCamLimb/ModernUI-MC/tree/4724428a0be612accbc596025e2620ab3e6522fb/common/src/main/java/icyllis/modernui/mc/text)의 별도 그림자 오프셋 및 비트맵 글꼴 구분 방식을 참고한 자체 구현입니다. ModernUI 의존성이나 SDF 렌더링 엔진은 추가하지 않습니다.
+
+  수동 확인: GUI 배율 1~4 및 축소 채팅에서 한글/영문/숫자, 색상·굵게·기울임·밑줄·취소선, 채팅 페이드아웃, 그림자 없는 텍스트를 확인합니다. 팩을 끈 상태와 F3+T 리로드 후 비트맵 대체 글꼴, 표지판/이름표도 확인합니다.
 
 ## 한/영 입력 개선 (Windows)
 
