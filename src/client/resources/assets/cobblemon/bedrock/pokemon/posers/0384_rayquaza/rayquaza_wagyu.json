@@ -1,0 +1,46 @@
+{
+  "animations": {},
+  "portraitScale": 1.11,
+  "portraitTranslation": [
+    -1.66,
+    4.48,
+    0
+  ],
+  "poses": {
+    "standing": {
+      "animations": [
+        "q.look('head_ai')",
+        "q.bedrock('rayquaza_wagyu', 'ground_idle')"
+      ],
+      "poseTypes": [
+        "STAND",
+        "NONE",
+        "PORTRAIT",
+        "PROFILE"
+      ],
+      "quirks": [
+        "q.bedrock_quirk('rayquaza_wagyu', 'blink')"
+      ]
+    },
+    "walking": {
+      "animations": [
+        "q.look('head_ai')",
+        "q.bedrock('rayquaza_wagyu', 'ground_idle')"
+      ],
+      "poseTypes": [
+        "WALK",
+        "SWIM"
+      ],
+      "quirks": [
+        "q.bedrock_quirk('rayquaza_wagyu', 'blink')"
+      ]
+    }
+  },
+  "profileScale": 0.25,
+  "profileTranslation": [
+    0,
+    1.5,
+    -10
+  ],
+  "rootBone": "rayquaza"
+}
