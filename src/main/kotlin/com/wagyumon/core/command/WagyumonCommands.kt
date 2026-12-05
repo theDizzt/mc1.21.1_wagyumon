@@ -114,6 +114,7 @@ object WagyumonCommands {
             }
         }
 
+        com.wagyumon.feature.polesign.PoleSignCommands.register(root)
         val node = dispatcher.register(root)
         dispatcher.register(Commands.literal("wm").redirect(node))
     }

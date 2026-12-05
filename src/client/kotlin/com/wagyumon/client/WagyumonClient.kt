@@ -19,7 +19,12 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
         WagyumonFonts.register()
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
+            com.wagyumon.feature.polesign.PoleSigns.ENTITY,
+            { context -> com.wagyumon.client.polesign.PoleSignRenderer(context) }
+        )
         WagyumonClientNetwork.register()
+        com.wagyumon.client.polesign.ClientPoleImages.register()
         ClientMusicPlayer.register()
         RegionTitleOverlay.register()
         com.wagyumon.client.weather.ClientWeather.register()

@@ -1,0 +1,26 @@
+{
+    "pools":  [
+                  {
+                      "entries":  [
+                                      {
+                                          "name":  "wagyumon:pole_sign",
+                                          "type":  "minecraft:item"
+                                      }
+                                  ],
+                      "rolls":  1,
+                      "conditions":  [
+                                         {
+                                             "properties":  {
+                                                                "part":  "0"
+                                                            },
+                                             "condition":  "minecraft:block_state_property",
+                                             "block":  "wagyumon:pole_sign"
+                                         },
+                                         {
+                                             "condition":  "minecraft:survives_explosion"
+                                         }
+                                     ]
+                  }
+              ],
+    "type":  "minecraft:block"
+}

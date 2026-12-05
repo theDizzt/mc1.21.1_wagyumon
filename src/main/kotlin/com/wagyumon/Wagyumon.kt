@@ -34,11 +34,13 @@ object Wagyumon : ModInitializer {
 
     override fun onInitialize() {
         ConfigManager.load()
+        com.wagyumon.feature.polesign.PoleSigns.register()
 
         // ── 기능 모듈 등록 ── 새 모듈은 여기에 추가
         ModuleManager.register(
             AnnouncerModule,
             StatsModule,
+            com.wagyumon.feature.polesign.PoleImageLibrary,
             NoDrowningModule,
             RegionModule,
             RegionSpawnModule, // after RegionModule: reads its definitions on start/reload

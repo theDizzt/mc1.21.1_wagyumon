@@ -1,0 +1,175 @@
+{
+    "parent":  "minecraft:block/block",
+    "display":  {
+                    "fixed":  {
+                                  "translation":  [
+                                                      0,
+                                                      0,
+                                                      0
+                                                  ],
+                                  "rotation":  [
+                                                   0,
+                                                   0,
+                                                   0
+                                               ],
+                                  "scale":  [
+                                                1,
+                                                1,
+                                                1
+                                            ]
+                              },
+                    "gui":  {
+                                "translation":  [
+                                                    0,
+                                                    0,
+                                                    0
+                                                ],
+                                "rotation":  [
+                                                 25,
+                                                 225,
+                                                 0
+                                             ],
+                                "scale":  [
+                                              1,
+                                              1,
+                                              1
+                                          ]
+                            }
+                },
+    "elements":  [
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#metal"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#metal"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#metal"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#metal"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#metal"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#metal"
+                                                }
+                                   },
+                         "from":  [
+                                      7,
+                                      0,
+                                      7
+                                  ],
+                         "to":  [
+                                    9,
+                                    3.2,
+                                    9
+                                ]
+                     },
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#banner"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#banner"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#banner"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#banner"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#banner"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#banner"
+                                                }
+                                   },
+                         "from":  [
+                                      6,
+                                      3.2,
+                                      6
+                                  ],
+                         "to":  [
+                                    10,
+                                    12.8,
+                                    10
+                                ]
+                     },
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#panel"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#panel"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#panel"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#panel"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#panel"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#panel"
+                                                }
+                                   },
+                         "from":  [
+                                      6,
+                                      12.8,
+                                      6
+                                  ],
+                         "to":  [
+                                    10,
+                                    15.4,
+                                    10
+                                ]
+                     },
+                     {
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#metal"
+                                                 },
+                                       "north":  {
+                                                     "texture":  "#metal"
+                                                 },
+                                       "up":  {
+                                                  "texture":  "#metal"
+                                              },
+                                       "west":  {
+                                                    "texture":  "#metal"
+                                                },
+                                       "down":  {
+                                                    "texture":  "#metal"
+                                                },
+                                       "east":  {
+                                                    "texture":  "#metal"
+                                                }
+                                   },
+                         "from":  [
+                                      6,
+                                      15.4,
+                                      6
+                                  ],
+                         "to":  [
+                                    10,
+                                    16,
+                                    10
+                                ]
+                     }
+                 ],
+    "textures":  {
+                     "metal":  "minecraft:block/polished_deepslate",
+                     "banner":  "wagyumon:polesign/banner_1",
+                     "panel":  "minecraft:block/black_concrete",
+                     "particle":  "minecraft:block/polished_deepslate"
+                 }
+}
