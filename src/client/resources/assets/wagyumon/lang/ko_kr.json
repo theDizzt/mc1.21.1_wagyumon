@@ -1,4 +1,11 @@
 {
+  "itemGroup.wagyumon": "와규몬",
+  "item.wagyumon.map_editor": "맵 편집 도구",
+  "item.wagyumon.trainer_editor": "트레이너 편집 도구",
+  "item.wagyumon.pole_sign_editor": "폴사인 편집 도구",
+  "item.wagyumon.sign_board_editor": "간판 편집 도구",
+  "item.wagyumon.editor.help": "관리자 전용 · 우클릭 후 채팅 메뉴에서 편집",
+  "item.wagyumon.map_editor.help": "블록 우클릭: 지점 1 · 웅크려 우클릭: 지점 2",
   "cobblemon.ui.pokedex.region.hoehwa_a": "회화지방 A",
   "cobblemon.ui.pokedex.region.hoehwa_b": "회화지방 B",
   "block.wagyumon.pole_sign": "와일드존 광고 폴사인",

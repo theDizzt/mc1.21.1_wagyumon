@@ -1,7 +1,6 @@
 package com.wagyumon.feature.polesign;
 
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -23,7 +22,6 @@ public final class PoleSigns {
         BlockItem item = Registry.register(BuiltInRegistries.ITEM, ID, new BlockItem(BLOCK, new Item.Properties()));
         ENTITY = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, ID,
                 FabricBlockEntityTypeBuilder.create(PoleSignBlockEntity::new, BLOCK).build());
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> entries.accept(item));
     }
     private PoleSigns() {}
 }

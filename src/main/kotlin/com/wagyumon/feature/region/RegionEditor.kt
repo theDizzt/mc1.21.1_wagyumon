@@ -27,6 +27,17 @@ object RegionEditor {
     fun leave(id: UUID) { selections.remove(id) }
     fun clear() { selections.clear() }
 
+    fun select(player: net.minecraft.server.level.ServerPlayer, pos: BlockPos, second: Boolean) {
+        if (!Permissions.isAdmin(player.createCommandSourceStack()) || !ModuleManager.isEnabled(RegionModule)) {
+            Messages.error(player.createCommandSourceStack(), "영역 편집 권한 또는 활성화 상태를 확인하세요.")
+            return
+        }
+        val corner = Corner(player.level().dimension().location().toString(), pos.immutable())
+        val selection = selections.getOrPut(player.uuid) { Selection() }
+        if (second) selection.second = corner else selection.first = corner
+        Messages.success(player.createCommandSourceStack(), "지점 ${if (second) 2 else 1}: ${pos.toShortString()}")
+    }
+
     fun commands(): LiteralArgumentBuilder<CommandSourceStack> {
         val root = Commands.literal("edit").requires { Permissions.isAdmin(it) && ModuleManager.isEnabled(RegionModule) }
         for (index in 1..2) root.then(Commands.literal("pos$index").executes { ctx ->

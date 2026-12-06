@@ -1,4 +1,11 @@
 {
+  "itemGroup.wagyumon": "Wagyumon",
+  "item.wagyumon.map_editor": "Map Editor",
+  "item.wagyumon.trainer_editor": "Trainer Editor",
+  "item.wagyumon.pole_sign_editor": "Pole Sign Editor",
+  "item.wagyumon.sign_board_editor": "Sign Board Editor",
+  "item.wagyumon.editor.help": "Admins only · Right-click to open a chat editing menu",
+  "item.wagyumon.map_editor.help": "Use on block: corner 1 · Sneak-use: corner 2",
   "cobblemon.ui.pokedex.region.hoehwa_a": "Hoehwa A",
   "cobblemon.ui.pokedex.region.hoehwa_b": "Hoehwa B",
   "block.wagyumon.pole_sign": "Wild Zone Advertising Pole Sign",
