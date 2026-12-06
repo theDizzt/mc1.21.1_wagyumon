@@ -2,7 +2,7 @@ package com.wagyumon.client.tm
 
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.tm.*
-import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry
+import net.minecraft.client.renderer.item.ItemProperties
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
@@ -15,14 +15,19 @@ import net.minecraft.world.item.CreativeModeTabs
 import com.wagyumon.Wagyumon
 
 object TmClient {
+    // Stable model indices, matching models/item/tm/*.json. Values stay within the clamped 0..1 range.
+    private val spriteTypes = listOf("normal", "fire", "water", "electric", "grass", "ice", "fighting",
+        "poison", "ground", "flying", "psychic", "bug", "rock", "ghost", "dragon", "dark", "steel", "fairy")
     fun send(r: TmRequest) = WagyumonClientNetwork.send(TmRequestPayload(TmCatalog.gson.toJson(r)))
     fun register() {
-        ColorProviderRegistry.ITEM.register({ stack, layer -> if (layer == 0) TechnicalMachines.color(stack) or 0xFF000000.toInt() else -1 }, TechnicalMachines.ITEM)
+        ItemProperties.register(TechnicalMachines.ITEM, Wagyumon.id("tm_type")) { stack, _, _, _ ->
+            spriteTypes.indexOf(TechnicalMachines.spriteType(stack)).coerceAtLeast(0) / 32f
+        }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> TechnicalMachines.clientEntries = null }
         WagyumonClientNetwork.receive(TmViewPayload.TYPE) { packet, client ->
             if (client.player == null || client.level == null) return@receive
             val view = TmCatalog.gson.fromJson(packet.json, TmView::class.java)
-            if (view.mode == "sync" || view.mode == "editor") {
+            if (view.mode in listOf("sync", "editor", "case_open", "case", "case_party") && TechnicalMachines.clientEntries != view.machines) {
                 TechnicalMachines.clientEntries = view.machines
                 val level = client.level ?: return@receive
                 val parameters = CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), client.player!!.canUseGameMasterBlocks(), level.registryAccess())
@@ -30,6 +35,8 @@ object TmClient {
                 CreativeModeTabs.searchTab().buildContents(parameters)
             }
             when (view.mode) {
+                "case_open" -> client.setScreen(TmCaseScreen(view))
+                "case", "case_party" -> (client.screen as? TmCaseScreen)?.accept(view)
                 "editor" -> {
                     val current = client.screen
                     if (current is TmEditorScreen) current.accept(view) else client.setScreen(TmEditorScreen(view))

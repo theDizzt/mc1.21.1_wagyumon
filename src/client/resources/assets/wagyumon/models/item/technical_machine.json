@@ -1,7 +1,113 @@
 {
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "wagyumon:item/tm_disc",
-    "layer1": "wagyumon:item/tm_disc_detail"
-  }
+    "parent":  "cobblemon:item/technical_machine",
+    "overrides":  [
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0
+                                        },
+                          "model":  "wagyumon:item/tm/normal"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.03125
+                                        },
+                          "model":  "wagyumon:item/tm/fire"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.0625
+                                        },
+                          "model":  "wagyumon:item/tm/water"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.09375
+                                        },
+                          "model":  "wagyumon:item/tm/electric"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.125
+                                        },
+                          "model":  "wagyumon:item/tm/grass"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.15625
+                                        },
+                          "model":  "wagyumon:item/tm/ice"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.1875
+                                        },
+                          "model":  "wagyumon:item/tm/fighting"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.21875
+                                        },
+                          "model":  "wagyumon:item/tm/poison"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.25
+                                        },
+                          "model":  "wagyumon:item/tm/ground"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.28125
+                                        },
+                          "model":  "wagyumon:item/tm/flying"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.3125
+                                        },
+                          "model":  "wagyumon:item/tm/psychic"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.34375
+                                        },
+                          "model":  "wagyumon:item/tm/bug"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.375
+                                        },
+                          "model":  "wagyumon:item/tm/rock"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.40625
+                                        },
+                          "model":  "wagyumon:item/tm/ghost"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.4375
+                                        },
+                          "model":  "wagyumon:item/tm/dragon"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.46875
+                                        },
+                          "model":  "wagyumon:item/tm/dark"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.5
+                                        },
+                          "model":  "wagyumon:item/tm/steel"
+                      },
+                      {
+                          "predicate":  {
+                                            "wagyumon:tm_type":  0.53125
+                                        },
+                          "model":  "wagyumon:item/tm/fairy"
+                      }
+                  ]
 }

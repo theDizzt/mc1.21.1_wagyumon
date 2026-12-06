@@ -1,6 +1,7 @@
 {
   "item.wagyumon.technical_machine": "Technical Machine",
   "item.wagyumon.tm_editor": "TM Editor",
+  "item.wagyumon.tm_case": "TM Case",
   "item.wagyumon.trainer_editor.help": "Right-click: open trainer editor (operators only)",
   "item.wagyumon.town_map": "Town Map",
   "itemGroup.wagyumon": "Wagyumon",

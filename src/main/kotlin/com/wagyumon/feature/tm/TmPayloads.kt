@@ -8,9 +8,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 data class TmPartyEntry(val uuid: String, val name: String, val reason: String)
 data class TmView(val mode: String = "sync", val machines: List<TmDefinition> = emptyList(), val revision: String = "",
     val selected: Int = 0, val message: String = "", val success: Boolean = true,
-    val token: String = "", val party: List<TmPartyEntry> = emptyList())
+    val token: String = "", val party: List<TmPartyEntry> = emptyList(),
+    val caseCounts: Map<Int, Int> = emptyMap(), val inventoryCounts: Map<Int, Int> = emptyMap())
 data class TmRequest(val action: String = "open", val number: Int = 0, val revision: String = "",
-    val definition: TmDefinition? = null, val token: String = "", val pokemon: String = "")
+    val definition: TmDefinition? = null, val token: String = "", val pokemon: String = "", val amount: Int = 1)
 
 data class TmViewPayload(val json: String) : CustomPacketPayload {
     override fun type() = TYPE

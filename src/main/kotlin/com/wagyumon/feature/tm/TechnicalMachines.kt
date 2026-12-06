@@ -58,7 +58,7 @@ object TechnicalMachines {
     var clientEntries: List<TmDefinition>? = null
     private fun display(number: Int) = (clientEntries ?: TmCatalog.entries.ifEmpty { TmCatalog.defaults }).firstOrNull { it.number == number }
     @JvmStatic fun creativeStacks(): List<ItemStack> = (clientEntries ?: TmCatalog.defaults).map { stack(it.number) }
-    fun color(stack: ItemStack) = TmCatalog.types[display(number(stack))?.type] ?: 0x999999
+    fun spriteType(stack: ItemStack) = display(number(stack))?.type ?: "normal"
     fun number(stack: ItemStack): Int = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getInt("tm") ?: 0
     fun stack(number: Int) = ItemStack(ITEM).also { stack ->
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().also { it.putInt("tm", number) }))
@@ -75,11 +75,13 @@ object TechnicalMachines {
     fun register() {
         Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("technical_machine"), ITEM)
         Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("tm_editor"), EDITOR)
+        TmCase.register()
         WagyumonNetwork.s2c(TmViewPayload.TYPE, TmViewPayload.CODEC)
         WagyumonNetwork.c2s(TmRequestPayload.TYPE, TmRequestPayload.CODEC) { packet, player ->
             try {
                 val request = TmCatalog.gson.fromJson(packet.json, TmRequest::class.java)
-                if (request.action == "learn") learn(player, request)
+                if (request.action.startsWith("case_")) TmCase.handle(player, request)
+                else if (request.action == "learn") learn(player, request)
                 else if (admin(player)) handleAdmin(player, request)
             } catch (e: Exception) {
                 player.sendSystemMessage(Component.literal("기술머신 처리 실패: ${e.message}"))
@@ -122,7 +124,7 @@ object TechnicalMachines {
                     TmCatalog.save(r.number, r.revision, d)
                     Wagyumon.LOGGER.info("[기술머신] {} saved TM{} ({})", player.gameProfile.name, d.number, d.move)
                     sync(player.server)
-                    send(player, editorView("저장하고 반영했습니다.", selected = d.number))
+                    send(player, editorView("서버 config/wagyumon/technical_machines.json에 저장하고 반영했습니다.", selected = d.number))
                 }
                 "reload" -> { TmCatalog.load(); sync(player.server); send(player, editorView("불러왔습니다.", selected = r.number)) }
                 "give" -> { give(player, r.number); player.sendSystemMessage(Component.literal("기술머신을 지급했습니다.")) }
@@ -130,7 +132,7 @@ object TechnicalMachines {
             }
         } catch (e: Exception) { send(player, editorView(e.message ?: "처리 실패", false, r.number)) }
     }
-    private fun reason(player: ServerPlayer, p: Pokemon, d: TmDefinition): String = when {
+    internal fun reason(player: ServerPlayer, p: Pokemon, d: TmDefinition): String = when {
         player.isSpectator -> "관전 중"
         BattleRegistry.getBattleByParticipatingPlayer(player) != null -> "배틀 중"
         Moves.getByName(d.move) == null -> "현재 버전에서 지원하지 않는 기술"
@@ -160,13 +162,28 @@ object TechnicalMachines {
             val p = requireNotNull(CobblemonBridge.party(player)[UUID.fromString(r.pokemon)]) { "현재 파티에 없는 포켓몬입니다." }
             val reason = reason(player, p, d)
             require(reason.isEmpty()) { reason }
-            val move = requireNotNull(Moves.getByName(d.move))
-            // A full moveset is preserved: the learned move becomes selectable in Cobblemon's moves UI.
-            if (p.moveSet.hasSpace()) check(p.moveSet.add(move.create()))
-            else check(p.benchedMoves.add(BenchedMove(move, 0)))
+            teach(p, d)
             held.shrink(1)
             sessions.remove(player.uuid)
             send(player, TmView("learned", token = r.token, message = "${p.getDisplayName().string}: ${d.name} 습득! 기술이 4개라면 기술 변경 화면에서 선택하세요."))
         } catch (e: Exception) { send(player, TmView("learned", token = r.token, message = e.message ?: "습득 실패", success = false)) }
+    }
+
+    /** Returns a rollback action for callers that persist a case debit in the same operation. */
+    internal fun teach(p: Pokemon, d: TmDefinition): () -> Unit {
+        val move = requireNotNull(Moves.getByName(d.move))
+        val active = p.moveSet.getMoves().toList()
+        val benched = p.benchedMoves.toList()
+        val undo: () -> Unit = {
+            p.moveSet.doWithoutEmitting { p.moveSet.clear(); active.forEach { p.moveSet.add(it) } }
+            p.moveSet.update()
+            p.benchedMoves.doWithoutEmitting { p.benchedMoves.clear(); p.benchedMoves.addAll(benched) }
+            p.benchedMoves.update()
+        }
+        try {
+            if (p.moveSet.hasSpace()) check(p.moveSet.add(move.create()))
+            else check(p.benchedMoves.add(BenchedMove(move, 0)))
+        } catch (e: Exception) { undo(); throw e }
+        return undo
     }
 }

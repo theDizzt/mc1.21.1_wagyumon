@@ -26,6 +26,7 @@ object UserDatabase {
                 s.execute("CREATE TABLE IF NOT EXISTS nicknames (uuid TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) <= 32), tag INTEGER NOT NULL CHECK(tag BETWEEN 1 AND 9999))")
                 s.execute("CREATE UNIQUE INDEX IF NOT EXISTS nickname_identity ON nicknames(name, tag) WHERE name <> ''")
                 s.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                s.execute("CREATE TABLE IF NOT EXISTS tm_case (uuid TEXT NOT NULL, number INTEGER NOT NULL CHECK(number BETWEEN 1 AND 9999), count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 9999), PRIMARY KEY(uuid,number))")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -45,6 +46,23 @@ object UserDatabase {
     fun savePlayer(uuid: UUID, payload: String) {
         db.prepareStatement("INSERT INTO players(uuid,payload) VALUES (?,?) ON CONFLICT(uuid) DO UPDATE SET payload=excluded.payload").use {
             it.setString(1, uuid.toString()); it.setString(2, payload); it.executeUpdate()
+        }
+    }
+    fun tmCaseCounts(uuid: UUID): Map<Int, Int> = db.prepareStatement("SELECT number,count FROM tm_case WHERE uuid=? ORDER BY number").use { s ->
+        s.setString(1, uuid.toString())
+        s.executeQuery().use { rows -> buildMap { while (rows.next()) put(rows.getInt(1), rows.getInt(2)) } }
+    }
+
+    /** Call inside transaction together with the inventory/learning operation. */
+    fun saveTmCase(uuid: UUID, counts: Map<Int, Int>) {
+        check(!db.autoCommit)
+        require(counts.size <= 512 && counts.all { (number, count) -> number in 1..9999 && count in 1..9999 })
+        db.prepareStatement("DELETE FROM tm_case WHERE uuid=?").use { it.setString(1, uuid.toString()); it.executeUpdate() }
+        db.prepareStatement("INSERT INTO tm_case(uuid,number,count) VALUES (?,?,?)").use { s ->
+            counts.forEach { (number, count) ->
+                s.setString(1, uuid.toString()); s.setInt(2, number); s.setInt(3, count); s.addBatch()
+            }
+            s.executeBatch()
         }
     }
     data class PlayerRow(val uuid: UUID, val name: String, val lastSeen: Long)

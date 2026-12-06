@@ -1,4 +1,4 @@
-# 광고 및 간판 자료
+# 서버 설정 및 광고·간판 자료
 
 이 `wagyumon` 폴더를 서버 실행 폴더의 `config/` 안에 복사하세요.
 최종 경로는 `config/wagyumon/polesign/images/` 등이 되어야 합니다.
@@ -9,12 +9,18 @@
 
 | 경로 | 용도 |
 |---|---|
+| `technical_machines.json` | TM001~132 기본 목록. 관리자 GUI 저장 시 서버의 이 파일에 전체 목록 저장 |
 | `polesign/images/` | 폴사인 순환 광고. PNG/JPG/JPEG를 넣으면 파일명 순서로 표시 |
 | `signboards/images/` | 고정 입체 간판용 그림. PNG/JPG/JPEG 지원 |
 | `signboards/fonts/` | 입체 간판 글꼴. TTF/OTF 파일 관리, 기본 TTF 6종 포함 |
 | `signboards/designs.json` | 간판 문구, 그림, 글꼴, 크기, 두께, 색상 설정 |
 
 두 이미지 폴더는 독립적입니다. 같은 그림을 양쪽에서 사용하려면 각각 넣으세요.
+
+기술머신 설정 파일은 서버 실행 폴더의 `config/wagyumon/technical_machines.json`에 둡니다.
+이미 편집한 파일이 있으면 제공된 기본 파일로 덮어쓰지 마세요. 파일이 없어도 서버 첫 시작 시 132개 기본 목록이 자동 생성됩니다.
+`/wm tm`의 **저장**은 서버 파일에 즉시 반영하고 `.bak` 백업을 남깁니다. 직접 파일을 편집한 뒤에는 `/wm tm reload`로 반영합니다.
+기술머신 스프라이트는 Cobblemon의 타입별 원본 텍스처를 사용합니다.
 폴사인에는 `asset/ad_banners/`의 배너 9종을 포함했습니다.
 `aguccim`, `bibeoni-coin`, `carligo-arcade`, `cucumber`, `dragon-air`,
 `financial_fraud_prevention`, `gungang`, `prism_city_concert`, `surf_school` 순서로 순환합니다.
