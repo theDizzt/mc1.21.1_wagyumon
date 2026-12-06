@@ -35,9 +35,10 @@ private fun RegistryFriendlyByteBuf.readTrack() = MusicTrack(
 
 private fun RegistryFriendlyByteBuf.writeBattle(b: BattleMusicConfig) {
     writeUtf(b.wild, 64); writeUtf(b.victory, 64); writeBoolean(b.victoryOnCapture)
+    writeUtf(b.trainer, 64)
 }
 
-private fun RegistryFriendlyByteBuf.readBattle() = BattleMusicConfig(readUtf(64), readUtf(64), readBoolean())
+private fun RegistryFriendlyByteBuf.readBattle() = BattleMusicConfig(readUtf(64), readUtf(64), readBoolean(), readUtf(64))
 
 private fun <T> RegistryFriendlyByteBuf.readList(max: Int, read: RegistryFriendlyByteBuf.() -> T): List<T> =
     List(readVarInt().also { require(it in 0..max) { "list too long" } }) { read() }
@@ -62,7 +63,7 @@ data class MusicEditorDataPayload(
     override fun type() = TYPE
 
     companion object {
-        val TYPE: CustomPacketPayload.Type<MusicEditorDataPayload> = WagyumonNetwork.type("music_editor_data")
+        val TYPE: CustomPacketPayload.Type<MusicEditorDataPayload> = WagyumonNetwork.type("music_editor_data_v2")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, MusicEditorDataPayload> {
             override fun decode(buf: RegistryFriendlyByteBuf) = MusicEditorDataPayload(
                 buf.readList(1024) { readTrack() },
@@ -98,7 +99,7 @@ data class MusicEditorSavePayload(
     override fun type() = TYPE
 
     companion object {
-        val TYPE: CustomPacketPayload.Type<MusicEditorSavePayload> = WagyumonNetwork.type("music_editor_save")
+        val TYPE: CustomPacketPayload.Type<MusicEditorSavePayload> = WagyumonNetwork.type("music_editor_save_v2")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, MusicEditorSavePayload> {
             override fun decode(buf: RegistryFriendlyByteBuf) = MusicEditorSavePayload(
                 buf.readList(1024) { readTrack() },

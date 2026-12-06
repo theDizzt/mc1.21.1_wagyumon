@@ -25,6 +25,7 @@ data class TrainerDefinition(
     var cooldownSeconds: Int = 300, var rewardOnce: Boolean = true,
     var rewards: List<TrainerReward> = listOf(TrainerReward()), var experience: Int = 0,
     var patrol: TrainerPatrolConfig = TrainerPatrolConfig(),
+    var battleMusic: String = "",
 )
 data class TrainerSettings(var trainers: List<TrainerDefinition> = listOf(TrainerDefinition()))
 
@@ -43,6 +44,7 @@ object TrainerConfig {
         settings.trainers.forEach { t ->
             require(t.id.matches(Regex("[a-z0-9_-]{1,48}")) && t.id !in result) { "잘못되거나 중복된 트레이너 ID: ${t.id}" }
             require(t.name.isNotBlank() && t.name.length <= 64) { "${t.id}: 이름 1~64자" }
+            require(t.battleMusic.isEmpty() || t.battleMusic.matches(Regex("[a-z0-9_./-]{1,64}"))) { "${t.id}: 잘못된 배틀 음악 ID" }
             require(NPCClasses.getByIdentifier(ResourceLocation.parse(t.npcClass)) != null) { "${t.id}: 알 수 없는 NPC 클래스" }
             require(t.skinPlayer.isEmpty() || t.skinPlayer.matches(Regex("[A-Za-z0-9_]{3,16}"))) { "${t.id}: 스킨은 Minecraft 플레이어 이름" }
             require(t.skill in 0..5 && t.cooldownSeconds in 0..2592000) { "${t.id}: skill 0~5, 쿨타임 0~2592000초" }

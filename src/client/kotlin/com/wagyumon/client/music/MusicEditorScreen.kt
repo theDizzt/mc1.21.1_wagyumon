@@ -168,7 +168,7 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
     private fun deleteSelected() {
         val t = draft.tracks.getOrNull(selected) ?: return
         val users = draft.regions.filter { it.music == t.id }.map { it.name } +
-            listOfNotNull("야생 배틀".takeIf { draft.wild == t.id }, "승리".takeIf { draft.victory == t.id })
+            listOfNotNull("야생 배틀".takeIf { draft.wild == t.id }, "승리".takeIf { draft.victory == t.id }, "트레이너".takeIf { draft.trainer == t.id })
         if (users.isNotEmpty()) {
             message = "쓰는 곳이 있어 지울 수 없습니다: ${users.take(5).joinToString()}${if (users.size > 5) " 외 ${users.size - 5}곳" else ""}"
             messageOk = false
@@ -205,6 +205,11 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         label("야생 배틀", x, y)
         picker(x + 90, y, 240, trackLabel(draft.wild, "Cobblemon 기본")) {
             open("야생 배틀 음악", listOf(Option("", "(Cobblemon 기본)")) + trackOptions(), draft.wild) { draft.wild = it }
+        }
+        y += 26
+        label("트레이너", x, y)
+        picker(x + 90, y, 240, trackLabel(draft.trainer, "Cobblemon 기본")) {
+            open("트레이너 공통 배틀 음악", listOf(Option("", "(Cobblemon 기본)")) + trackOptions(), draft.trainer) { draft.trainer = it }
         }
         y += 26
         label("승리", x, y)
@@ -274,7 +279,7 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         messageOk = true
         WagyumonClientNetwork.send(MusicEditorSavePayload(
             tracks,
-            BattleMusicConfig(draft.wild, draft.victory, draft.victoryOnCapture),
+            BattleMusicConfig(draft.wild, draft.victory, draft.victoryOnCapture, draft.trainer),
             draft.regions.associate { it.id to it.music },
         ))
     }
@@ -359,6 +364,7 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         var wild = data.battle.wild
         var victory = data.battle.victory
         var victoryOnCapture = data.battle.victoryOnCapture
+        var trainer = data.battle.trainer
 
         fun newId(): String {
             val used = tracks.map { it.id }.toSet()
@@ -368,6 +374,6 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         fun changed(): Boolean =
             tracks.map { it.id } != originalIds || tracks.any { it.changed() } ||
                 regions.any { it.music != it.originalMusic } ||
-                BattleMusicConfig(wild, victory, victoryOnCapture) != originalBattle
+                BattleMusicConfig(wild, victory, victoryOnCapture, trainer) != originalBattle
     }
 }

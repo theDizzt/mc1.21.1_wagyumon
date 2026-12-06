@@ -52,6 +52,7 @@ object TrainerModule : WagyumonModule {
     private fun active() = ModuleManager.isEnabled(this)
 
     override fun onInitialize() {
+        com.wagyumon.feature.music.TrainerBattleMusic.register()
         WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
         // An already accepted battle keeps its result/reward even if the module is disabled mid-battle.
@@ -155,6 +156,7 @@ object TrainerModule : WagyumonModule {
         val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null)
         dialogues[player.uuid] = session
         if (session.pausesRoute) TrainerPatrol.stop(npc)
+        if (status == null) com.wagyumon.feature.music.TrainerBattleMusic.prefetch(player, t.battleMusic)
         val rewarded = PlayerDataStore[player].flags["trainer.${t.id}.rewarded"] == "true"
         val rewardText = if (t.rewardOnce && rewarded) "첫 승리 보상 수령 완료" else if (t.rewardOnce) "첫 승리 보상 지급" else "승리마다 보상 지급"
         if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, t.name, t.dialogue,
@@ -185,6 +187,7 @@ object TrainerModule : WagyumonModule {
             when (result) {
                 is SuccessfulBattleStart -> {
                     matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t)
+                    com.wagyumon.feature.music.TrainerBattleMusic.start(player, result.battle.battleId, t.battleMusic)
                     dialogues.entries.removeIf { it.value.npc == npc.uuid }
                 }
                 is ErroredBattleStart -> { result.sendTo(player); tell(player, "배틀을 시작하지 못했습니다.") }
@@ -244,13 +247,16 @@ object TrainerModule : WagyumonModule {
         }
     }
     override fun onPlayerLeave(player: ServerPlayer) {
+        com.wagyumon.feature.music.TrainerBattleMusic.leave(player)
         dialogues.remove(player.uuid); lastOpen.remove(player.uuid)
         matches.entries.removeIf { it.value.player == player.uuid }
     }
     override fun onDisabled() {
+        com.wagyumon.feature.music.TrainerBattleMusic.clear(Wagyumon.server)
         dialogues.clear(); lastOpen.clear(); npcs.values.toList().forEach(TrainerPatrol::freeze)
     }
     override fun onServerStopping(server: MinecraftServer) {
+        com.wagyumon.feature.music.TrainerBattleMusic.clear()
         npcs.values.toList().filterNot { it.isRemoved }.forEach(TrainerPatrol::freeze)
         TrainerPatrol.clear()
         dialogues.clear(); lastOpen.clear(); matches.clear(); npcs.clear(); appliedSkins.clear(); refreshAfterBattle.clear(); definitions = emptyMap(); authorizedStart = null

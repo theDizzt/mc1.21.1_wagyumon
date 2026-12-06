@@ -36,6 +36,10 @@ object ClientMusicPlayer {
             if (finished && track != null && sameAudio(selected, track)) finished = false
         }
         WagyumonClientNetwork.receive(AudioChunkPayload.TYPE) { payload, _ -> ClientAudioCache.receive(payload) }
+        WagyumonClientNetwork.receive(com.wagyumon.feature.music.TrainerMusicPayload.TYPE) { payload, _ ->
+            ClientBattleMusic.trainerTheme(payload.battle, payload.track)
+            if (payload.battle != null && payload.track != null) finished = false
+        }
         WagyumonClientNetwork.receive(BattleVictoryPayload.TYPE) { payload, _ -> ClientBattleMusic.won(payload.battleId) }
         ClientTickEvents.END_CLIENT_TICK.register(::tick)
         ClientPlayConnectionEvents.DISCONNECT.register { _, client -> clear(client) }

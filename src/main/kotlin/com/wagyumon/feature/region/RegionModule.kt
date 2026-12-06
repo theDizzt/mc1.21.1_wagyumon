@@ -45,6 +45,9 @@ object RegionModule : WagyumonModule {
 
     /** 지금 불러와 있는 곡 (편집기 미리듣기용). */
     fun track(id: String): MusicTrack? = tracks[id]
+    fun battleMusicEnabled(): Boolean = ModuleManager.isEnabled(this) && config.enabled && config.musicEnabled
+    fun battleTrack(id: String): MusicTrack? = if (battleMusicEnabled()) tracks[id] else null
+    fun defaultTrainerMusic(): String = config.battleMusic.trainer
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
@@ -62,6 +65,7 @@ object RegionModule : WagyumonModule {
         states.clear()
         ServerAudioLibrary.clear()
         lookupActive = false
+        Wagyumon.server?.let(com.wagyumon.feature.music.TrainerBattleMusic::refresh)
     }
 
     fun reloadDefinitions(): Boolean {
@@ -85,6 +89,7 @@ object RegionModule : WagyumonModule {
             syncBattleMusic(it)
         }
         Wagyumon.LOGGER.info("영역 {}개 / 음악 {}개 로드 (활성: {})", ordered.size, tracks.size, next.enabled)
+        Wagyumon.server?.let(com.wagyumon.feature.music.TrainerBattleMusic::refresh)
         return true
     }
 

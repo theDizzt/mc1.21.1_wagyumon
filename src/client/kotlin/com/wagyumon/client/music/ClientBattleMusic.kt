@@ -16,6 +16,28 @@ object ClientBattleMusic {
     private var waitingTicks = 0
     private var victoryStarted = false
     private var victoryDone: UUID? = null
+    private var trainerBattle: UUID? = null
+    private var trainerTrack: MusicTrack? = null
+    private var trainerSeen = false
+    private var trainerAge = 0
+    private var prefetchedTrainer: MusicTrack? = null
+    private var prefetchAge = 0
+
+    fun trainerTheme(battle: UUID?, track: MusicTrack?) {
+        if (battle == null) {
+            prefetchedTrainer = track; prefetchAge = 0
+            if (track == null) clearTrainer()
+        } else if (track == null) {
+            if (trainerBattle == battle) clearTrainer()
+        } else {
+            if (trainerBattle != battle) trainerSeen = false
+            trainerBattle = battle; trainerTrack = track; trainerAge = 0
+            prefetchedTrainer = null
+        }
+    }
+    private fun clearTrainer() {
+        trainerBattle = null; trainerTrack = null; trainerSeen = false; trainerAge = 0
+    }
 
     fun theme(layer: String, track: MusicTrack?) {
         if (layer == "wild") wild = track
@@ -41,6 +63,11 @@ object ClientBattleMusic {
      */
     fun choose(client: Minecraft): Choice {
         val current = CobblemonClient.battle
+        if (++prefetchAge > 600) prefetchedTrainer = null
+        if (trainerBattle != null) {
+            if (current != null && current.battleId == trainerBattle && !current.spectating) trainerSeen = true
+            else if (trainerSeen || ++trainerAge > 600) clearTrainer()
+        }
         if (current == null) {
             pendingVictory = null; victoryDone = null
             val native = BattleMusicController.music
@@ -56,6 +83,9 @@ object ClientBattleMusic {
         }
         // Fanfare over (or given up): stay silent until the battle is left instead of restarting the theme.
         if (current.battleId == victoryDone) return Choice(blockAmbient = true)
+        if (!current.spectating && current.battleId == trainerBattle && trainerTrack != null) {
+            return Choice(trainerTrack, "trainer:${current.battleId}", true)
+        }
         return if (BattleMusicBridge.isWildParticipant()) {
             Choice(wild, "wild:${current.battleId}", true)
         } else Choice(blockAmbient = true)
@@ -75,12 +105,13 @@ object ClientBattleMusic {
         if (key == "victory:$pendingVictory") { victoryDone = pendingVictory; pendingVictory = null }
     }
 
-    fun hashes(): Set<String> = listOfNotNull(wild, victory).flatMap { listOf(it.file, it.introFile) }
+    fun hashes(): Set<String> = listOfNotNull(wild, victory, trainerTrack, prefetchedTrainer).flatMap { listOf(it.file, it.introFile) }
         .filter(String::isNotEmpty).toSet()
 
     fun prefetch() { hashes().forEach(ClientAudioCache::ensure) }
 
     fun clear() {
+        clearTrainer(); prefetchedTrainer = null; prefetchAge = 0
         wild = null; victory = null; pendingVictory = null; lastVictory = null; waitingTicks = 0; victoryStarted = false; victoryDone = null
     }
 }

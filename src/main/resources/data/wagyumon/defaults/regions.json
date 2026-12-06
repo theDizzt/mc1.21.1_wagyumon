@@ -9,7 +9,7 @@
     {
       "id": "zone01",
       "name": "모란마을",
-      "description": "",
+      "description": "모란꽃과 따스한 바람이 여행의 시작을 반기는 마을",
       "dimension": "minecraft:overworld",
       "priority": 1,
       "music": "bgm01",
@@ -65,7 +65,7 @@
     {
       "id": "zone03",
       "name": "고목마을",
-      "description": "",
+      "description": "500년의 세월을 간직한 거대한 나무를 중심으로 형성된 마을",
       "dimension": "minecraft:overworld",
       "priority": 3,
       "music": "bgm02",
@@ -149,7 +149,7 @@
     {
       "id": "zone07",
       "name": "사철시티",
-      "description": "",
+      "description": "풍요로운 자연 속에서 배움과 지혜의 꽃을 피우는 학문의 도시",
       "dimension": "minecraft:overworld",
       "priority": 6,
       "music": "bgm03",
@@ -233,7 +233,7 @@
     {
       "id": "zone10",
       "name": "벼루마을",
-      "description": "",
+      "description": "모래바람 속에 고대 문명의 흔적과 비밀을 간직한 마을",
       "dimension": "minecraft:overworld",
       "priority": 9,
       "music": "bgm04",
@@ -289,7 +289,7 @@
     {
       "id": "zone14",
       "name": "프리즘시티",
-      "description": "",
+      "description": "푸른 바다와 빛나는 마천루가 어우러진 해안 도시",
       "dimension": "minecraft:overworld",
       "priority": 11,
       "music": "bgm06",
@@ -317,7 +317,7 @@
     {
       "id": "zone15",
       "name": "프리즘스타디움",
-      "description": "",
+      "description": "전국에서 모여든 트레이너들의 열정과 함성이 울려 퍼지는 경기장",
       "dimension": "minecraft:overworld",
       "priority": 12,
       "music": "bgm07",
@@ -373,7 +373,7 @@
     {
       "id": "zone17",
       "name": "너울제도",
-      "description": "",
+      "description": "옛 해군 기지의 흔적과 아름다운 휴양림이 공존하는 군도",
       "dimension": "minecraft:overworld",
       "priority": 14,
       "music": "bgm08",
@@ -401,7 +401,7 @@
     {
       "id": "zone18",
       "name": "와일드 존 07",
-      "description": "망양대 자갈해변",
+      "description": "너울 몽돌해변",
       "dimension": "minecraft:overworld",
       "priority": 15,
       "music": "bgm28",
@@ -541,7 +541,7 @@
     {
       "id": "zone25",
       "name": "화로마을",
-      "description": "영원히 꺼지지 않는 불씨의 마을",
+      "description": "깊은 절벽 아래 옛 대장장이들의 혼이 남아 있는 마을",
       "dimension": "minecraft:overworld",
       "priority": 20,
       "music": "bgm10",
@@ -568,8 +568,8 @@
     },
     {
       "id": "zone26",
-      "name": "누리고원",
-      "description": "백단산 태양의 힘이 깃든 따스한 고원",
+      "name": "누리고터",
+      "description": "차가운 산바람 속에서도 따스한 정을 나누며 살아가는 고산 마을",
       "dimension": "minecraft:overworld",
       "priority": 21,
       "music": "bgm11",
@@ -625,7 +625,7 @@
     {
       "id": "zone31",
       "name": "칼리고스 성",
-      "description": "",
+      "description": "몰락한 옛 성의 흔적 속에서 고풍스러운 아름다움을 간직한 마을",
       "dimension": "minecraft:overworld",
       "priority": 23,
       "music": "bgm12",

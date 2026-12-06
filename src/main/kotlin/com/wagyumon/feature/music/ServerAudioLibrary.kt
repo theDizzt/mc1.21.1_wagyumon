@@ -77,6 +77,12 @@ object ServerAudioLibrary {
     }
 
     fun send(player: ServerPlayer, layer: String, track: MusicTrack?): Boolean {
+        val resolved = resolve(player, track)
+        return WagyumonNetwork.send(player, MusicPayload(layer, resolved)) && (track == null || resolved != null)
+    }
+
+    /** Resolve server file names and authorize their hashes for a battle-scoped payload. */
+    fun resolve(player: ServerPlayer, track: MusicTrack?): MusicTrack? {
         val resolved = track?.let {
             val file = if (it.file.isEmpty()) "" else byName[it.file]?.hash ?: return@let null
             val intro = if (it.introFile.isEmpty()) "" else byName[it.introFile]?.hash ?: return@let null
@@ -86,7 +92,7 @@ object ServerAudioLibrary {
         resolved?.let { allowed.addAll(listOf(it.file, it.introFile).filter(String::isNotEmpty)) }
         // Never accumulate more than the finite configured library.
         allowed.retainAll(byHash.keys)
-        return WagyumonNetwork.send(player, MusicPayload(layer, resolved)) && (track == null || resolved != null)
+        return resolved
     }
 
     private fun request(player: ServerPlayer, hash: String) {

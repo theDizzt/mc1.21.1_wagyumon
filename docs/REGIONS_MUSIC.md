@@ -81,7 +81,8 @@ config/wagyumon/
 "battle": {
   "wild": "bgm52",
   "victory": "bgm53",
-  "victoryOnCapture": false
+  "victoryOnCapture": false,
+  "trainer": ""
 }
 ```
 
@@ -95,6 +96,11 @@ config/wagyumon/
 - ID를 빈 문자열로 설정하면 해당 교체를 끕니다. 곡 파일/루프/곡 연결을 바꾼 뒤 `/wm region reload`를 실행합니다.
 
 배틀/루프 정보가 추가되어 음악 패킷 채널을 `music_v2`로 변경했습니다. 서버와 클라이언트 양쪽에 새 빌드가 필요합니다.
+
+`battle.trainer`에는 Wagyumon 필드 트레이너의 공통 진행곡 ID를 지정합니다. 빈 문자열이면 Cobblemon 기본 음악입니다.
+`/wm music edit`의 배틀 탭에서도 지정할 수 있으며, 개별 트레이너의 `battleMusic` 설정이 우선합니다.
+별도 배틀 ID를 포함한 패킷으로 참가자에게만 곡을 적용합니다. 음악 편집기 패킷도 v2로 확장했으므로
+서버·클라이언트를 함께 업데이트하세요. [트레이너별 음악 설정](TRAINERS.md)을 참고하세요.
 
 ## 영역 설정: regions.json
 

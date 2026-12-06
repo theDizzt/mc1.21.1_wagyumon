@@ -14,6 +14,8 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * 무성 종(maleRatio = -1)에도 암수를 준다. 설정은 config.json 의 genderless:
@@ -28,9 +30,12 @@ import net.minecraft.server.level.ServerPlayer
 object GenderlessGenders {
     private const val GENDERLESS = -1F
 
-    /** 처음 바꾸기 전의 값. 다시 적용할 때 여기로 되돌린 뒤 적용한다. 종 데이터가 새로 읽히면 비운다. */
-    private val speciesOriginal = HashMap<Species, Float>()
-    private val formOriginal = HashMap<FormData, Float?>()
+    /**
+     * 처음 바꾸기 전의 값. 다시 적용할 때 여기로 되돌린 뒤 적용한다. 종 데이터가 새로 읽히면 비운다.
+     * IdentityHashMap: 이 시점의 FormData 는 아직 species 가 초기화되지 않아 hashCode() 를 부르면 예외가 난다.
+     */
+    private val speciesOriginal = IdentityHashMap<Species, Float>()
+    private val formOriginal = IdentityHashMap<FormData, Float?>()
 
     fun register() {
         SpeciesAccess.afterAdditions {
@@ -104,7 +109,7 @@ object GenderlessGenders {
     /** 적힌 종의 진화형(모든 단계)에 같은 비율을 준다. 진화형이 직접 적혀 있으면 그 값을 쓴다. */
     private fun withEvolutions(fixed: Map<String, Float>): Map<String, Float> {
         val result = HashMap(fixed)
-        fun spread(species: Species, ratio: Float, seen: MutableSet<Species>) {
+        fun spread(species: Species, ratio: Float, seen: MutableSet<Species>) { // seen: identity set
             for (evolution in species.evolutions) {
                 val next = evolution.result.species?.let(::lookup) ?: continue
                 if (!seen.add(next)) continue
@@ -114,7 +119,7 @@ object GenderlessGenders {
                 spread(next, ratio, seen)
             }
         }
-        for ((id, ratio) in fixed) lookup(id)?.let { spread(it, ratio, mutableSetOf(it)) }
+        for ((id, ratio) in fixed) lookup(id)?.let { spread(it, ratio, Collections.newSetFromMap(IdentityHashMap<Species, Boolean>()).apply { add(it) }) }
         return result
     }
 
