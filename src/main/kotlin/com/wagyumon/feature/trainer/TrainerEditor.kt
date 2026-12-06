@@ -1,0 +1,129 @@
+package com.wagyumon.feature.trainer
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.mojang.brigadier.arguments.BoolArgumentType
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import com.wagyumon.Wagyumon
+import com.wagyumon.core.Messages
+import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.Commands
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+/** Edits only requested JSON fields; battle snapshots and player progress remain untouched. */
+object TrainerEditor {
+    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+
+    fun commands(): LiteralArgumentBuilder<CommandSourceStack> {
+        val root = Commands.literal("edit").requires { it.hasPermission(2) }
+        root.then(Commands.literal("create").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("name", StringArgumentType.greedyString()).executes { ctx ->
+                save(ctx.source) { json ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    val trainers = json.getAsJsonArray("trainers") ?: JsonArray().also { json.add("trainers", it) }
+                    require(trainers.none { it.asJsonObject.get("id")?.asString == id }) { "이미 있는 트레이너 ID: $id" }
+                    trainers.add(gson.toJsonTree(TrainerDefinition(id = id, name = StringArgumentType.getString(ctx, "name"))))
+                }
+            })))
+        for (field in listOf("name", "skinPlayer", "battleMusic", "winMessage", "loseMessage")) {
+            root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("value", StringArgumentType.greedyString()).executes { ctx ->
+                    save(ctx.source) { json ->
+                        val value = StringArgumentType.getString(ctx, "value")
+                        find(json, StringArgumentType.getString(ctx, "id")).addProperty(field, if (value == "-") "" else value)
+                    }
+                })))
+        }
+        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 10000)) {
+            root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("value", IntegerArgumentType.integer(0, maximum)).executes { ctx ->
+                    save(ctx.source) { json ->
+                        find(json, StringArgumentType.getString(ctx, "id")).addProperty(field, IntegerArgumentType.getInteger(ctx, "value"))
+                    }
+                })))
+        }
+        root.then(Commands.literal("rewardOnce").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
+                save(ctx.source) { json ->
+                    find(json, StringArgumentType.getString(ctx, "id")).addProperty("rewardOnce", BoolArgumentType.getBool(ctx, "value"))
+                }
+            })))
+        // Replacing/adding one slot preserves the rest. '-' removes a slot; validation forbids empty lists.
+        for ((field, maximum) in listOf("party" to 6, "dialogue" to 12)) {
+            root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("slot", IntegerArgumentType.integer(1, maximum))
+                    .then(Commands.argument("value", StringArgumentType.greedyString()).executes { ctx ->
+                        save(ctx.source) { json ->
+                            val trainer = find(json, StringArgumentType.getString(ctx, "id"))
+                            val defaults = gson.fromJson(trainer, TrainerDefinition::class.java)
+                            val values = (if (field == "party") defaults.party else defaults.dialogue).toMutableList()
+                            val index = IntegerArgumentType.getInteger(ctx, "slot") - 1
+                            val value = StringArgumentType.getString(ctx, "value")
+                            if (value == "-") {
+                                require(index in values.indices) { "삭제할 번호가 없습니다." }
+                                values.removeAt(index)
+                            } else {
+                                require(index <= values.size) { "추가는 현재 마지막 번호 다음에만 가능합니다." }
+                                if (index == values.size) values.add(value) else values[index] = value
+                            }
+                            trainer.add(field, gson.toJsonTree(values))
+                        }
+                    }))))
+        }
+        return root
+    }
+
+    private fun find(json: JsonObject, id: String): JsonObject =
+        json.getAsJsonArray("trainers")?.firstOrNull { it.asJsonObject.get("id")?.asString == id }?.asJsonObject
+            ?: error("존재하지 않는 트레이너 ID: $id")
+
+    private fun replace(path: Path, bytes: ByteArray) {
+        val temp = Files.createTempFile(path.parent, "trainers-edit-", ".tmp")
+        try {
+            Files.write(temp, bytes)
+            Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(temp) }
+    }
+
+    private fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int {
+        val path = TrainerConfig.file
+        var before: ByteArray? = null
+        var saved = false
+        try {
+            TrainerConfig.load()
+            val original = Files.readAllBytes(path)
+            before = original
+            val json = JsonParser.parseString(String(original, Charsets.UTF_8)).asJsonObject
+            edit(json)
+            TrainerConfig.validate(gson.fromJson(json, TrainerSettings::class.java))
+            val bytes = gson.toJson(json).toByteArray(Charsets.UTF_8)
+            require(bytes.size <= 1024 * 1024) { "trainers.json 최대 1 MiB" }
+            require(Files.readAllBytes(path).contentEquals(original)) { "설정 파일이 변경되었습니다. 다시 시도하세요." }
+            Files.write(path.resolveSibling("trainers.json.bak"), original)
+            replace(path, bytes)
+            saved = true
+            check(TrainerModule.reloadDefinitions()) { "적용 실패. 서버 로그를 확인하세요." }
+            Wagyumon.LOGGER.info("[트레이너 편집] {} 이(가) 설정을 저장했습니다.", source.textName)
+            Messages.success(source, "트레이너 설정을 저장했습니다. 같은 ID의 NPC에 적용되며 배틀 중인 NPC는 종료 후 갱신됩니다.")
+            return 1
+        } catch (e: Exception) {
+            if (saved && before != null) {
+                try {
+                    replace(path, before)
+                    check(TrainerModule.reloadDefinitions()) { "복구한 설정 리로드 실패" }
+                } catch (restore: Exception) {
+                    Wagyumon.LOGGER.error("[트레이너 편집] 복구 실패", restore)
+                    Messages.error(source, "복구 실패: trainers.json.bak을 확인하세요.")
+                }
+            }
+            Messages.error(source, "트레이너 편집 실패: ${e.message}")
+            return 0
+        }
+    }
+}

@@ -92,7 +92,7 @@ object TrainerModule : WagyumonModule {
     }
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
-    private fun reloadDefinitions(): Boolean {
+    internal fun reloadDefinitions(): Boolean {
         val replacement = try { TrainerConfig.load() } catch (e: Exception) {
             Wagyumon.LOGGER.error("trainers.json 로드 실패. 기존 설정을 유지합니다: {}", e.message)
             return false
@@ -265,6 +265,7 @@ object TrainerModule : WagyumonModule {
 
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("trainer").requires { it.hasPermission(2) }
+            .then(TrainerEditor.commands())
             .then(Commands.literal("list").executes { ctx ->
                 ctx.source.sendSuccess({ Component.literal("트레이너: " + definitions.keys.joinToString()) }, false); 1
             })

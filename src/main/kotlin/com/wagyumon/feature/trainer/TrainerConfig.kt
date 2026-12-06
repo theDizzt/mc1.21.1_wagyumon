@@ -39,7 +39,11 @@ object TrainerConfig {
         if (!Files.exists(file)) Files.newBufferedWriter(file).use { gson.toJson(TrainerSettings(), it) }
         require(Files.size(file) <= 1024 * 1024) { "trainers.json 최대 1 MiB" }
         val settings = Files.newBufferedReader(file).use { gson.fromJson(it, TrainerSettings::class.java) }
-        require(settings != null && settings.trainers.size <= 128) { "최대 128개 트레이너" }
+        return validate(requireNotNull(settings) { "trainers.json은 객체여야 합니다." })
+    }
+
+    fun validate(settings: TrainerSettings): Map<String, TrainerDefinition> {
+        require(settings.trainers.size <= 128) { "최대 128개 트레이너" }
         val result = linkedMapOf<String, TrainerDefinition>()
         settings.trainers.forEach { t ->
             require(t.id.matches(Regex("[a-z0-9_-]{1,48}")) && t.id !in result) { "잘못되거나 중복된 트레이너 ID: ${t.id}" }

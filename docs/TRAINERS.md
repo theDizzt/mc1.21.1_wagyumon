@@ -80,6 +80,56 @@ NPC는 마인크래프트 월드의 엔티티로 저장됩니다. 재시작 때 
 NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭제해도 월드의 NPC를 자동 삭제하지 않으며,
 해당 NPC는 대화·도전이 차단됩니다. 필요한 NPC만 `remove`로 철거하세요.
 
+## 게임 안에서 트레이너 편집
+
+OP 권한 레벨 2 이상은 `/wm trainer edit`으로 설정을 만들고 수정할 수 있습니다.
+명령어의 ID는 월드의 개별 NPC가 아니라 `trainers.json`의 트레이너 정의 ID입니다.
+같은 ID로 배치한 모든 NPC에 반영되며, 기존 배틀의 보상과 설정은 배틀 시작 당시 값을 유지합니다.
+
+```text
+/wm trainer edit create forest_guard 숲의 수호자
+/wm trainer edit skinPlayer forest_guard Steve
+/wm trainer edit party forest_guard 1 bulbasaur level=15
+/wm trainer edit party forest_guard 2 pikachu level=14
+/wm trainer edit dialogue forest_guard 1 숲을 지키는 포켓몬들과 대결해 볼까요?
+/wm trainer edit cooldownSeconds forest_guard 600
+/wm trainer spawn forest_guard
+```
+
+`create`는 기본 트레이너 설정(구구 8레벨·꼬렛 7레벨, 기본 대사·보상)을 복사해 새 ID를 만듭니다.
+NPC를 자동 배치하지 않으므로 필요한 설정을 마친 뒤 `spawn`으로 배치하세요.
+
+| 명령어 (`/wm trainer edit` 뒤) | 동작 |
+|---|---|
+| `create <id> <이름>` | 새 정의 생성. 중복 ID 거부 |
+| `name <id> <이름>` | 표시 이름 변경 |
+| `skinPlayer <id> <플레이어 이름>` | 스킨 지정. `-`는 기본 스킨 |
+| `battleMusic <id> <곡 ID>` | 배틀곡 지정. `-`는 공통 곡 상속 |
+| `winMessage / loseMessage <id> <문구>` | 결과 대사 변경. `-`는 비우기 |
+| `party <id> <번호> <포켓몬 속성>` | 1~6번 파티 수정. 마지막 다음 번호는 추가, `-`는 삭제 |
+| `dialogue <id> <번호> <문구>` | 1~12번 대사 수정. 마지막 다음 번호는 추가, `-`는 삭제 |
+| `skill <id> <0~5>` | 배틀 AI 수준 |
+| `cooldownSeconds <id> <0~2592000>` | 재도전 쿨타임(초) |
+| `experience <id> <0~10000>` | 기존 승리 보상의 Minecraft 경험치 |
+| `rewardOnce <id> <true/false>` | 첫 승리만 보상할지 설정 |
+
+파티와 대사는 최소 하나가 필요하며, 삭제하면 뒤 번호가 당겨집니다.
+포켓몬 이름·레벨 등은 기존 설정 파일과 같은 검증을 거칩니다. 배틀곡은 ID 형식을 검사하며,
+실제 곡이 없을 때의 기본 음악 처리는 아래 음악 설정과 같습니다.
+경로·아이템 보상·NPC 클래스 등은 기존처럼 JSON에서 설정합니다.
+
+명령어마다 최신 JSON을 읽고 지정한 필드만 수정합니다. 기타 속성은 보존하며,
+저장 전에 전체 설정을 검증하고 `trainers.json.bak`에 직전 파일을 백업합니다(다음 저장 시 교체).
+저장 후 자동 리로드하며 적용 실패 시 이전 파일을 복구합니다.
+리로드는 열려 있는 대화의 도전 토큰을 만료시키므로 대화창을 다시 열어야 합니다.
+배틀 중인 NPC의 외형·이동은 종료 후 갱신됩니다. 기존 플레이어의 보상 수령 기록과 쿨타임은 초기화하지 않습니다.
+모듈이 꺼져 있어도 설정을 편집할 수 있지만 NPC 배치·배틀에는 모듈 활성화가 필요합니다.
+
+수동 확인: 일반 유저 접근 차단, 중복 ID 및 잘못된 포켓몬/레벨 거부,
+파티·대사 추가/삭제와 마지막 항목 삭제 거부, 기존 경로·추가 속성 보존,
+같은 ID NPC의 갱신과 배틀 중 수정 후 기존 보상 유지, 재시작 후 설정 보존.
+테스트와 빌드는 자동 실행하지 않았습니다.
+
 ## 트레이너 배틀 음악
 
 기존 `config/wagyumon/music.json`의 곡 ID를 사용합니다. 음원은 기존과 같이
