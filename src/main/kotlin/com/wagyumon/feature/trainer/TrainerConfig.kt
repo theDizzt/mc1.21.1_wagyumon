@@ -1,0 +1,63 @@
+package com.wagyumon.feature.trainer
+
+import com.cobblemon.mod.common.api.npc.NPCClasses
+import com.cobblemon.mod.common.api.pokemon.PokemonProperties
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
+import com.google.gson.GsonBuilder
+import com.wagyumon.core.config.ConfigManager
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.resources.ResourceLocation
+import java.nio.file.Files
+
+data class TrainerReward(var item: String = "minecraft:emerald", var count: Int = 1)
+data class TrainerDefinition(
+    var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
+    var skinPlayer: String = "", var skill: Int = 2,
+    var dialogue: List<String> = listOf("이 길에서 만난 것도 인연이네요!", "제 포켓몬과 배틀해 보실래요?"),
+    var winMessage: String = "멋진 배틀이었어요! 다음에 또 만나요.",
+    var loseMessage: String = "포켓몬을 회복시키고 다시 도전해 주세요!",
+    var party: List<String> = listOf("pidgey level=8", "rattata level=7"),
+    var cooldownSeconds: Int = 300, var rewardOnce: Boolean = true,
+    var rewards: List<TrainerReward> = listOf(TrainerReward()), var experience: Int = 0,
+)
+data class TrainerSettings(var trainers: List<TrainerDefinition> = listOf(TrainerDefinition()))
+
+object TrainerConfig {
+    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+    val file get() = ConfigManager.configDir.resolve("trainers.json")
+
+    /** Validate the entire file before replacing the active definitions. */
+    fun load(): Map<String, TrainerDefinition> {
+        Files.createDirectories(file.parent)
+        if (!Files.exists(file)) Files.newBufferedWriter(file).use { gson.toJson(TrainerSettings(), it) }
+        require(Files.size(file) <= 1024 * 1024) { "trainers.json 최대 1 MiB" }
+        val settings = Files.newBufferedReader(file).use { gson.fromJson(it, TrainerSettings::class.java) }
+        require(settings != null && settings.trainers.size <= 128) { "최대 128개 트레이너" }
+        val result = linkedMapOf<String, TrainerDefinition>()
+        settings.trainers.forEach { t ->
+            require(t.id.matches(Regex("[a-z0-9_-]{1,48}")) && t.id !in result) { "잘못되거나 중복된 트레이너 ID: ${t.id}" }
+            require(t.name.isNotBlank() && t.name.length <= 64) { "${t.id}: 이름 1~64자" }
+            require(NPCClasses.getByIdentifier(ResourceLocation.parse(t.npcClass)) != null) { "${t.id}: 알 수 없는 NPC 클래스" }
+            require(t.skinPlayer.isEmpty() || t.skinPlayer.matches(Regex("[A-Za-z0-9_]{3,16}"))) { "${t.id}: 스킨은 Minecraft 플레이어 이름" }
+            require(t.skill in 0..5 && t.cooldownSeconds in 0..2592000) { "${t.id}: skill 0~5, 쿨타임 0~2592000초" }
+            require(t.dialogue.size in 1..12 && t.dialogue.all { it.length <= 512 }) { "${t.id}: 대사는 최대 12줄, 줄당 512자" }
+            require(t.winMessage.length <= 512 && t.loseMessage.length <= 512) { "${t.id}: 결과 대사는 최대 512자" }
+            require(t.party.size in 1..6 && t.party.all { it.length <= 2048 }) { "${t.id}: 파티는 1~6마리" }
+            t.party.forEach { text ->
+                val properties = PokemonProperties.parse(text)
+                require(properties.species?.let { PokemonSpecies.getByName(it) } != null) { "${t.id}: 알 수 없는 포켓몬: $text" }
+                require(properties.level?.let { it in 1..100 } != false) { "${t.id}: 레벨은 1~100" }
+                require(properties.create().level in 1..100) { "${t.id}: 레벨은 1~100" }
+            }
+            require(t.rewards.size <= 16 && t.experience in 0..10000) { "${t.id}: 보상 최대 16종, 경험치 0~10000" }
+            t.rewards.forEach { reward ->
+                val key = ResourceLocation.parse(reward.item)
+                require(BuiltInRegistries.ITEM.containsKey(key) && key != ResourceLocation.withDefaultNamespace("air") && reward.count in 1..64) {
+                    "${t.id}: 알 수 없는 보상 아이템 또는 수량: ${reward.item}"
+                }
+            }
+            result[t.id] = t
+        }
+        return result
+    }
+}

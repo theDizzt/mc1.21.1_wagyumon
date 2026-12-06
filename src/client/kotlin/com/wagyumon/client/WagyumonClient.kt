@@ -24,6 +24,7 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.polesign.PoleSignRenderer(context) }
         )
         WagyumonClientNetwork.register()
+        com.wagyumon.client.trainer.TrainerClient.register()
         com.wagyumon.client.polesign.ClientPoleImages.register()
         com.wagyumon.client.signboard.ClientSignBoards.register()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(

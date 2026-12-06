@@ -1,0 +1,268 @@
+package com.wagyumon.feature.trainer
+
+import com.cobblemon.mod.common.api.Priority
+import com.cobblemon.mod.common.api.events.CobblemonEvents
+import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
+import com.cobblemon.mod.common.api.storage.party.NPCPartyStore
+import com.cobblemon.mod.common.battles.BattleBuilder
+import com.cobblemon.mod.common.battles.BattleRegistry
+import com.cobblemon.mod.common.battles.ErroredBattleStart
+import com.cobblemon.mod.common.battles.SuccessfulBattleStart
+import com.cobblemon.mod.common.entity.npc.NPCBattleActor
+import com.cobblemon.mod.common.entity.npc.NPCEntity
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import com.wagyumon.Wagyumon
+import com.wagyumon.compat.cobblemon.CobblemonBridge
+import com.wagyumon.compat.cobblemon.TrainerNpcAccess
+import com.wagyumon.core.data.PlayerDataStore
+import com.wagyumon.core.module.ModuleManager
+import com.wagyumon.core.module.WagyumonModule
+import com.wagyumon.core.network.WagyumonNetwork
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
+import net.fabricmc.fabric.api.event.player.UseEntityCallback
+import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.Commands
+import net.minecraft.commands.SharedSuggestionProvider
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.item.ItemStack
+import java.util.UUID
+import kotlin.math.ceil
+
+object TrainerModule : WagyumonModule {
+    override val id = "trainers"
+    private const val TAG = "wagyumon.trainer."
+    private data class Dialogue(val token: UUID, val npc: UUID, val dimension: ResourceLocation, val expires: Long)
+    private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition)
+    private var definitions = emptyMap<String, TrainerDefinition>()
+    private val npcs = mutableMapOf<UUID, NPCEntity>()
+    private val appliedSkins = mutableMapOf<UUID, String>()
+    private val dialogues = mutableMapOf<UUID, Dialogue>()
+    private val lastOpen = mutableMapOf<UUID, Int>()
+    private val matches = mutableMapOf<UUID, Match>()
+    private val refreshAfterBattle = mutableSetOf<UUID>()
+    private var authorizedStart: Pair<UUID, UUID>? = null
+    private fun trainerId(npc: NPCEntity): String? = npc.tags.firstOrNull { it.startsWith(TAG) }?.removePrefix(TAG)
+    private fun active() = ModuleManager.isEnabled(this)
+
+    override fun onInitialize() {
+        WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
+        WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
+        // An already accepted battle keeps its result/reward even if the module is disabled mid-battle.
+        CobblemonEvents.BATTLE_VICTORY.subscribe(Priority.NORMAL) { event ->
+            runCatching { finish(event) }.onFailure { Wagyumon.LOGGER.error("트레이너 배틀 결과 처리 실패", it) }
+        }
+        ServerEntityEvents.ENTITY_LOAD.register { entity, _ ->
+            if (entity is NPCEntity && trainerId(entity) != null) {
+                npcs[entity.uuid] = entity
+                if (active()) apply(entity)
+            }
+        }
+        ServerEntityEvents.ENTITY_UNLOAD.register { entity, _ ->
+            npcs.remove(entity.uuid); appliedSkins.remove(entity.uuid)
+            dialogues.entries.removeIf { it.value.npc == entity.uuid }
+        }
+        UseEntityCallback.EVENT.register { player, world, hand, entity, _ ->
+            if (world.isClientSide || entity !is NPCEntity || trainerId(entity) == null) InteractionResult.PASS
+            else {
+                if (hand == InteractionHand.MAIN_HAND && player is ServerPlayer && !player.isSpectator) open(player, entity)
+                InteractionResult.SUCCESS
+            }
+        }
+        // Also guard non-dialogue starts (commands/other integrations) to prevent bypassing cooldowns/rewards.
+        CobblemonEvents.BATTLE_STARTED_PRE.subscribe(Priority.HIGHEST) { event ->
+            val actors = event.battle.actors.filterIsInstance<NPCBattleActor>().filter { trainerId(it.npc) != null }
+            if (actors.isNotEmpty()) {
+                val allowed = authorizedStart
+                if (!active() || allowed == null || actors.size != 1 || actors.single().npc.uuid != allowed.second ||
+                    event.battle.playerUUIDs.toList() != listOf(allowed.first)) {
+                    event.reason = Component.literal("트레이너를 우클릭하여 대화창에서 도전하세요.")
+                    event.cancel()
+                }
+            }
+        }
+    }
+    override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
+    override fun onReload() { reloadDefinitions() }
+    private fun reloadDefinitions(): Boolean {
+        val replacement = try { TrainerConfig.load() } catch (e: Exception) {
+            Wagyumon.LOGGER.error("trainers.json 로드 실패. 기존 설정을 유지합니다: {}", e.message)
+            return false
+        }
+        definitions = replacement
+        dialogues.clear()
+        npcs.values.toList().forEach { if (busy(it)) refreshAfterBattle += it.uuid else apply(it) }
+        Wagyumon.LOGGER.info("필드 트레이너 {}종 로드", definitions.size)
+        return true
+    }
+    private fun apply(npc: NPCEntity) {
+        val t = definitions[trainerId(npc)] ?: return
+        if (npc.isRemoved || busy(npc)) return
+        try {
+            TrainerNpcAccess.configure(npc, t.npcClass, t.name, t.skill)
+            if (appliedSkins[npc.uuid] != t.skinPlayer) {
+                if (t.skinPlayer.isEmpty()) npc.unloadTexture() else npc.loadTextureFromGameProfileName(t.skinPlayer)
+                appliedSkins[npc.uuid] = t.skinPlayer
+            }
+        } catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 적용 실패", t.id, e) }
+    }
+    private fun busy(npc: NPCEntity) = npc.battleIds.any { BattleRegistry.getBattle(it) != null } ||
+        matches.any { (battle, match) -> match.npc == npc.uuid && BattleRegistry.getBattle(battle) != null }
+    private fun remaining(player: ServerPlayer, t: TrainerDefinition): Long {
+        val until = PlayerDataStore[player].stats["trainer.${t.id}.ready_at"] ?: 0L
+        return (until - System.currentTimeMillis()).coerceAtLeast(0)
+    }
+    private fun unavailable(player: ServerPlayer, npc: NPCEntity, t: TrainerDefinition): String? {
+        if (!active()) return "트레이너 기능이 비활성화되어 있습니다."
+        if (!player.isAlive || player.isSpectator || npc.isRemoved || !npc.isAlive ||
+            player.level() != npc.level() || player.distanceToSqr(npc) > 36 || !player.hasLineOfSight(npc)) return "트레이너 가까이에서 다시 대화하세요."
+        if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "이미 배틀 중입니다."
+        if (busy(npc)) return "이 트레이너는 다른 배틀을 진행 중입니다."
+        val wait = remaining(player, t)
+        if (wait > 0) return "다시 도전하려면 ${ceil(wait / 1000.0).toLong()}초 기다려 주세요."
+        if (CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
+        return null
+    }
+    private fun open(player: ServerPlayer, npc: NPCEntity) {
+        val tick = player.server.tickCount
+        if (tick - (lastOpen[player.uuid] ?: (tick - 10)) < 10) return
+        lastOpen[player.uuid] = tick
+        val t = definitions[trainerId(npc)]
+        if (t == null || !active()) { tell(player, "이 트레이너는 현재 이용할 수 없습니다."); return }
+        val status = unavailable(player, npc, t)
+        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000)
+        dialogues[player.uuid] = session
+        val rewarded = PlayerDataStore[player].flags["trainer.${t.id}.rewarded"] == "true"
+        val rewardText = if (t.rewardOnce && rewarded) "첫 승리 보상 수령 완료" else if (t.rewardOnce) "첫 승리 보상 지급" else "승리마다 보상 지급"
+        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, t.name, t.dialogue,
+                status ?: "상대 파티 ${t.party.size}마리 · $rewardText", status == null))) {
+            dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
+        }
+    }
+    private fun respond(payload: TrainerChallengePayload, player: ServerPlayer) {
+        val session = dialogues[player.uuid] ?: return
+        if (session.token != payload.token) return
+        dialogues.remove(player.uuid) // Tokens are single-use, even on rejected attempts.
+        if (!payload.accept) return
+        if (session.expires < System.currentTimeMillis() || session.dimension != player.level().dimension().location()) {
+            tell(player, "대화가 만료되었습니다. 다시 우클릭해 주세요."); return
+        }
+        val npc = npcs[session.npc] ?: return
+        val t = definitions[trainerId(npc)] ?: return
+        unavailable(player, npc, t)?.let { tell(player, it); return }
+        try {
+            // A fresh NPC party for each challenge; it never replaces or heals the player's party.
+            val party = NPCPartyStore(npc)
+            t.party.forEachIndexed { index, properties -> party.set(index, CobblemonBridge.createPokemon(properties)) }
+            party.heal()
+            npc.party = party
+            authorizedStart = player.uuid to npc.uuid
+            val result = try { BattleBuilder.pvn(player, npc) } finally { authorizedStart = null }
+            when (result) {
+                is SuccessfulBattleStart -> matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t)
+                is ErroredBattleStart -> { result.sendTo(player); tell(player, "배틀을 시작하지 못했습니다.") }
+            }
+        } catch (e: Exception) {
+            authorizedStart = null
+            Wagyumon.LOGGER.error("트레이너 {} 배틀 시작 실패", t.id, e)
+            tell(player, "배틀을 시작하지 못했습니다. 관리자에게 알려 주세요.")
+        }
+    }
+    private fun finish(event: BattleVictoryEvent) {
+        val match = matches.remove(event.battle.battleId) ?: return
+        refreshAfterBattle += match.npc
+        val npcActors = event.battle.actors.filterIsInstance<NPCBattleActor>()
+        if (npcActors.none { it.npc.uuid == match.npc }) return
+        val player = Wagyumon.server?.playerList?.getPlayer(match.player) ?: return
+        val t = match.trainer // Snapshot: config changes during a battle do not change its reward.
+        val won = event.winners.any { match.player in it.getPlayerUUIDs() } &&
+            event.losers.filterIsInstance<NPCBattleActor>().any { it.npc.uuid == match.npc }
+        if (!won) { tell(player, "${t.name}: ${t.loseMessage}"); return }
+        val data = PlayerDataStore[player]
+        val giveReward = !t.rewardOnce || data.flags["trainer.${t.id}.rewarded"] != "true"
+        PlayerDataStore.edit(player) {
+            it.increment("trainer.${t.id}.wins")
+            it.stats["trainer.${t.id}.ready_at"] = System.currentTimeMillis() + t.cooldownSeconds * 1000L
+            if (giveReward) it.flags["trainer.${t.id}.rewarded"] = "true"
+        }
+        if (giveReward) {
+            for (reward in t.rewards) {
+                val item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(reward.item))
+                var count = reward.count
+                while (count > 0) {
+                    val stack = ItemStack(item, minOf(count, item.defaultMaxStackSize))
+                    count -= stack.count
+                    player.inventory.add(stack)
+                    if (!stack.isEmpty) player.drop(stack, false)
+                }
+            }
+            if (t.experience > 0) player.giveExperiencePoints(t.experience)
+        }
+        tell(player, "${t.name}: ${t.winMessage}")
+        if (giveReward) tell(player, "승리 보상을 지급했습니다. 인벤토리가 가득 차면 발밑에 떨어집니다.")
+    }
+    override fun onServerTick(server: MinecraftServer) {
+        if (server.tickCount % 20 != 0) return
+        dialogues.entries.removeIf { it.value.expires < System.currentTimeMillis() }
+        val finished = matches.filterKeys { BattleRegistry.getBattle(it) == null }.keys
+        finished.forEach { battle -> matches.remove(battle)?.let { npcs[it.npc]?.let(::apply) } }
+        refreshAfterBattle.toList().forEach { uuid ->
+            val npc = npcs[uuid]
+            if (npc == null || !busy(npc)) { refreshAfterBattle.remove(uuid); if (npc != null) apply(npc) }
+        }
+    }
+    override fun onPlayerLeave(player: ServerPlayer) {
+        dialogues.remove(player.uuid); lastOpen.remove(player.uuid)
+        matches.entries.removeIf { it.value.player == player.uuid }
+    }
+    override fun onDisabled() { dialogues.clear(); lastOpen.clear() }
+    override fun onServerStopping(server: MinecraftServer) {
+        dialogues.clear(); lastOpen.clear(); matches.clear(); npcs.clear(); appliedSkins.clear(); refreshAfterBattle.clear(); definitions = emptyMap(); authorizedStart = null
+    }
+    private fun tell(player: ServerPlayer, message: String) { player.sendSystemMessage(Component.literal("[트레이너] $message")) }
+
+    override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
+        root.then(Commands.literal("trainer").requires { it.hasPermission(2) }
+            .then(Commands.literal("list").executes { ctx ->
+                ctx.source.sendSuccess({ Component.literal("트레이너: " + definitions.keys.joinToString()) }, false); 1
+            })
+            .then(Commands.literal("reload").executes { ctx ->
+                val ok = reloadDefinitions()
+                if (ok) ctx.source.sendSuccess({ Component.literal("트레이너 설정을 다시 읽었습니다.") }, true)
+                else ctx.source.sendFailure(Component.literal("설정 오류입니다. 서버 로그를 확인하세요. 기존 설정은 유지했습니다."))
+                if (ok) 1 else 0
+            })
+            .then(Commands.literal("spawn").then(Commands.argument("id", StringArgumentType.word())
+                .suggests { _, builder -> SharedSuggestionProvider.suggest(definitions.keys, builder) }
+                .executes { ctx ->
+                    val player = ctx.source.playerOrException
+                    val t = definitions[StringArgumentType.getString(ctx, "id")]
+                    if (t == null || !active()) { ctx.source.sendFailure(Component.literal("사용 가능한 트레이너 ID를 확인하세요.")); 0 }
+                    else {
+                        val npc = NPCEntity(player.serverLevel())
+                        npc.addTag(TAG + t.id)
+                        npc.moveTo(player.x, player.y, player.z, player.yRot + 180f, 0f)
+                        TrainerNpcAccess.configure(npc, t.npcClass, t.name, t.skill)
+                        if (player.serverLevel().addFreshEntity(npc)) {
+                            ctx.source.sendSuccess({ Component.literal("${t.name} 배치 완료. 현재 위치에 저장됩니다.") }, true); 1
+                        } else { ctx.source.sendFailure(Component.literal("NPC를 배치하지 못했습니다.")); 0 }
+                    }
+                }))
+            .then(Commands.literal("remove").executes { ctx ->
+                val player = ctx.source.playerOrException
+                val eye = player.eyePosition; val end = eye.add(player.lookAngle.scale(8.0))
+                val npc = npcs.values.filter { it.level() == player.level() && !it.isRemoved }
+                    .mapNotNull { candidate -> candidate.boundingBox.inflate(0.2).clip(eye, end).orElse(null)?.let { candidate to eye.distanceToSqr(it) } }
+                    .minByOrNull { it.second }?.first
+                if (npc == null || !player.hasLineOfSight(npc)) { ctx.source.sendFailure(Component.literal("8블록 안의 트레이너를 바라보세요.")); 0 }
+                else if (busy(npc)) { ctx.source.sendFailure(Component.literal("배틀 중인 트레이너는 제거할 수 없습니다.")); 0 }
+                else { npc.discard(); ctx.source.sendSuccess({ Component.literal("바라보던 트레이너를 제거했습니다.") }, true); 1 }
+            }))
+    }
+}

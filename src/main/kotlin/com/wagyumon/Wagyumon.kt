@@ -40,6 +40,7 @@ object Wagyumon : ModInitializer {
         ModuleManager.register(
             AnnouncerModule,
             StatsModule,
+            com.wagyumon.feature.trainer.TrainerModule,
             com.wagyumon.feature.polesign.PoleImageLibrary,
             com.wagyumon.feature.signboard.SignBoardLibrary,
             NoDrowningModule,
