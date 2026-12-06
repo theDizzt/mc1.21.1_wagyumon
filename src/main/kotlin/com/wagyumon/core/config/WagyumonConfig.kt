@@ -16,6 +16,63 @@ data class WagyumonConfig(
 
     var network: NetworkConfig = NetworkConfig(),
     var announcer: AnnouncerConfig = AnnouncerConfig(),
+    var genderless: GenderlessConfig = GenderlessConfig(),
+)
+
+data class GenderlessConfig(
+    /**
+     * 원래 무성인 종(마기라스, 메타몽, 전설 등)에 줄 수컷 비율. 0.5 = 암수 50:50, 0 = 전부 암컷, 1 = 전부 수컷.
+     * -1 이면 끈다 (원래대로 무성). 서버를 재시작해야 반영된다.
+     */
+    var maleRatio: Float = 0.5F,
+    /** 무성으로 남길 종 id. 진화형에는 따로 적어야 한다. */
+    var exclude: MutableList<String> = mutableListOf("cobblemon:maushold", "cobblemon:ditto"),
+    /**
+     * 종별 고정 수컷 비율 (모든 폼 포함). 원래 무성이 아니어도 적용된다. 0 = 암컷만, 1 = 수컷만.
+     * 진화형도 같은 비율을 따른다 (진화형을 따로 적으면 그 값이 우선).
+     */
+    var fixed: MutableMap<String, Float> = linkedMapOf(
+        // 암컷만
+        "cobblemon:reshiram" to 0F,
+        "cobblemon:celesteela" to 0F,
+        "cobblemon:meloetta" to 0F,
+        "cobblemon:magearna" to 0F,
+        "cobblemon:diancie" to 0F,
+        // 수컷만
+        "cobblemon:zekrom" to 1F,
+        "cobblemon:kyurem" to 1F,
+        "cobblemon:kartana" to 1F,
+        // 스타팅: 수컷 12.5%
+        "cobblemon:fennekin" to 0.125F,
+        "cobblemon:popplio" to 0.125F,
+        "cobblemon:sprigatito" to 0.125F,
+        // 스타팅: 수컷 87.5%
+        "cobblemon:squirtle" to 0.875F,
+        "cobblemon:totodile" to 0.875F,
+        "cobblemon:cyndaquil" to 0.875F,
+        "cobblemon:mudkip" to 0.875F,
+        "cobblemon:turtwig" to 0.875F,
+        "cobblemon:chespin" to 0.875F,
+        "cobblemon:froakie" to 0.875F,
+        "cobblemon:tepig" to 0.875F,
+        "cobblemon:litten" to 0.875F,
+        // 나머지 스타팅: 50:50
+        "cobblemon:bulbasaur" to 0.5F,
+        "cobblemon:charmander" to 0.5F,
+        "cobblemon:chikorita" to 0.5F,
+        "cobblemon:treecko" to 0.5F,
+        "cobblemon:torchic" to 0.5F,
+        "cobblemon:chimchar" to 0.5F,
+        "cobblemon:piplup" to 0.5F,
+        "cobblemon:snivy" to 0.5F,
+        "cobblemon:oshawott" to 0.5F,
+        "cobblemon:rowlet" to 0.5F,
+        "cobblemon:grookey" to 0.5F,
+        "cobblemon:scorbunny" to 0.5F,
+        "cobblemon:sobble" to 0.5F,
+        "cobblemon:fuecoco" to 0.5F,
+        "cobblemon:quaxly" to 0.5F,
+    ),
 )
 
 data class NetworkConfig(

@@ -96,6 +96,7 @@ object Wagyumon : ModInitializer {
             }
         }
         ModuleManager.forEachEnabled("reload") { it.onReload() }
+        server?.let { com.wagyumon.feature.species.GenderlessGenders.reload(it) }
         LOGGER.info("설정 리로드 완료 (활성 모듈: {})", ModuleManager.enabled.joinToString { it.id })
     }
 

@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerPlayer
 object SpeciesEditor {
     fun register() {
         SpeciesOverrides.register()
+        GenderlessGenders.register()
         WagyumonNetwork.s2c(SpeciesOpenPayload.TYPE, SpeciesOpenPayload.CODEC)
         WagyumonNetwork.s2c(SpeciesDetailPayload.TYPE, SpeciesDetailPayload.CODEC)
         WagyumonNetwork.c2s(SpeciesRequestPayload.TYPE, SpeciesRequestPayload.CODEC) { payload, admin ->

@@ -4,7 +4,9 @@
   "package": "com.wagyumon.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "FormGenderAccessor",
     "ModPackOrderMixin",
+    "SpeciesGenderAccessor",
     "SpawningConditionWeatherMixin",
     "TrainerPatrolMixin"
   ],

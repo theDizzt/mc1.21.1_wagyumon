@@ -44,7 +44,7 @@ object WagyumonCommands {
             })
             .then(Commands.literal("reload").requires(Permissions::isAdmin).executes { ctx ->
                 Wagyumon.reload()
-                Messages.success(ctx.source, "설정을 다시 불러왔습니다.")
+                Messages.success(ctx.source, "설정을 다시 불러왔습니다. (포켓몬 성비 재적용 포함)")
                 1
             })
             .then(Commands.literal("modules").requires(Permissions::isAdmin).executes { ctx ->
