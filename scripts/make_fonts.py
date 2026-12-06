@@ -25,7 +25,7 @@ OUT = ROOT / 'src' / 'client' / 'resources' / 'assets' / 'wagyumon' / 'font'
 
 FAMILY = 'Wagyumon Sans'
 # 기본 두께 (wght 300..900). 작은 GUI 글자가 지형 위에서도 또렷하도록 400 보다 두껍게 잡는다.
-WEIGHTS = {'regular': 600, 'bold': 800}
+WEIGHTS = {'regular': 700, 'bold': 900}
 
 
 def use_tabular_digits(font: TTFont) -> None:

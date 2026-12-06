@@ -1,0 +1,125 @@
+package com.wagyumon.feature.evpoints
+
+import com.cobblemon.mod.common.api.pokemon.stats.Stats
+import com.cobblemon.mod.common.battles.BattleRegistry
+import com.cobblemon.mod.common.pokemon.Pokemon
+import com.wagyumon.Wagyumon
+import com.wagyumon.compat.cobblemon.CobblemonBridge
+import com.wagyumon.core.network.WagyumonNetwork
+import net.minecraft.nbt.IntArrayTag
+import net.minecraft.server.level.ServerPlayer
+import java.util.UUID
+
+/**
+ * 노력치 포인트 (본가 + 포켓몬 챔피언스 방식).
+ *
+ * - 노력치는 원래대로 쌓인다 (쓰러뜨리기, 노력치 아이템). 능력치마다 최대 [MAX_EV], 합계 최대 [MAX_TOTAL].
+ * - 능력치마다 "포인트" 저장소가 있다. 포인트는 실능을 올리지 않는다.
+ *   - 회수(WITHDRAW): 그 능력치의 노력치 → 같은 능력치 포인트
+ *   - 투자(INVEST): 그 능력치 포인트 → 노력치 (능력치별 252, 합계 510 제한)
+ *   - 전환(TRANSFER): 한 능력치 포인트 → 다른 능력치 포인트. 받는 쪽은 노력치 + 포인트가 [MAX_EV] 를 넘을 수 없다.
+ * - 버튼 한 번에 [STEP] 씩, 4 의 배수 칸에 맞춘다 (6 에서 감소 → 4, 2 에서 감소 → 0, 508 에서 증가 → 510).
+ *   Shift 를 누르면 가능한 만큼 전부 옮긴다.
+ *
+ * 포인트는 포켓몬의 persistentData 에 저장되어 교환·PC 이동에도 따라간다.
+ * 클라이언트 화면은 요약 화면 노력치 탭 (client/evpoints/EvPointsClient).
+ */
+object EvPoints {
+    val STATS = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
+    val NAMES = listOf("HP", "공격", "방어", "특수공격", "특수방어", "스피드")
+    const val MAX_EV = 252
+    const val MAX_TOTAL = 510
+    const val STEP = 4
+    private const val KEY = "wagyumon_ev_points"
+
+    fun register() {
+        WagyumonNetwork.s2c(EvPointStatePayload.TYPE, EvPointStatePayload.CODEC)
+        WagyumonNetwork.c2s(EvPointRequestPayload.TYPE, EvPointRequestPayload.CODEC) { payload, player ->
+            find(player, payload.pokemon)?.let { send(player, it, "") }
+        }
+        WagyumonNetwork.c2s(EvPointActionPayload.TYPE, EvPointActionPayload.CODEC) { payload, player -> handle(player, payload) }
+    }
+
+    fun points(pokemon: Pokemon): IntArray {
+        val stored = pokemon.persistentData.getIntArray(KEY)
+        return IntArray(STATS.size) { stored.getOrNull(it)?.coerceAtLeast(0) ?: 0 }
+    }
+
+    private fun setPoints(pokemon: Pokemon, points: IntArray) {
+        if (points.all { it == 0 }) pokemon.persistentData.remove(KEY)
+        else pokemon.persistentData.put(KEY, IntArrayTag(points))
+    }
+
+    private fun evs(pokemon: Pokemon) = IntArray(STATS.size) { pokemon.evs.getOrDefault(STATS[it]) }
+
+    private fun find(player: ServerPlayer, uuid: UUID): Pokemon? =
+        CobblemonBridge.party(player)[uuid] ?: CobblemonBridge.pc(player)[uuid]
+
+    private fun send(player: ServerPlayer, pokemon: Pokemon, message: String) {
+        WagyumonNetwork.send(player, EvPointStatePayload(pokemon.uuid, points(pokemon).toList(), message))
+    }
+
+    /** 다음 4 의 배수까지 (이미 배수면 4). */
+    private fun stepUp(value: Int) = STEP - value % STEP
+
+    /** 이전 4 의 배수까지 (이미 배수면 4). */
+    private fun stepDown(value: Int) = if (value % STEP == 0) STEP else value % STEP
+
+    private fun handle(player: ServerPlayer, payload: EvPointActionPayload) {
+        val pokemon = find(player, payload.pokemon) ?: return
+        val i = payload.stat
+        if (i !in STATS.indices) return
+        if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) {
+            send(player, pokemon, "배틀 중에는 노력치를 조정할 수 없습니다.")
+            return
+        }
+        val ev = evs(pokemon)
+        val pts = points(pokemon)
+        val message: String
+        when (payload.action) {
+            EvPointAction.INVEST -> {
+                val room = minOf(pts[i], MAX_EV - ev[i], MAX_TOTAL - ev.sum())
+                val amount = if (payload.all) room else minOf(stepUp(ev[i]), room)
+                message = when {
+                    amount > 0 -> ""
+                    pts[i] <= 0 -> "${NAMES[i]} 포인트가 없습니다."
+                    ev[i] >= MAX_EV -> "${NAMES[i]} 노력치가 최대($MAX_EV)입니다."
+                    else -> "노력치 합계가 최대($MAX_TOTAL)입니다."
+                }
+                if (amount > 0) {
+                    pts[i] -= amount
+                    setPoints(pokemon, pts)
+                    pokemon.setEV(STATS[i], ev[i] + amount)
+                }
+            }
+            EvPointAction.WITHDRAW -> {
+                val amount = if (payload.all) ev[i] else minOf(stepDown(ev[i]), ev[i])
+                message = if (amount > 0) "" else "${NAMES[i]} 노력치가 없습니다."
+                if (amount > 0) {
+                    pts[i] += amount
+                    setPoints(pokemon, pts)
+                    pokemon.setEV(STATS[i], ev[i] - amount)
+                }
+            }
+            EvPointAction.TRANSFER -> {
+                val t = payload.target
+                if (t !in STATS.indices || t == i) return
+                val room = MAX_EV - ev[t] - pts[t]
+                val amount = minOf(if (payload.all) pts[i] else minOf(STEP, pts[i]), room.coerceAtLeast(0))
+                message = when {
+                    amount > 0 -> ""
+                    pts[i] <= 0 -> "${NAMES[i]} 포인트가 없습니다."
+                    else -> "${NAMES[t]} 은(는) 노력치와 포인트를 합쳐 $MAX_EV 까지만 담을 수 있습니다."
+                }
+                if (amount > 0) {
+                    pts[i] -= amount
+                    pts[t] += amount
+                    setPoints(pokemon, pts)
+                    pokemon.onChange() // 포인트만 바뀌어도 저장되도록
+                }
+            }
+        }
+        Wagyumon.debug { "[노력치] ${player.gameProfile.name} ${pokemon.species.name} ${payload.action} ${NAMES[i]} -> ${points(pokemon).toList()}" }
+        send(player, pokemon, message)
+    }
+}

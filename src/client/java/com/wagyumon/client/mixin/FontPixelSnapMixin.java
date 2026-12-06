@@ -3,6 +3,10 @@ package com.wagyumon.client.mixin;
 import com.wagyumon.client.font.SmoothGlyph;
 import com.wagyumon.client.font.TextPixelGrid;
 import com.wagyumon.client.font.WagyumonFonts;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.font.glyphs.BakedGlyph;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Style;
 import org.joml.Matrix4f;
@@ -18,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 /**
- * Align coverage text and its shadow together, leaving layout and bitmap fonts intact.
+ * Align coverage text to the pixel grid and drop its shadow, leaving layout and bitmap fonts intact.
  */
 @Mixin(Font.StringRenderOutput.class)
 public abstract class FontPixelSnapMixin {
@@ -45,17 +49,25 @@ public abstract class FontPixelSnapMixin {
                 || (WagyumonFonts.active && Style.DEFAULT_FONT.equals(font));
     }
 
-    @ModifyArgs(method = "accept", at = @At(value = "INVOKE", target = RENDER_CHAR))
-    private void wagyumon$renderGlyph(Args args) {
-        Object glyph = args.get(0);
+    /** Smooth glyphs: snap to the pixel grid and skip the shadow pass unless {@link TextPixelGrid#forceShadow}. */
+    @WrapOperation(method = "accept", at = @At(value = "INVOKE", target = RENDER_CHAR))
+    private void wagyumon$renderGlyph(Font font, BakedGlyph glyph, boolean bold, boolean italic, float boldOffset,
+            float x, float y, Matrix4f matrix, VertexConsumer buffer, float r, float g, float b, float a, int light,
+            Operation<Void> original) {
         wagyumon$smooth = glyph instanceof SmoothGlyph smooth && smooth.wagyumon$isSmooth();
-        if (!wagyumon$smooth || wagyumon$grid == null) return;
-
-        // Both passes share the unshifted pen position. Rounding x + shadow
-        // independently makes the shadow jump between adjacent physical pixels.
-        args.set(4, wagyumon$grid.snapX(x) + (dropShadow ? wagyumon$grid.shadowX() : 0));
-        args.set(5, wagyumon$grid.snapY(y) + (dropShadow ? wagyumon$grid.shadowY() : 0));
-        if (dropShadow) args.set(11, (float) args.get(11) * TextPixelGrid.SHADOW_OPACITY);
+        if (!wagyumon$smooth || wagyumon$grid == null) {
+            original.call(font, glyph, bold, italic, boldOffset, x, y, matrix, buffer, r, g, b, a, light);
+            return;
+        }
+        if (dropShadow) {
+            if (!TextPixelGrid.forceShadow) return;
+            original.call(font, glyph, bold, italic, boldOffset, wagyumon$grid.snapX(this.x) + wagyumon$grid.shadowX(),
+                    wagyumon$grid.snapY(this.y) + wagyumon$grid.shadowY(), matrix, buffer, r, g, b,
+                    a * TextPixelGrid.SHADOW_OPACITY, light);
+            return;
+        }
+        original.call(font, glyph, bold, italic, boldOffset, wagyumon$grid.snapX(this.x), wagyumon$grid.snapY(this.y),
+                matrix, buffer, r, g, b, a, light);
     }
 
     @ModifyArgs(method = "accept", at = @At(value = "INVOKE",
@@ -73,6 +85,6 @@ public abstract class FontPixelSnapMixin {
         // A one-unit decoration can otherwise round to zero height in scaled chat.
         args.set(1, Math.max(bottom, top + 1 / wagyumon$grid.scaleY()));
         args.set(3, top);
-        if (dropShadow) args.set(8, (float) args.get(8) * TextPixelGrid.SHADOW_OPACITY);
+        if (dropShadow) args.set(8, TextPixelGrid.forceShadow ? (float) args.get(8) * TextPixelGrid.SHADOW_OPACITY : 0f);
     }
 }

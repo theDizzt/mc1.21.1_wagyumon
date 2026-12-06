@@ -8,6 +8,8 @@ import org.joml.Matrix4f;
 public record TextPixelGrid(float scaleX, float scaleY, float offsetX, float offsetY) {
     public static final float SHADOW_OFFSET = 0.5f;
     public static final float SHADOW_OPACITY = 0.8f;
+    /** Smooth glyphs normally skip the shadow pass; set while drawing text that should keep its shadow (battle tiles). */
+    public static boolean forceShadow;
 
     public static TextPixelGrid capture(Matrix4f pose) {
         Matrix4f projection = RenderSystem.getProjectionMatrix();

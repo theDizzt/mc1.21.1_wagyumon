@@ -15,7 +15,7 @@ import net.minecraft.server.packs.resources.ResourceManager
  *
  * - 기본 글꼴 교체는 내장 리소스팩 `resourcepacks/wagyumon_font` 가 맡는다. 기본으로 켜져 있고,
  *   리소스팩 화면에서 끄면 바닐라 글꼴로 돌아간다.
- * - 굵은 글씨는 [BOLD] 폰트(wght 800)로 그린다 → StyleBoldFontMixin.
+ * - 굵은 글씨는 [BOLD] 폰트(wght 900)로 그린다 → StyleBoldFontMixin.
  * - 매끈한 출력(선형 필터링, 픽셀 격자 정렬)은 FontTextureMixin / FontPixelSnapMixin.
  * - 두께를 바꾸려면 scripts/make_fonts.py 를 실행한다.
  */

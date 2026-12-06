@@ -56,6 +56,7 @@ object Wagyumon : ModInitializer {
         CobblemonHooks.register()
         com.wagyumon.feature.editor.PokemonEditor.register()
         com.wagyumon.feature.species.SpeciesEditor.register()
+        com.wagyumon.feature.evpoints.EvPoints.register()
         WagyumonCommands.register()
         registerLifecycle()
 

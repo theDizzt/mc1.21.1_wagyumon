@@ -5,6 +5,12 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "BakedGlyphMixin",
+    "BattleActionSelectionMixin",
+    "BattleMessageLineMixin",
+    "BattleMessagePaneMixin",
+    "BattleMoveTileMixin",
+    "BattleOptionTileMixin",
+    "BattleOverlayLayoutMixin",
     "EditBoxImeMixin",
     "FogRendererWeatherMixin",
     "FontPixelSnapMixin",
@@ -21,7 +27,10 @@
     "PokedexRegionsMixin",
     "PokedexSlotNumberMixin",
     "RegionMusicManagerMixin",
+    "ScreenBattleSelectionMixin",
+    "SelectionListBattleLogMixin",
     "StarterNumberMixin",
+    "StatWidgetEvPointsMixin",
     "StyleBoldFontMixin",
     "SummaryInfoNumberMixin",
     "TrueTypeOversampleMixin"
