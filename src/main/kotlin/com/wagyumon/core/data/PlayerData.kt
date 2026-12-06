@@ -42,4 +42,7 @@ object StatKeys {
     const val WILD_BATTLES_WON = "wild_battles_won"
     const val PVP_BATTLES_WON = "pvp_battles_won"
     const val EVOLUTIONS = "evolutions"
+    const val PLAY_SECONDS = "play_seconds"
+    const val BATTLES_LOST = "battles_lost"
+    const val TRAINER_BATTLES_WON = "trainer_battles_won"
 }
