@@ -1,0 +1,143 @@
+package com.wagyumon.feature.region
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import com.wagyumon.Wagyumon
+import com.wagyumon.core.Messages
+import com.wagyumon.core.command.Permissions
+import com.wagyumon.core.module.ModuleManager
+import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.Commands
+import net.minecraft.core.BlockPos
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+
+/** Server-side editor: fresh JSON per command preserves fields owned by other features. */
+object RegionEditor {
+    private data class Corner(val dimension: String, val pos: BlockPos)
+    private data class Selection(var first: Corner? = null, var second: Corner? = null)
+    private val selections = mutableMapOf<UUID, Selection>()
+    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+
+    fun leave(id: UUID) { selections.remove(id) }
+    fun clear() { selections.clear() }
+
+    fun commands(): LiteralArgumentBuilder<CommandSourceStack> {
+        val root = Commands.literal("edit").requires { Permissions.isAdmin(it) && ModuleManager.isEnabled(RegionModule) }
+        for (index in 1..2) root.then(Commands.literal("pos$index").executes { ctx ->
+            val player = ctx.source.playerOrException
+            val corner = Corner(player.level().dimension().location().toString(), player.blockPosition().immutable())
+            val selection = selections.getOrPut(player.uuid) { Selection() }
+            if (index == 1) selection.first = corner else selection.second = corner
+            Messages.success(ctx.source, "지점 $index: ${corner.dimension} ${corner.pos.toShortString()}")
+            1
+        })
+        root.then(Commands.literal("clear").executes { ctx ->
+            leave(ctx.source.playerOrException.uuid)
+            Messages.success(ctx.source, "영역 선택을 해제했습니다.")
+            1
+        })
+        root.then(Commands.literal("create")
+            .then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("name", StringArgumentType.greedyString()).executes { ctx ->
+                    save(ctx.source) { json ->
+                        val id = StringArgumentType.getString(ctx, "id")
+                        val regions = json.getAsJsonArray("regions") ?: com.google.gson.JsonArray().also { json.add("regions", it) }
+                        require(regions.none { it.asJsonObject.get("id")?.asString == id }) { "이미 있는 영역 ID입니다: $id" }
+                        val shape = selection(ctx.source)
+                        regions.add(gson.toJsonTree(RegionDefinition(id = id,
+                            name = StringArgumentType.getString(ctx, "name"),
+                            dimension = shape.first, shapes = listOf(shape.second))))
+                    }
+                })))
+        root.then(Commands.literal("bounds").then(Commands.argument("id", StringArgumentType.word()).executes { ctx ->
+            save(ctx.source) { json ->
+                val region = find(json, StringArgumentType.getString(ctx, "id"))
+                val shape = selection(ctx.source)
+                region.addProperty("dimension", shape.first)
+                region.add("shapes", gson.toJsonTree(listOf(shape.second)))
+            }
+        }))
+        for (field in listOf("name", "description", "music", "titleColor")) {
+            root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("value", StringArgumentType.greedyString()).executes { ctx ->
+                    save(ctx.source) { json ->
+                        val value = StringArgumentType.getString(ctx, "value")
+                        find(json, StringArgumentType.getString(ctx, "id")).addProperty(field, if (value == "-") "" else value)
+                    }
+                })))
+        }
+        root.then(Commands.literal("priority").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("value", IntegerArgumentType.integer()).executes { ctx ->
+                save(ctx.source) { json ->
+                    find(json, StringArgumentType.getString(ctx, "id")).addProperty("priority", IntegerArgumentType.getInteger(ctx, "value"))
+                }
+            })))
+        return root
+    }
+
+    private fun find(json: JsonObject, id: String): JsonObject =
+        json.getAsJsonArray("regions")?.firstOrNull { it.asJsonObject.get("id")?.asString == id }?.asJsonObject
+            ?: error("존재하지 않는 영역입니다: $id")
+
+    private fun selection(source: CommandSourceStack): Pair<String, RegionShape> {
+        val selected = selections[source.playerOrException.uuid]
+        val a = requireNotNull(selected?.first) { "먼저 /wm region edit pos1 로 첫 지점을 선택하세요." }
+        val b = requireNotNull(selected?.second) { "먼저 /wm region edit pos2 로 둘째 지점을 선택하세요." }
+        require(a.dimension == b.dimension) { "두 지점의 차원이 같아야 합니다." }
+        // Include both selected blocks; runtime geometry uses an exclusive maximum.
+        return a.dimension to RegionShape(
+            min = listOf(minOf(a.pos.x, b.pos.x).toDouble(), minOf(a.pos.y, b.pos.y).toDouble(), minOf(a.pos.z, b.pos.z).toDouble()),
+            max = listOf(maxOf(a.pos.x, b.pos.x).toDouble() + 1, maxOf(a.pos.y, b.pos.y).toDouble() + 1, maxOf(a.pos.z, b.pos.z).toDouble() + 1),
+        )
+    }
+
+    private fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int {
+        val path = RegionConfigFile.path
+        var original: ByteArray? = null
+        var replaced = false
+        var temporary: java.nio.file.Path? = null
+        try {
+            val current = RegionConfigFile.read()
+            val before = Files.readAllBytes(path)
+            original = before
+            val json = JsonParser.parseString(String(before, Charsets.UTF_8)).asJsonObject
+            edit(json)
+            val next = gson.fromJson(json, RegionConfig::class.java)
+                .copy(tracks = current.tracks, battleMusic = current.battleMusic)
+            next.validate()
+            val bytes = gson.toJson(json).toByteArray(Charsets.UTF_8)
+            require(bytes.size <= 8 * 1024 * 1024) { "영역 설정은 8 MiB를 넘을 수 없습니다." }
+            temporary = Files.createTempFile(path.parent, "regions-edit-", ".tmp")
+            Files.write(temporary, bytes)
+            require(Files.readAllBytes(path).contentEquals(before)) { "설정 파일이 변경되었습니다. 다시 시도하세요." }
+            Files.write(path.resolveSibling("regions.json.bak"), before)
+            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            replaced = true
+            check(RegionModule.reloadDefinitions()) { "적용에 실패했습니다. 서버 로그를 확인하세요." }
+            Wagyumon.LOGGER.info("[영역 편집] {} 이(가) 영역 설정을 저장했습니다.", source.textName)
+            Messages.success(source, "영역을 저장하고 반영했습니다. regions.json.bak에 이전 설정을 보관했습니다." +
+                if (!next.enabled) " 영역 시스템은 꺼져 있습니다(regions.json enabled=false)." else "")
+            return 1
+        } catch (e: Exception) {
+            if (replaced && original != null) {
+                try {
+                    Files.write(path, original)
+                    RegionModule.reloadDefinitions()
+                } catch (restore: Exception) {
+                    Wagyumon.LOGGER.error("[영역 편집] 이전 파일 복구 실패. regions.json.bak 확인 필요", restore)
+                    Messages.error(source, "이전 파일 복구 실패: regions.json.bak을 확인하세요.")
+                }
+            }
+            Messages.error(source, "영역 편집 실패: ${e.message}")
+            return 0
+        } finally {
+            temporary?.let { runCatching { Files.deleteIfExists(it) } }
+        }
+    }
+}

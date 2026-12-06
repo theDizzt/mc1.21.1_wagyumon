@@ -51,10 +51,11 @@ object RegionModule : WagyumonModule {
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
-    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear() }
+    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear(); RegionEditor.clear() }
 
     /** Also called after the module is disabled so existing client music is released. */
     override fun onDisabled() {
+        RegionEditor.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
             leave(player)
             WagyumonNetwork.send(player, MusicPayload("region", null))
@@ -101,7 +102,7 @@ object RegionModule : WagyumonModule {
         update(player, force = true)
         syncBattleMusic(player)
     }
-    override fun onPlayerLeave(player: ServerPlayer) { leave(player) }
+    override fun onPlayerLeave(player: ServerPlayer) { leave(player); RegionEditor.leave(player.uuid) }
 
     private fun syncBattleMusic(player: ServerPlayer) {
         val enabled = ModuleManager.isEnabled(this) && config.enabled && config.musicEnabled
@@ -181,6 +182,7 @@ object RegionModule : WagyumonModule {
 
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("region")
+            .then(RegionEditor.commands())
             .then(Commands.literal("here").executes { ctx ->
                 val player = ctx.source.playerOrException
                 val regions = current(player)

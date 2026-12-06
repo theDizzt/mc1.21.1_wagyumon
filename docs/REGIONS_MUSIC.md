@@ -14,6 +14,45 @@ config/wagyumon/
 
 파일이 없을 때만 jar의 기본 JSON을 복사합니다. `/wm region reload`는 두 JSON을 함께 검증하고 다시 읽으며, 파싱/설정 검증 실패 시 이전 설정을 유지합니다. 사용자가 입력한 JSON을 자동으로 덮어쓰지 않습니다. 파일이 없거나 잘못된 OGG 헤더인 음원은 서버 로그에 표시하고 해당 곡을 보내지 않습니다.
 
+## 게임 안에서 영역 편집
+
+관리자(OP)는 `modules.regions`가 켜져 있을 때 `/wm region edit` 명령어로 직육면체 영역을 지정할 수 있습니다.
+선택 지점은 플레이어 발 위치의 블록 좌표이며, 두 지점의 블록을 모두 포함합니다.
+예를 들어 같은 높이에서 두 점을 고르면 높이가 1블록인 영역입니다. 필요한 높이의 위·아래 모서리를 각각 선택하세요.
+
+```text
+/wm region edit pos1
+/wm region edit pos2
+/wm region edit create town_square 마을 광장
+/wm region edit description town_square 사람들이 모이는 광장
+/wm region edit priority town_square 20
+/wm region edit music town_square bgm28
+/wm region edit titleColor town_square #FFD060
+```
+
+`pos1` 실행 후 반대 모서리로 이동해 `pos2`를 실행합니다. 두 점은 같은 차원이어야 합니다.
+선택은 관리자별로 분리되며, `/wm region edit clear`, 접속 종료, 모듈 비활성화, 서버 종료 시 초기화됩니다.
+
+| 명령어 (`/wm region edit` 뒤) | 동작 |
+|---|---|
+| `create <id> <이름>` | 선택 범위에 새 영역 생성. 중복 ID는 거부 |
+| `bounds <id>` | 기존 영역의 **모든 모양과 차원**을 현재 선택한 직육면체 하나로 교체 |
+| `name <id> <이름>` | 표시 이름 변경 |
+| `description <id> <설명>` | 한 줄 설명 변경. `-`로 비우기 |
+| `priority <id> <정수>` | 우선순위 변경. 큰 값이 먼저 적용 |
+| `music <id> <곡 ID>` | music.json에 등록된 곡 지정. `-`는 상위 영역 음악 상속 |
+| `titleColor <id> <#RRGGBB>` | 진입 연출 색상. `-`는 기본색 |
+
+각 명령어는 최신 파일을 읽고 전체 설정을 검증한 뒤 저장합니다. 지정한 필드 외의 기존 JSON 속성은 보존하며,
+직전 파일은 `config/wagyumon/regions.json.bak`으로 백업합니다(다음 저장 시 교체).
+저장 후 즉시 리로드하고, 적용 실패 시 이전 파일로 복구합니다. 리로드 과정에서 음악 미리듣기는 종료됩니다.
+영역 생성은 `regions.json`의 `enabled`를 자동으로 켜지 않습니다. 활성 상태는 `/wm region list`로 확인하세요.
+다각형, 임의 `properties`, 영역 삭제는 JSON에서 편집한 뒤 `/wm region reload`로 반영합니다.
+
+수동 확인: 일반 유저 권한 차단, 반대 순서로 고른 좌표와 음수 좌표, 서로 다른 차원 거부,
+중복 ID·미등록 곡 거부, 기존 properties 보존, 저장 후 재시작 시 유지 여부를 확인하세요.
+테스트와 빌드는 자동 실행하지 않았습니다.
+
 ## 공용 음악 목록: music.json
 
 곡 정보는 이 파일에 **한 번만** 등록합니다. 지역 이름을 곡 이름으로 대신 채우지 않습니다.
