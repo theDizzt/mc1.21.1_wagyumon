@@ -121,14 +121,14 @@ object BattleTheme {
                 val experience = !reversed && row > split && col > expStart
                 val color: Int
                 val opacity: Float
-                if (border) { color = 0x243A60; opacity = 0.85f }
+                if (border) { color = 0x243A60; opacity = 1f }
                 else if (experience) {
                     val progress = exp?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
                     color = if (col - knee <= ((w - knee - 1) * progress).roundToInt()) 0x79C9F5 else 0x6487A1
                     opacity = 0.55f
                 } else {
                     color = if (col <= filled) mix(0xE1FADE, tint, row / (h - 1f)) else 0x60736D
-                    opacity = 0.60f
+                    opacity = 1f // 체력 부분은 불투명
                 }
                 g.fill(x + col, y + row, x + col + 1, y + row + 1, argb(alpha * opacity, color))
             }
@@ -228,9 +228,9 @@ object BattleTheme {
 
     fun textWidth(text: Component, scale: Float) = Minecraft.getInstance().font.width(text) * scale
 
-    /** 그림자 있는 글자. [right] 면 x 가 오른쪽 끝. [maxWidth] 를 넘으면 자른다 (GUI 단위). */
+    /** 글자 (기본은 그림자 있음). [right] 면 x 가 오른쪽 끝. [maxWidth] 를 넘으면 자른다 (GUI 단위). */
     fun text(g: GuiGraphics, text: Component, x: Float, y: Float, scale: Float, color: Int, alpha: Float,
-             right: Boolean = false, maxWidth: Float = 0f, center: Boolean = false) {
+             right: Boolean = false, maxWidth: Float = 0f, center: Boolean = false, shadow: Boolean = true) {
         if (alpha <= 0.03f) return
         val font = Minecraft.getInstance().font
         val limit = if (maxWidth > 0f) (maxWidth / scale).toInt() else Int.MAX_VALUE
@@ -242,9 +242,9 @@ object BattleTheme {
         pose.translate(if (right) x - w else if (center) x - w / 2f else x, y, 0f)
         pose.scale(scale, scale, 1f)
         val previous = TextPixelGrid.forceShadow
-        TextPixelGrid.forceShadow = true
+        TextPixelGrid.forceShadow = shadow
         try {
-            g.drawString(font, seq, 0, 0, argb(alpha.coerceAtLeast(0.04f), color), true)
+            g.drawString(font, seq, 0, 0, argb(alpha.coerceAtLeast(0.04f), color), shadow)
         } finally {
             TextPixelGrid.forceShadow = previous
         }

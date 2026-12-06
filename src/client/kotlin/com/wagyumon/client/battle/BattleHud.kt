@@ -169,13 +169,16 @@ object BattleHud {
         if (flatHealth) {
             val number = bold("${ceil(health).toInt()}")
             val numberScale = minOf(bigScale, (barW * 0.30f - 5) / BattleTheme.textWidth(number, 1f).coerceAtLeast(1f))
-            BattleTheme.text(g, number, barX + 3f, bigY, numberScale, 0x101F24, opacity)
-            BattleTheme.text(g, bold("/$maxHealth"), barX + barW * 0.30f + 2, barY + 1f, smallScale, 0x5B7069, opacity)
+            BattleTheme.text(g, number, barX + 3f, bigY, numberScale, 0x101F24, opacity, shadow = false)
+            // 최대 체력은 현재 체력 바로 뒤에 붙인다.
+            val maxX = barX + 3f + BattleTheme.textWidth(number, numberScale) + 0.5f
+            val maxY = bigY + 7 * (numberScale - smallScale) // 현재 체력과 아랫선 정렬
+            BattleTheme.text(g, bold("/$maxHealth"), maxX, maxY, smallScale, 0x5B7069, opacity, shadow = false)
         } else {
             val pct = bold("%")
-            BattleTheme.text(g, pct, right, smallY, smallScale, 0x101F24, opacity, right = true)
+            BattleTheme.text(g, pct, right, smallY, smallScale, 0x101F24, opacity, right = true, shadow = false)
             BattleTheme.text(g, bold("${ceil(ratio * 100f).toInt()}"), right - BattleTheme.textWidth(pct, smallScale), bigY,
-                bigScale, 0x101F24, opacity, right = true)
+                bigScale, 0x101F24, opacity, right = true, shadow = false)
         }
 
         // 반짝이

@@ -230,6 +230,19 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                 open("기술 ${i + 1}", listOf(EditorOptions.NONE) + EditorOptions.moves(), name, legal, "배울 수 있는 기술만") { d.moves[i] = it }
             }
         }
+        // 배울 수 있는 기술 중에서 겹치지 않게 무작위로 채운다 (적용 전까지는 초안만 바뀜).
+        addRenderableWidget(Button.builder(Component.literal("랜덤 배치")) {
+            val picks = opts.legalMoves.distinct().shuffled()
+            if (picks.isEmpty()) {
+                status = "이 종이 배울 수 있는 기술이 없습니다."
+                statusOk = false
+            } else {
+                d.moves.indices.forEach { d.moves[it] = picks.getOrElse(it) { "" } }
+                status = "배울 수 있는 기술로 무작위 배치했습니다. 적용을 눌러 저장하세요."
+                statusOk = true
+            }
+            rebuildWidgets()
+        }.bounds(x + 56, top + d.moves.size * 26, 80, 20).build())
     }
 
     // --- 탭: 외형·정체성

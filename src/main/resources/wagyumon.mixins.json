@@ -6,6 +6,7 @@
   "mixins": [
     "PlayerNicknameMixin",
     "PlayerNicknameTabMixin",
+    "BattleActorNicknameMixin",
     "FormGenderAccessor",
     "ModPackOrderMixin",
     "SpeciesGenderAccessor",
