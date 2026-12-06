@@ -38,7 +38,7 @@ import kotlin.math.ceil
 object TrainerModule : WagyumonModule {
     override val id = "trainers"
     private const val TAG = "wagyumon.trainer."
-    private data class Dialogue(val token: UUID, val npc: UUID, val dimension: ResourceLocation, val expires: Long)
+    private data class Dialogue(val token: UUID, val npc: UUID, val dimension: ResourceLocation, val expires: Long, val pausesRoute: Boolean)
     private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition)
     private var definitions = emptyMap<String, TrainerDefinition>()
     private val npcs = mutableMapOf<UUID, NPCEntity>()
@@ -61,11 +61,12 @@ object TrainerModule : WagyumonModule {
         ServerEntityEvents.ENTITY_LOAD.register { entity, _ ->
             if (entity is NPCEntity && trainerId(entity) != null) {
                 npcs[entity.uuid] = entity
-                if (active()) apply(entity)
+                if (active()) apply(entity) else TrainerPatrol.freeze(entity)
             }
         }
         ServerEntityEvents.ENTITY_UNLOAD.register { entity, _ ->
             npcs.remove(entity.uuid); appliedSkins.remove(entity.uuid)
+            TrainerPatrol.forget(entity.uuid)
             dialogues.entries.removeIf { it.value.npc == entity.uuid }
         }
         UseEntityCallback.EVENT.register { player, world, hand, entity, _ ->
@@ -102,7 +103,7 @@ object TrainerModule : WagyumonModule {
         return true
     }
     private fun apply(npc: NPCEntity) {
-        val t = definitions[trainerId(npc)] ?: return
+        val t = definitions[trainerId(npc)] ?: run { TrainerPatrol.freeze(npc); return }
         if (npc.isRemoved || busy(npc)) return
         try {
             TrainerNpcAccess.configure(npc, t.npcClass, t.name, t.skill)
@@ -110,7 +111,22 @@ object TrainerModule : WagyumonModule {
                 if (t.skinPlayer.isEmpty()) npc.unloadTexture() else npc.loadTextureFromGameProfileName(t.skinPlayer)
                 appliedSkins[npc.uuid] = t.skinPlayer
             }
-        } catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 적용 실패", t.id, e) }
+            if (active()) TrainerPatrol.configure(npc, t.patrol) else TrainerPatrol.freeze(npc)
+        } catch (e: Exception) { TrainerPatrol.freeze(npc); Wagyumon.LOGGER.error("트레이너 {} 적용 실패", t.id, e) }
+    }
+    /** Invoked only for NPCs from the mob AI mixin; other mobs and Cobblemon NPCs are untouched. */
+    @JvmStatic fun tickPatrol(npc: NPCEntity): Boolean {
+        val id = trainerId(npc) ?: return false
+        val t = definitions[id]
+        if (!active() || t == null || !t.patrol.enabled) { TrainerPatrol.freeze(npc); return true }
+        try {
+            val paused = busy(npc) || dialogues.values.any { it.npc == npc.uuid && it.pausesRoute && it.expires >= System.currentTimeMillis() }
+            TrainerPatrol.tick(npc, t.patrol, paused)
+        } catch (e: Exception) {
+            TrainerPatrol.freeze(npc)
+            Wagyumon.LOGGER.error("트레이너 {} 이동 중단. 설정/지형을 확인한 뒤 reload 하세요.", id, e)
+        }
+        return true
     }
     private fun busy(npc: NPCEntity) = npc.battleIds.any { BattleRegistry.getBattle(it) != null } ||
         matches.any { (battle, match) -> match.npc == npc.uuid && BattleRegistry.getBattle(battle) != null }
@@ -136,8 +152,9 @@ object TrainerModule : WagyumonModule {
         val t = definitions[trainerId(npc)]
         if (t == null || !active()) { tell(player, "이 트레이너는 현재 이용할 수 없습니다."); return }
         val status = unavailable(player, npc, t)
-        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000)
+        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null)
         dialogues[player.uuid] = session
+        if (session.pausesRoute) TrainerPatrol.stop(npc)
         val rewarded = PlayerDataStore[player].flags["trainer.${t.id}.rewarded"] == "true"
         val rewardText = if (t.rewardOnce && rewarded) "첫 승리 보상 수령 완료" else if (t.rewardOnce) "첫 승리 보상 지급" else "승리마다 보상 지급"
         if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, t.name, t.dialogue,
@@ -157,6 +174,7 @@ object TrainerModule : WagyumonModule {
         val t = definitions[trainerId(npc)] ?: return
         unavailable(player, npc, t)?.let { tell(player, it); return }
         try {
+            TrainerPatrol.stop(npc)
             // A fresh NPC party for each challenge; it never replaces or heals the player's party.
             val party = NPCPartyStore(npc)
             t.party.forEachIndexed { index, properties -> party.set(index, CobblemonBridge.createPokemon(properties)) }
@@ -165,7 +183,10 @@ object TrainerModule : WagyumonModule {
             authorizedStart = player.uuid to npc.uuid
             val result = try { BattleBuilder.pvn(player, npc) } finally { authorizedStart = null }
             when (result) {
-                is SuccessfulBattleStart -> matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t)
+                is SuccessfulBattleStart -> {
+                    matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t)
+                    dialogues.entries.removeIf { it.value.npc == npc.uuid }
+                }
                 is ErroredBattleStart -> { result.sendTo(player); tell(player, "배틀을 시작하지 못했습니다.") }
             }
         } catch (e: Exception) {
@@ -209,7 +230,12 @@ object TrainerModule : WagyumonModule {
     }
     override fun onServerTick(server: MinecraftServer) {
         if (server.tickCount % 20 != 0) return
-        dialogues.entries.removeIf { it.value.expires < System.currentTimeMillis() }
+        dialogues.entries.removeIf { (uuid, session) ->
+            val player = server.playerList.getPlayer(uuid)
+            val npc = npcs[session.npc]
+            session.expires < System.currentTimeMillis() || player == null || !player.isAlive || npc == null ||
+                player.level() != npc.level() || player.distanceToSqr(npc) > 36
+        }
         val finished = matches.filterKeys { BattleRegistry.getBattle(it) == null }.keys
         finished.forEach { battle -> matches.remove(battle)?.let { npcs[it.npc]?.let(::apply) } }
         refreshAfterBattle.toList().forEach { uuid ->
@@ -221,8 +247,12 @@ object TrainerModule : WagyumonModule {
         dialogues.remove(player.uuid); lastOpen.remove(player.uuid)
         matches.entries.removeIf { it.value.player == player.uuid }
     }
-    override fun onDisabled() { dialogues.clear(); lastOpen.clear() }
+    override fun onDisabled() {
+        dialogues.clear(); lastOpen.clear(); npcs.values.toList().forEach(TrainerPatrol::freeze)
+    }
     override fun onServerStopping(server: MinecraftServer) {
+        npcs.values.toList().filterNot { it.isRemoved }.forEach(TrainerPatrol::freeze)
+        TrainerPatrol.clear()
         dialogues.clear(); lastOpen.clear(); matches.clear(); npcs.clear(); appliedSkins.clear(); refreshAfterBattle.clear(); definitions = emptyMap(); authorizedStart = null
     }
     private fun tell(player: ServerPlayer, message: String) { player.sendSystemMessage(Component.literal("[트레이너] $message")) }

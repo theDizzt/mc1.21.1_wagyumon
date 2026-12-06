@@ -36,5 +36,23 @@ public final class TrainerNpcAccess {
         battle.setHealAfterwards(false);
         npc.setBattle(battle);
     }
+    public static void setPatrolling(NPCEntity npc, boolean enabled) {
+        npc.setMovable(Boolean.valueOf(enabled));
+        npc.setNoAi(!enabled);
+    }
+
+    public static void stopWalking(NPCEntity npc) {
+        npc.setMovable(Boolean.FALSE);
+        npc.getNavigation().stop();
+        npc.getMoveControl().setWantedPosition(npc.getX(), npc.getY(), npc.getZ(), 0);
+        npc.getMoveControl().tick();
+        npc.getJumpControl().tick();
+        npc.setJumping(false);
+        npc.setSpeed(0);
+        npc.xxa = 0;
+        npc.zza = 0;
+        npc.setDeltaMovement(0, npc.getDeltaMovement().y, 0);
+    }
+    public static void resumeWalking(NPCEntity npc) { npc.setMovable(Boolean.TRUE); }
     private TrainerNpcAccess() {}
 }

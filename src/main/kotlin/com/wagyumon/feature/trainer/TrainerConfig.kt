@@ -10,6 +10,11 @@ import net.minecraft.resources.ResourceLocation
 import java.nio.file.Files
 
 data class TrainerReward(var item: String = "minecraft:emerald", var count: Int = 1)
+data class TrainerWaypoint(var x: Double = 0.0, var y: Double = 0.0, var z: Double = 0.0, var waitTicks: Int = 40)
+data class TrainerPatrolConfig(
+    var enabled: Boolean = false, var speed: Double = 0.8, var mode: String = "loop",
+    var points: List<TrainerWaypoint> = emptyList(),
+)
 data class TrainerDefinition(
     var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
     var skinPlayer: String = "", var skill: Int = 2,
@@ -19,6 +24,7 @@ data class TrainerDefinition(
     var party: List<String> = listOf("pidgey level=8", "rattata level=7"),
     var cooldownSeconds: Int = 300, var rewardOnce: Boolean = true,
     var rewards: List<TrainerReward> = listOf(TrainerReward()), var experience: Int = 0,
+    var patrol: TrainerPatrolConfig = TrainerPatrolConfig(),
 )
 data class TrainerSettings(var trainers: List<TrainerDefinition> = listOf(TrainerDefinition()))
 
@@ -50,6 +56,21 @@ object TrainerConfig {
                 require(properties.create().level in 1..100) { "${t.id}: 레벨은 1~100" }
             }
             require(t.rewards.size <= 16 && t.experience in 0..10000) { "${t.id}: 보상 최대 16종, 경험치 0~10000" }
+            val patrol = t.patrol
+            require(patrol.speed.isFinite() && patrol.speed in 0.1..2.0 && patrol.mode in setOf("loop", "ping_pong")) { "${t.id}: 이동 속도 0.1~2.0, mode는 loop/ping_pong" }
+            require(patrol.points.size <= 32 && (!patrol.enabled || patrol.points.isNotEmpty())) { "${t.id}: 이동 경로는 1~32개 지점" }
+            patrol.points.forEach { p ->
+                require(p.x.isFinite() && p.y.isFinite() && p.z.isFinite() &&
+                    p.x * p.x + p.y * p.y + p.z * p.z <= 32.0 * 32.0 && p.waitTicks in 0..12000) {
+                    "${t.id}: 경로 지점은 배치 위치에서 32블록 이내, 대기는 0~12000틱"
+                }
+            }
+            val segments = patrol.points.zipWithNext() + if (patrol.mode == "loop" && patrol.points.size > 1)
+                listOf(patrol.points.last() to patrol.points.first()) else emptyList()
+            require(segments.all { (a, b) ->
+                val dx = a.x-b.x; val dy = a.y-b.y; val dz = a.z-b.z
+                dx*dx+dy*dy+dz*dz <= 32.0*32.0
+            }) { "${t.id}: 인접 경로 지점 사이는 최대 32블록" }
             t.rewards.forEach { reward ->
                 val key = ResourceLocation.parse(reward.item)
                 require(BuiltInRegistries.ITEM.containsKey(key) && key != ResourceLocation.withDefaultNamespace("air") && reward.count in 1..64) {
