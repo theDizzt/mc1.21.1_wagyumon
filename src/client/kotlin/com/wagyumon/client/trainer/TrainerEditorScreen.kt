@@ -1,0 +1,221 @@
+package com.wagyumon.client.trainer
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.feature.trainer.*
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.screens.ConfirmScreen
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.network.chat.Component
+
+class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")) {
+    private val gson = TrainerEditorUi.gson
+    private var draft = gson.toJsonTree(view.draft).asJsonObject
+    private var baseline = draft.toString()
+    private var tab = 0
+    private var page = 0
+    private var listPage = 0
+    private var message = "같은 ID로 배치된 모든 NPC의 설정을 편집합니다."
+    private var waiting = false
+    private var waitTicks = 0
+    private var left = 0
+    private var top = 0
+    private var panelW = 0
+    private var panelH = 0
+    private var rowsPerPage = 1
+    private data class Field(val label: String, val owner: JsonObject, val key: String, val limit: Int = 512, val editable: Boolean = true)
+    private val labels = mutableListOf<Triple<String, Int, Int>>()
+    private val tabs = listOf("기본", "대사", "파티", "배틀", "이동", "보상")
+
+    private fun button(text: String, x: Int, y: Int, w: Int, action: () -> Unit): Button =
+        addRenderableWidget(Button.builder(Component.literal(text)) { action() }.bounds(x, y, w, 20).build())
+
+    override fun init() {
+        flushLists()
+        adapters.clear()
+        panelW = minOf(width - 12, 680).coerceAtLeast(300)
+        panelH = minOf(height - 12, 390).coerceAtLeast(220)
+        left = (width - panelW) / 2; top = (height - panelH) / 2
+        labels.clear()
+        val sidebar = if (panelW < 440) 88 else 116
+        val x = left + sidebar + 12
+        val contentW = panelW - sidebar - 24
+        tabs.forEachIndexed { index, label ->
+            button(label, x + index * (contentW / tabs.size), top + 30, contentW / tabs.size - 2) {
+                tab = index; page = 0; rebuildWidgets()
+            }.active = index != tab && !waiting
+        }
+        val listRows = ((panelH - 132) / 23).coerceAtLeast(1)
+        val listPages = ((view.trainers.size + listRows - 1) / listRows).coerceAtLeast(1)
+        listPage = listPage.coerceIn(0, listPages - 1)
+        view.trainers.drop(listPage * listRows).take(listRows).forEachIndexed { i, trainer ->
+            button(font.plainSubstrByWidth(trainer.name, sidebar - 18), left + 8, top + 57 + i * 23, sidebar - 8) {
+                request(trainer.id)
+            }.active = !waiting
+        }
+        button("새로 만들기", left + 8, top + 30, sidebar - 8) { request("") }.active = !waiting
+        button("<", left + 8, top + panelH - 66, 30) { listPage--; rebuildWidgets() }.active = listPage > 0 && !waiting
+        button(">", left + sidebar - 30, top + panelH - 66, 30) { listPage++; rebuildWidgets() }.active = listPage < listPages - 1 && !waiting
+        val fields = fields()
+        val collection = when (tab) { 1 -> "dialogue"; 2 -> "party"; 4 -> "points"; 5 -> "rewards"; else -> null }
+        if (collection != null) {
+            val owner = if (tab == 4) draft.getAsJsonObject("patrol") else draft
+            val list = owner.getAsJsonArray(collection)
+            val maximum = when (tab) { 1 -> 12; 2 -> 6; 4 -> 32; else -> 16 }
+            button("+ 추가", x, top + 55, contentW / 3 - 3) {
+                when (tab) {
+                    1 -> list.add("새 대사")
+                    2 -> list.add("pidgey level=5")
+                    4 -> list.add(gson.toJsonTree(TrainerWaypoint()))
+                    5 -> list.add(gson.toJsonTree(TrainerReward()))
+                }
+                page = Int.MAX_VALUE; rebuildWidgets()
+            }.active = list.size() < maximum && !waiting
+            button("끝 삭제", x + contentW / 3, top + 55, contentW / 3 - 3) {
+                list.remove(list.size() - 1)
+                if (tab == 4 && list.size() == 0) owner.addProperty("enabled", false)
+                rebuildWidgets()
+            }.active = list.size() > (if (tab == 1 || tab == 2) 1 else 0) && !waiting
+        }
+        if (tab == 4) {
+            val patrol = draft.getAsJsonObject("patrol")
+            button(if (patrol.get("enabled").asBoolean) "이동: 켜짐" else "이동: 꺼짐", x + contentW * 2 / 3, top + 55, contentW / 3) {
+                patrol.addProperty("enabled", !patrol.get("enabled").asBoolean); rebuildWidgets()
+            }.active = !waiting
+        }
+        if (tab == 5) button(if (draft.get("rewardOnce").asBoolean) "첫 승리" else "매 승리", x + contentW * 2 / 3, top + 55, contentW / 3) {
+            draft.addProperty("rewardOnce", !draft.get("rewardOnce").asBoolean); rebuildWidgets()
+        }.active = !waiting
+        rowsPerPage = ((panelH - 151) / 36).coerceAtLeast(1)
+        val pages = ((fields.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
+        page = page.coerceIn(0, pages - 1)
+        fields.drop(page * rowsPerPage).take(rowsPerPage).forEachIndexed { i, field ->
+            val y = top + 82 + i * 36
+            labels += Triple(field.label, x, y)
+            val box = addRenderableWidget(EditBox(font, x, y + 11, contentW, 18, Component.literal(field.label)))
+            box.setMaxLength(field.limit)
+            box.value = field.owner.get(field.key)?.asString.orEmpty()
+            box.setEditable(field.editable && !waiting)
+            box.setResponder { field.owner.addProperty(field.key, it) }
+        }
+        button("<", x, top + panelH - 61, 28) { page--; rebuildWidgets() }.active = page > 0 && !waiting
+        button(">", x + 32, top + panelH - 61, 28) { page++; rebuildWidgets() }.active = page < pages - 1 && !waiting
+        labels += Triple("${page + 1}/$pages", x + 64, top + panelH - 55)
+        button("불러오기", x + contentW - 76, top + panelH - 61, 76) { request(view.originalId) }.active = !waiting
+        button(if (waiting) "대기 중…" else "저장", left + panelW - 130, top + panelH - 27, 58) { save() }.active = !waiting
+        button("닫기", left + panelW - 66, top + panelH - 27, 58) { onClose() }
+    }
+
+    private fun fields(): List<Field> = buildList {
+        fun field(label: String, key: String, owner: JsonObject = draft, limit: Int = 512, editable: Boolean = true) {
+            add(Field(label, owner, key, limit, editable))
+        }
+        when (tab) {
+            0 -> {
+                field("ID (저장 후 변경 불가)", "id", limit = 48, editable = view.originalId.isEmpty())
+                field("이름", "name", limit = 64); field("스킨 플레이어 이름 (빈칸: 기본)", "skinPlayer", limit = 16)
+                field("NPC 클래스", "npcClass", limit = 128); field("배틀 음악 ID (빈칸: 공통 곡)", "battleMusic", limit = 64)
+            }
+            1, 2 -> {
+                val key = if (tab == 1) "dialogue" else "party"
+                // Wrap list elements for EditBox bindings; responders update the backing array below.
+                val list = draft.getAsJsonArray(key)
+                val adapter = listAdapter(list)
+                list.forEachIndexed { index, _ ->
+                    field(if (tab == 1) "대사 ${index + 1}" else "포켓몬 ${index + 1} · 예: pikachu level=20", "$index", adapter, if (tab == 1) 512 else 2048)
+                }
+            }
+            3 -> {
+                field("배틀 난이도 (0~5)", "skill", limit = 8); field("재도전 대기시간 (초)", "cooldownSeconds", limit = 10)
+                field("플레이어 승리 시 대사", "winMessage"); field("플레이어 패배 시 대사", "loseMessage")
+            }
+            4 -> {
+                val patrol = draft.getAsJsonObject("patrol")
+                field("이동 속도 (0.1~2.0)", "speed", patrol, 16)
+                field("이동 방식: loop / ping_pong", "mode", patrol, 16)
+                patrol.getAsJsonArray("points").forEachIndexed { i, point ->
+                    listOf("x", "y", "z", "waitTicks").forEach { key ->
+                        field("지점 ${i + 1} · ${if (key == "waitTicks") "대기 틱" else "상대 $key"} (최초 배치점 기준)", key, point.asJsonObject, 24)
+                    }
+                }
+            }
+            5 -> {
+                field("Minecraft 경험치 보상 (0~10000)", "experience", limit = 10)
+                draft.getAsJsonArray("rewards").forEachIndexed { i, reward ->
+                    field("보상 ${i + 1} · 아이템 ID", "item", reward.asJsonObject, 128)
+                    field("보상 ${i + 1} · 수량 (1~64)", "count", reward.asJsonObject, 8)
+                }
+            }
+        }
+    }
+
+    private val adapters = mutableListOf<Pair<JsonArray, JsonObject>>()
+    private fun listAdapter(list: JsonArray): JsonObject = JsonObject().also { obj ->
+        list.forEachIndexed { index, element -> obj.add("$index", element) }; adapters += list to obj
+    }
+    private fun flushLists() {
+        adapters.forEach { (list, values) -> values.entrySet().forEach { (key, value) ->
+            val index = key.toInt(); if (index < list.size()) list.set(index, value)
+        } }
+    }
+    private fun discard(action: () -> Unit) {
+        flushLists()
+        if (draft.toString() == baseline) action() else minecraft?.setScreen(ConfirmScreen({ yes ->
+            if (yes) action() else minecraft?.setScreen(this)
+        }, Component.literal("변경사항 버리기"), Component.literal("저장하지 않은 변경사항을 버릴까요?")))
+    }
+    private fun request(id: String) = discard {
+        minecraft?.setScreen(this)
+        if (WagyumonClientNetwork.send(TrainerEditorRequest(id))) {
+            waiting = true; waitTicks = 0; message = "트레이너 설정을 불러오고 있습니다."; rebuildWidgets()
+        } else message = "서버가 편집 화면을 지원하지 않습니다."
+    }
+    private fun save() {
+        flushLists()
+        try {
+            val parsed = gson.fromJson(draft, TrainerDefinition::class.java)
+            val json = gson.toJson(parsed)
+            require(json.toByteArray(Charsets.UTF_8).size <= 28000) { "입력 내용이 전송 한도 28 KB를 넘었습니다." }
+            if (WagyumonClientNetwork.send(TrainerEditorRequest(view.originalId, view.revision, json))) {
+                waiting = true; waitTicks = 0; message = "서버에서 설정을 검증하고 있습니다."; rebuildWidgets()
+            } else message = "서버가 편집 화면을 지원하지 않습니다."
+        } catch (e: Exception) { message = "숫자와 입력값을 확인하세요: ${e.message}" }
+    }
+    fun accept(next: TrainerEditorView) {
+        waiting = false
+        if (next.result != "error") {
+            adapters.clear(); view = next; draft = gson.toJsonTree(next.draft).asJsonObject; baseline = draft.toString()
+        }
+        message = next.message
+        rebuildWidgets()
+    }
+    override fun tick() { if (waiting && ++waitTicks > 200) { waiting = false; message = "응답 대기 시간 초과. 다시 불러와 저장 여부를 확인하세요."; rebuildWidgets() } }
+    override fun onClose() { if (!waiting) discard { minecraft?.setScreen(null) } }
+    override fun isPauseScreen() = false
+    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        g.fill(0, 0, width, height, 0xB010151D.toInt())
+        g.fill(left, top, left + panelW, top + panelH, 0xF0202936.toInt())
+        g.fill(left, top, left + 3, top + panelH, 0xFF58C9A5.toInt())
+        g.drawString(font, "트레이너 편집 · ${view.originalId.ifEmpty { "새 트레이너" }}", left + 10, top + 10, 0xE4F3EC, false)
+        labels.forEach { (label, x, y) -> g.drawString(font, font.plainSubstrByWidth(label, panelW - 145), x, y, 0xBBD0DE, false) }
+        g.drawString(font, font.plainSubstrByWidth(message, panelW - 154), left + 10, top + panelH - 21, 0xE7C48C, false)
+        super.render(g, mouseX, mouseY, partialTick)
+        if (mouseY in top + panelH - 29..top + panelH - 8 && mouseX < left + panelW - 140)
+            g.renderTooltip(font, font.split(Component.literal(message), minOf(360, width - 20)), mouseX, mouseY)
+    }
+}
+
+object TrainerEditorClient {
+    fun register() {
+        WagyumonClientNetwork.receive(TrainerEditorViewPayload.TYPE) { payload, client ->
+            if (client.player == null || client.level == null) return@receive
+            val view = TrainerEditorUi.gson.fromJson(payload.json, TrainerEditorView::class.java)
+            val current = client.screen
+            if (current is TrainerEditorScreen && view.result != "open") current.accept(view)
+            else if (view.result == "open") client.setScreen(TrainerEditorScreen(view))
+        }
+    }
+}

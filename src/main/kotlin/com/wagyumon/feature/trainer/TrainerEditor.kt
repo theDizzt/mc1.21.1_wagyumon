@@ -23,7 +23,9 @@ object TrainerEditor {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
     fun commands(): LiteralArgumentBuilder<CommandSourceStack> {
-        val root = Commands.literal("edit").requires { it.hasPermission(2) }
+        val root = Commands.literal("edit").requires { it.hasPermission(2) }.executes {
+            TrainerEditorUi.open(it.source.playerOrException, ""); 1
+        }
         root.then(Commands.literal("create").then(Commands.argument("id", StringArgumentType.word())
             .then(Commands.argument("name", StringArgumentType.greedyString()).executes { ctx ->
                 save(ctx.source) { json ->
@@ -169,7 +171,7 @@ object TrainerEditor {
         } finally { Files.deleteIfExists(temp) }
     }
 
-    private fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int {
+    internal fun save(source: CommandSourceStack, onError: (String) -> Unit = {}, edit: (JsonObject) -> Unit): Int {
         val path = TrainerConfig.file
         var before: ByteArray? = null
         var saved = false
@@ -201,6 +203,7 @@ object TrainerEditor {
                 }
             }
             Messages.error(source, "트레이너 편집 실패: ${e.message}")
+            onError(e.message ?: "저장 실패")
             return 0
         }
     }

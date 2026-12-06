@@ -27,7 +27,7 @@ import net.minecraft.world.item.TooltipFlag;
 import java.util.List;
 import net.minecraft.world.level.Level;
 
-/** Menus suggest commands rather than executing edits with hidden/default values. */
+/** Trainer tools open a dedicated screen; other tools suggest editable commands. */
 public final class EditorTools {
     private static final String[] IDS = {"map_editor", "trainer_editor", "pole_sign_editor", "sign_board_editor"};
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("wagyumon", path); }
@@ -80,18 +80,7 @@ public final class EditorTools {
                 + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " ";
     }
     private static void trainerMenu(ServerPlayer player, String id) {
-        title(player, "트레이너 " + id + " (같은 ID의 NPC 전체에 적용)");
-        String[] fields = {"name", "skinPlayer", "battleMusic", "winMessage", "loseMessage", "cooldownSeconds", "skill", "experience", "rewardOnce"};
-        String[] labels = {"이름", "스킨 플레이어", "배틀 음악", "승리 대사", "패배 대사", "재도전 대기(초)", "배틀 난이도(0~5)", "보상 경험치", "첫 승리만 보상(true/false)"};
-        for (int i = 0; i < fields.length; i++) option(player, labels[i], "/wm trainer edit " + fields[i] + " " + id + " ");
-        option(player, "파티: 번호와 포켓몬 입력", "/wm trainer edit party " + id + " ");
-        option(player, "대사: 번호와 문구 입력", "/wm trainer edit dialogue " + id + " ");
-        option(player, "아이템 보상: 번호 set 아이템ID 수량 / 번호 remove", "/wm trainer edit reward " + id + " ");
-        option(player, "이동 켜기/끄기: true 또는 false", "/wm trainer edit patrol " + id + " enabled ");
-        option(player, "이동 속도: 0.1~2.0", "/wm trainer edit patrol " + id + " speed ");
-        option(player, "순환 이동", "/wm trainer edit patrol " + id + " loop");
-        option(player, "왕복 이동", "/wm trainer edit patrol " + id + " ping_pong");
-        option(player, "경로: 번호 set 상대X 상대Y 상대Z 대기틱 / 번호 remove", "/wm trainer edit patrol " + id + " point ");
+        com.wagyumon.feature.trainer.TrainerEditorUi.open(player, id);
     }
 
     private static final class Tool extends Item {
@@ -99,7 +88,7 @@ public final class EditorTools {
         private Tool(int kind) { super(new Item.Properties().stacksTo(1)); this.kind = kind; }
 
         @Override public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> lines, TooltipFlag flag) {
-            lines.add(Component.translatable("item.wagyumon.editor.help").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable(kind == 1 ? "item.wagyumon.trainer_editor.help" : "item.wagyumon.editor.help").withStyle(ChatFormatting.GRAY));
             if (kind == 0) lines.add(Component.translatable("item.wagyumon.map_editor.help").withStyle(ChatFormatting.GRAY));
         }
 
@@ -124,10 +113,7 @@ public final class EditorTools {
                 option(player, "현재 영역 스폰 확인", "/wm spawn here");
                 option(player, "선택 해제", "/wm region edit clear");
             } else if (kind == 1) {
-                title(player, "트레이너를 우클릭하면 해당 ID의 편집 메뉴가 열립니다");
-                option(player, "새 트레이너: ID와 이름 입력", "/wm trainer edit create ");
-                option(player, "트레이너 배치: ID 입력", "/wm trainer spawn ");
-                option(player, "트레이너 목록", "/wm trainer list");
+                com.wagyumon.feature.trainer.TrainerEditorUi.open(player, "");
             } else {
                 title(player, kind == 2 ? "폴사인 블록의 어느 부분이든 우클릭하세요" : "입체 간판 블록을 우클릭하세요");
                 if (kind == 3) option(player, "디자인 목록", "/wm signboard list");

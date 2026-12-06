@@ -25,6 +25,7 @@ object WagyumonClient : ClientModInitializer {
         )
         WagyumonClientNetwork.register()
         com.wagyumon.client.trainer.TrainerClient.register()
+        com.wagyumon.client.trainer.TrainerEditorClient.register()
         com.wagyumon.client.stats.StatsClient.register()
         com.wagyumon.client.nickname.NicknameClient.register()
         com.wagyumon.client.townmap.TownMapClient.register()

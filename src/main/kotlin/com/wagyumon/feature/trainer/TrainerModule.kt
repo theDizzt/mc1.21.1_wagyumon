@@ -52,6 +52,7 @@ object TrainerModule : WagyumonModule {
     private fun active() = ModuleManager.isEnabled(this)
 
     override fun onInitialize() {
+        TrainerEditorUi.register()
         com.wagyumon.feature.music.TrainerBattleMusic.register()
         WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
