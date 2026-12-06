@@ -8,7 +8,6 @@ import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent
 import com.cobblemon.mod.common.api.events.pokemon.evolution.EvolutionCompleteEvent
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor
-import com.cobblemon.mod.common.battles.actor.NPCBattleActor
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.core.Messages
 import com.wagyumon.core.data.PlayerDataStore
@@ -52,7 +51,7 @@ object StatsModule : WagyumonModule {
     override fun onBattleVictory(event: BattleVictoryEvent) {
         val wild = event.losers.any { it.type == ActorType.WILD }
         val pvp = event.losers.any { it.type == ActorType.PLAYER }
-        val trainer = event.losers.any { it is NPCBattleActor }
+        val trainer = event.losers.any { it.type == ActorType.NPC }
         event.winners.filterIsInstance<PlayerBattleActor>().distinctBy { it.entity?.uuid }.forEach { actor ->
             val player = actor.entity ?: return@forEach
             PlayerDataStore.edit(player) {

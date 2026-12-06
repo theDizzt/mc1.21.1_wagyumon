@@ -100,6 +100,24 @@ object PlayerDataStore {
         }
     }
 
+    fun isReadOnly(uuid: UUID): Boolean = uuid in readOnly
+
+    /** 저장된 기록이 있거나 지금 불러와 있는 플레이어인가 (없는 UUID 로 빈 기록을 만들지 않기 위함). */
+    fun exists(uuid: UUID): Boolean = cache.containsKey(uuid) || UserDatabase.player(uuid) != null
+
+    /**
+     * 즉시 저장한다. [evict] 면 저장에 성공했을 때 캐시에서 내린다 (오프라인 플레이어를 열람·편집한 뒤).
+     * @return 저장했거나 저장할 필요가 없으면 true
+     */
+    fun flush(uuid: UUID, evict: Boolean): Boolean {
+        val saved = save(uuid)
+        if (saved && evict) {
+            cache.remove(uuid)
+            readOnly.remove(uuid)
+        }
+        return saved
+    }
+
     fun saveAll() {
         dirty.toList().forEach(::save)
     }

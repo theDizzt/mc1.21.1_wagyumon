@@ -47,6 +47,16 @@ object UserDatabase {
             it.setString(1, uuid.toString()); it.setString(2, payload); it.executeUpdate()
         }
     }
+    data class PlayerRow(val uuid: UUID, val name: String, val lastSeen: Long)
+    /** 관리자 유저 목록용: 기록 전체를 풀지 않고 이름·최근 접속만 읽는다. */
+    fun playerRows(): List<PlayerRow> = db.createStatement().use { s ->
+        s.executeQuery("SELECT uuid, json_extract(payload, '$.lastKnownName'), json_extract(payload, '$.lastSeen') FROM players").use { r -> buildList {
+            while (r.next()) {
+                val uuid = runCatching { UUID.fromString(r.getString(1)) }.getOrNull() ?: continue
+                add(PlayerRow(uuid, r.getString(2).orEmpty(), r.getLong(3)))
+            }
+        } }
+    }
     fun names(): List<Triple<UUID, String, Int>> = db.createStatement().use { s ->
         s.executeQuery("SELECT uuid,name,tag FROM nicknames").use { r -> buildList {
             while (r.next()) add(Triple(UUID.fromString(r.getString(1)), r.getString(2), r.getInt(3)))

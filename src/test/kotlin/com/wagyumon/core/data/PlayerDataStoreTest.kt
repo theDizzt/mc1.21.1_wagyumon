@@ -102,6 +102,16 @@ class PlayerDataStoreTest {
         assertNull(UserDatabase.player(uuid))
     }
 
+    @Test fun `관리자 편집 - 즉시 저장하고 캐시에서 내리며 목록에 이름이 보인다`() {
+        attach()
+        assertFalse(PlayerDataStore.exists(uuid))
+        edit { it.lastKnownName = "Ash"; it.lastSeen = 1234L; it.stats["captures"] = 9L }
+        assertTrue(PlayerDataStore.flush(uuid, evict = true))
+        assertTrue(PlayerDataStore.exists(uuid))
+        assertEquals(listOf(UserDatabase.PlayerRow(uuid, "Ash", 1234L)), UserDatabase.playerRows())
+        assertEquals(9L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
+    }
+
     @Test fun `서버 연결 전에는 조회할 수 없다`() {
         assertThrows(IllegalStateException::class.java) { PlayerDataStore[uuid] }
     }

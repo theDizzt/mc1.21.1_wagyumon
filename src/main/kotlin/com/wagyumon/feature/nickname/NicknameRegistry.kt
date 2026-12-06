@@ -63,6 +63,17 @@ object NicknameRegistry {
         return entry
     }
 
+    /** 관리자 편집: 닉네임과 태그를 그대로 지정한다. 같은 닉네임#태그를 다른 유저가 쓰고 있으면 거부. */
+    fun set(owner: UUID, raw: String, tag: Int): Entry {
+        val name = normalize(raw)
+        require(valid(name)) { "한글·문자·숫자·공백·_·- 사용 가능, 최대 32바이트이며 양끝 공백은 불가합니다." }
+        require(tag in 1..9999) { "태그는 1~9999 사이여야 합니다." }
+        require(entries.values.none { it.owner != owner && it.name == name && it.tag == tag }) { "이미 다른 유저가 쓰는 닉네임#태그입니다." }
+        val entry = Entry(owner, name, tag)
+        if (entries[owner] != entry) commit(entries + (owner to entry))
+        return entry
+    }
+
     fun clear(owner: UUID) {
         val entry = entries[owner] ?: return
         commit(entries + (owner to entry.copy(name = ""))) // Preserve tag for the next name.

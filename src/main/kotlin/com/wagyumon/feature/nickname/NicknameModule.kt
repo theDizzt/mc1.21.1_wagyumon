@@ -15,12 +15,14 @@ import net.minecraft.commands.Commands
 import net.minecraft.commands.arguments.EntityArgument
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import java.util.UUID
 
 object NicknameModule : WagyumonModule {
     override val id = "nicknames"
     const val MARKER = "wagyumon:nickname"
+    private val TAG_FONT: ResourceLocation = ResourceLocation.fromNamespaceAndPath("wagyumon", "tag")
     private val pending = mutableMapOf<UUID, Int>()
     private val submitted = mutableMapOf<UUID, Int>()
 
@@ -41,13 +43,13 @@ object NicknameModule : WagyumonModule {
     }
 
     private fun initialize(player: ServerPlayer) {
-        if (!ModuleManager.isEnabled(this)) { apply(player); return }
+        if (!ModuleManager.isEnabled(this)) { refresh(player); return }
         NicknameRegistry.load(player.serverLevel().server)
         if (NicknameRegistry.get(player.uuid) == null) {
             val legacy = PlayerDataStore[player].flags["nickname"]
             if (legacy != null && NicknameRegistry.valid(NicknameRegistry.normalize(legacy))) NicknameRegistry.assign(player.uuid, legacy)
         }
-        apply(player)
+        refresh(player)
         if (NicknameRegistry.get(player.uuid)?.name.isNullOrEmpty()) pending[player.uuid] = player.serverLevel().server.tickCount + 40
     }
 
@@ -60,15 +62,23 @@ object NicknameModule : WagyumonModule {
         }
     }
     override fun onReload() { Wagyumon.server?.playerList?.players?.forEach { player -> runCatching { initialize(player) }.onFailure { failure(player, it) } } }
-    override fun onDisabled() { pending.clear(); Wagyumon.server?.playerList?.players?.forEach(::apply) }
+    override fun onDisabled() { pending.clear(); Wagyumon.server?.playerList?.players?.forEach(::refresh) }
 
-    private fun apply(player: ServerPlayer) {
+    /** 저장된 닉네임을 플레이어 이름표에 반영한다 (관리자 편집 후에도 호출). */
+    fun refresh(player: ServerPlayer) {
         val current = player.customName
         if (current != null && current.style.insertion != MARKER) return
         val entry = if (ModuleManager.isEnabled(this)) NicknameRegistry.get(player.uuid) else null
-        player.customName = entry?.takeIf { it.name.isNotEmpty() }?.let { Component.literal(it.display()).withStyle { style -> style.withInsertion(MARKER) } }
+        player.customName = entry?.takeIf { it.name.isNotEmpty() }?.let(::nameComponent)
         player.serverLevel().server.playerList.broadcastAll(ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, player))
     }
+
+    /** 닉네임은 그대로, #태그는 작은 글꼴(wagyumon:tag)과 흐린 색으로 표시한다. */
+    private fun nameComponent(entry: NicknameRegistry.Entry): Component =
+        Component.literal(entry.name).append(
+            Component.literal("#" + entry.tag.toString().padStart(4, '0'))
+                .withStyle { it.withColor(0x8A94A3).withFont(TAG_FONT) }
+        ).withStyle { style -> style.withInsertion(MARKER) }
 
     private fun failure(player: ServerPlayer, error: Throwable) {
         Wagyumon.LOGGER.error("닉네임 처리 실패: {}", player.uuid, error)
@@ -96,7 +106,7 @@ object NicknameModule : WagyumonModule {
             val entry = NicknameRegistry.assign(player.uuid, name)
             pending.remove(player.uuid)
             PlayerDataStore.edit(player) { it.flags.remove("nickname") }
-            apply(player)
+            refresh(player)
             Messages.success(player.createCommandSourceStack(), "닉네임: ${entry.display()}")
             if (screen) WagyumonNetwork.send(player, NicknameScreenPayload(entry.name, entry.display(), true))
             return 1
@@ -126,7 +136,7 @@ object NicknameModule : WagyumonModule {
                     NicknameRegistry.load(target.serverLevel().server)
                     NicknameRegistry.clear(target.uuid)
                     PlayerDataStore.edit(target) { it.flags.remove("nickname") }
-                    apply(target)
+                    refresh(target)
                     Messages.success(ctx.source, "닉네임을 해제했습니다. 숫자 태그는 다음 설정 시 유지됩니다.")
                     if (ModuleManager.isEnabled(this)) open(target)
                     1

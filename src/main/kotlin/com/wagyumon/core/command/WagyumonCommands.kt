@@ -26,6 +26,7 @@ import net.minecraft.commands.arguments.EntityArgument
  *  - edit [player]                : 포켓몬 개체 편집 화면 (GUI) (OP)
  *  - species [species]             : 종 데이터 편집 화면 (GUI)   (OP, 그 종 전체에 적용)
  *  - heal <player>                 : 파티 회복                 (OP)
+ *  - userdata [player]             : 유저 데이터 편집 화면 (GUI) (OP, 오프라인 유저 포함)
  *  - (모듈이 추가하는 하위 명령)
  */
 object WagyumonCommands {
@@ -115,6 +116,7 @@ object WagyumonCommands {
         }
 
         com.wagyumon.feature.polesign.PoleSignCommands.register(root)
+        com.wagyumon.feature.userdata.UserDataEditor.registerCommands(root)
         val node = dispatcher.register(root)
         dispatcher.register(Commands.literal("wm").redirect(node))
     }

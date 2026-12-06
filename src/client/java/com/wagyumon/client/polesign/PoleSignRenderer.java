@@ -40,13 +40,42 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             vertex(vertices, pose, 0.49F, 1.01F, rightU, bottomV);
             vertex(vertices, pose, 0.49F, 3.99F, rightU, topV);
             vertex(vertices, pose, -0.49F, 3.99F, leftU, topV);
-            text(pose, buffers, Component.literal("WILD").withStyle(ChatFormatting.BOLD), 4.94F, 0.020F);
-            text(pose, buffers, Component.literal("ZONE").withStyle(ChatFormatting.BOLD), 4.76F, 0.020F);
+            // Flat black header, single-line title and a clipped-corner number badge.
+            VertexConsumer panel = buffers.getBuffer(RenderType.debugQuads());
+            solid(panel, pose, -0.49F, 4.01F, 0.49F, 4.99F, 0.0005F, 0);
+            numberFrame(panel, pose);
+            Component title = Component.literal("WILD ZONE").withStyle(ChatFormatting.BOLD);
+            float titleScale = Math.min(0.019F, 0.90F / Math.max(1, font.width(title)));
+            text(pose, buffers, title, 4.91F, titleScale);
             Component number = Component.literal(sign.number()).withStyle(style -> style.withFont(NUMBER_FONT));
-            float scale = Math.min(0.060F, 0.88F / Math.max(1, font.width(number)));
-            text(pose, buffers, number, 4.55F, scale);
+            float scale = Math.min(0.052F, 0.66F / Math.max(1, font.width(number)));
+            text(pose, buffers, number, 4.375F + font.lineHeight * scale / 2F, scale);
             pose.popPose();
         }
+    }
+    private static void numberFrame(VertexConsumer vertices, PoseStack pose) {
+        // Counterclockwise polygons: upper-left and lower-right corners are clipped.
+        float[][] outer = {{-0.40F, 4.10F}, {0.30F, 4.10F}, {0.40F, 4.20F},
+                {0.40F, 4.65F}, {-0.30F, 4.65F}, {-0.40F, 4.55F}};
+        float[][] inner = {{-0.365F, 4.135F}, {0.2855F, 4.135F}, {0.365F, 4.2145F},
+                {0.365F, 4.615F}, {-0.2855F, 4.615F}, {-0.365F, 4.5355F}};
+        for (int i = 0; i < outer.length; i++) {
+            int next = (i + 1) % outer.length;
+            colorVertex(vertices, pose, outer[i][0], outer[i][1], 0.002F, 0xFFFFFF);
+            colorVertex(vertices, pose, outer[next][0], outer[next][1], 0.002F, 0xFFFFFF);
+            colorVertex(vertices, pose, inner[next][0], inner[next][1], 0.002F, 0xFFFFFF);
+            colorVertex(vertices, pose, inner[i][0], inner[i][1], 0.002F, 0xFFFFFF);
+        }
+    }
+    private static void solid(VertexConsumer vertices, PoseStack pose, float left, float bottom,
+            float right, float top, float z, int rgb) {
+        colorVertex(vertices, pose, left, bottom, z, rgb);
+        colorVertex(vertices, pose, right, bottom, z, rgb);
+        colorVertex(vertices, pose, right, top, z, rgb);
+        colorVertex(vertices, pose, left, top, z, rgb);
+    }
+    private static void colorVertex(VertexConsumer vertices, PoseStack pose, float x, float y, float z, int rgb) {
+        vertices.addVertex(pose.last(), x, y, z).setColor(0xFF000000 | rgb);
     }
     private static void vertex(VertexConsumer vertices, PoseStack pose, float x, float y, float u, float v) {
         vertices.addVertex(pose.last(), x, y, 0).setColor(255, 255, 255, 255).setUv(u, v)
@@ -55,7 +84,7 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
     }
     private void text(PoseStack pose, MultiBufferSource buffers, Component value, float y, float scale) {
         pose.pushPose();
-        pose.translate(-0.44, y, 0.001);
+        pose.translate(-font.width(value) * scale / 2F, y, 0.003);
         pose.scale(scale, -scale, scale);
         font.drawInBatch(value, 0, 0, 0xFFFFFFFF, false, pose.last().pose(), buffers,
                 Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
