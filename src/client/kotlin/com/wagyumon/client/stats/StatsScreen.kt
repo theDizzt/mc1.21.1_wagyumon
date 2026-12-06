@@ -33,16 +33,20 @@ class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("${
     }
 
     override fun isPauseScreen() = false
-    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+    // super.render 가 배경 블러를 먼저 그리므로 패널은 배경 단계에서, 글자는 super.render 뒤에 그린다.
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.renderBackground(g, mouseX, mouseY, partialTick)
         g.fill(0, 0, width, height, 0x88000000.toInt())
         g.fill(left, top, left + panelWidth, top + panelHeight, 0xF018202B.toInt())
         g.fill(left, top, left + 3, top + panelHeight, 0xFF53CF97.toInt())
+    }
+    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(g, mouseX, mouseY, partialTick)
         g.drawString(font, font.plainSubstrByWidth(title.string, panelWidth - 28), left + 14, top + 12, 0xFF53CF97.toInt(), false)
         pages.getOrNull(page)?.forEachIndexed { index, line ->
             g.drawString(font, line, left + 14, top + 36 + index * (font.lineHeight + 5), 0xFFE9EEF5.toInt(), false)
         }
         g.drawCenteredString(font, "${page + 1}/${pages.size}", width / 2, top + panelHeight - 45, 0xA9BACD)
-        super.render(g, mouseX, mouseY, partialTick)
     }
 }
 

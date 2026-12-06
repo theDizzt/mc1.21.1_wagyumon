@@ -53,10 +53,15 @@ class TrainerDialogueScreen(private val dialogue: TrainerDialoguePayload) : Scre
     }
     override fun onClose() { answer(false) }
     override fun isPauseScreen() = false
-    override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+    // super.render 가 배경 블러를 먼저 그리므로 패널은 배경 단계에서, 글자는 super.render 뒤에 그린다.
+    override fun renderBackground(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick)
         graphics.fill(0, 0, width, height, 0x88000000.toInt())
         graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xF018202B.toInt())
         graphics.fill(left, top, left + 3, top + panelHeight, 0xFFEDC36A.toInt())
+    }
+    override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(graphics, mouseX, mouseY, partialTick)
         graphics.drawString(font, font.plainSubstrByWidth(dialogue.name, panelWidth - 32), left + 16, top + 15, 0xFFEDC36A.toInt(), false)
         var y = top + 39
         pages.getOrNull(page)?.forEach { line ->
@@ -68,7 +73,6 @@ class TrainerDialogueScreen(private val dialogue: TrainerDialoguePayload) : Scre
             graphics.drawString(font, line, left + 16, top + panelHeight - 66 + index * font.lineHeight,
                 if (dialogue.canChallenge) 0xFFAFC7BD.toInt() else 0xFFFFBD91.toInt(), false)
         }
-        super.render(graphics, mouseX, mouseY, partialTick)
     }
 }
 

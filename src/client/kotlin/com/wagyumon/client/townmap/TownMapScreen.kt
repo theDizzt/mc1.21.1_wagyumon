@@ -26,8 +26,14 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     }
     override fun tick() { ticks++ }
     override fun isPauseScreen() = false
-    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+    // super.render 가 배경 블러를 먼저 그리므로 어두운 배경만 배경 단계에서 깔고, 지도·글자는 super.render 뒤에 그린다.
+    // (닫기 버튼은 지도 아래 영역이라 겹치지 않는다.)
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.renderBackground(g, mouseX, mouseY, partialTick)
         g.fill(0, 0, width, height, 0xE8122029.toInt())
+    }
+    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(g, mouseX, mouseY, partialTick)
         g.drawCenteredString(font, title, width / 2, 10, 0xE2F2E9)
         g.drawCenteredString(font, "방문 ${data.visited.size}/${data.config.places.size} · 초록: 방문 / 회색: 미방문 / 금색: 내 위치", width / 2, 23, 0xA9C4BA)
         g.fill(left - 1, top - 1, left + mapWidth + 1, top + mapHeight + 1, 0xFF94B9AE.toInt())
@@ -77,7 +83,6 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             else -> "장소에 마우스를 올리면 이름과 방문 여부를 볼 수 있습니다."
         }
         g.drawCenteredString(font, hint, width / 2, top + mapHeight + 21, 0xA9C4BA)
-        super.render(g, mouseX, mouseY, partialTick)
         hover?.let { g.renderTooltip(font, it, mouseX, mouseY) }
     }
 }
