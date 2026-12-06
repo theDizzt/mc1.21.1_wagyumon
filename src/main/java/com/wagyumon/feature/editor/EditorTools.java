@@ -86,6 +86,12 @@ public final class EditorTools {
         for (int i = 0; i < fields.length; i++) option(player, labels[i], "/wm trainer edit " + fields[i] + " " + id + " ");
         option(player, "파티: 번호와 포켓몬 입력", "/wm trainer edit party " + id + " ");
         option(player, "대사: 번호와 문구 입력", "/wm trainer edit dialogue " + id + " ");
+        option(player, "아이템 보상: 번호 set 아이템ID 수량 / 번호 remove", "/wm trainer edit reward " + id + " ");
+        option(player, "이동 켜기/끄기: true 또는 false", "/wm trainer edit patrol " + id + " enabled ");
+        option(player, "이동 속도: 0.1~2.0", "/wm trainer edit patrol " + id + " speed ");
+        option(player, "순환 이동", "/wm trainer edit patrol " + id + " loop");
+        option(player, "왕복 이동", "/wm trainer edit patrol " + id + " ping_pong");
+        option(player, "경로: 번호 set 상대X 상대Y 상대Z 대기틱 / 번호 remove", "/wm trainer edit patrol " + id + " point ");
     }
 
     private static final class Tool extends Item {
@@ -110,6 +116,12 @@ public final class EditorTools {
                 String[] labels = {"이름", "설명", "우선순위", "음악", "진입 연출 색상"};
                 for (int i = 0; i < fields.length; i++) option(player, labels[i] + ": ID와 값 입력", "/wm region edit " + fields[i] + " ");
                 option(player, "영역 목록", "/wm region list");
+                option(player, "스폰 설정: 영역ID set 번호 서식지 최소레벨 최대레벨 가중치 포켓몬", "/wm spawn edit ");
+                option(player, "스폰 삭제: 영역ID remove 번호", "/wm spawn edit ");
+                option(player, "스폰 번호 목록: 영역ID show", "/wm spawn edit ");
+                option(player, "기본 스폰 대체: 영역ID replaceDefault true/false", "/wm spawn edit ");
+                option(player, "영역 스폰 켜기/끄기: true/false", "/wm spawn edit enabled ");
+                option(player, "현재 영역 스폰 확인", "/wm spawn here");
                 option(player, "선택 해제", "/wm region edit clear");
             } else if (kind == 1) {
                 title(player, "트레이너를 우클릭하면 해당 ID의 편집 메뉴가 열립니다");

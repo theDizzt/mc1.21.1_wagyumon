@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mojang.brigadier.arguments.BoolArgumentType
+import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
@@ -12,6 +13,7 @@ import com.wagyumon.Wagyumon
 import com.wagyumon.core.Messages
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import net.minecraft.commands.arguments.ResourceLocationArgument
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -76,8 +78,84 @@ object TrainerEditor {
                         }
                     }))))
         }
+        root.then(patrolCommands())
+        root.then(Commands.literal("reward").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("slot", IntegerArgumentType.integer(1, 16))
+                .then(Commands.literal("remove").executes { ctx ->
+                    save(ctx.source) { json ->
+                        val trainer = find(json, StringArgumentType.getString(ctx, "id"))
+                        val rewards = trainer.getAsJsonArray("rewards")
+                            ?: gson.toJsonTree(gson.fromJson(trainer, TrainerDefinition::class.java).rewards).asJsonArray
+                        val index = IntegerArgumentType.getInteger(ctx, "slot") - 1
+                        require(index < rewards.size()) { "삭제할 보상 번호가 없습니다." }
+                        rewards.remove(index)
+                        trainer.add("rewards", rewards)
+                    }
+                })
+                .then(Commands.literal("set")
+                    .then(Commands.argument("item", ResourceLocationArgument.id())
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 64)).executes { ctx ->
+                            save(ctx.source) { json ->
+                                val trainer = find(json, StringArgumentType.getString(ctx, "id"))
+                                val rewards = trainer.getAsJsonArray("rewards")
+                                    ?: gson.toJsonTree(gson.fromJson(trainer, TrainerDefinition::class.java).rewards).asJsonArray
+                                val index = IntegerArgumentType.getInteger(ctx, "slot") - 1
+                                require(index <= rewards.size()) { "추가는 현재 마지막 보상 번호 다음에만 가능합니다." }
+                                val reward = gson.toJsonTree(TrainerReward(ResourceLocationArgument.getId(ctx, "item").toString(), IntegerArgumentType.getInteger(ctx, "count")))
+                                if (index == rewards.size()) rewards.add(reward) else rewards.set(index, reward)
+                                trainer.add("rewards", rewards)
+                            }
+                        }))))))
         return root
     }
+
+    private fun patrolCommands(): LiteralArgumentBuilder<CommandSourceStack> {
+        val root = Commands.literal("patrol")
+        val id = Commands.argument("id", StringArgumentType.word())
+        id.then(Commands.literal("enabled").then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
+            save(ctx.source) { json -> patrol(find(json, StringArgumentType.getString(ctx, "id")))
+                .addProperty("enabled", BoolArgumentType.getBool(ctx, "value")) }
+        }))
+        id.then(Commands.literal("speed").then(Commands.argument("value", DoubleArgumentType.doubleArg(0.1, 2.0)).executes { ctx ->
+            save(ctx.source) { json -> patrol(find(json, StringArgumentType.getString(ctx, "id")))
+                .addProperty("speed", DoubleArgumentType.getDouble(ctx, "value")) }
+        }))
+        for (mode in listOf("loop", "ping_pong")) id.then(Commands.literal(mode).executes { ctx ->
+            save(ctx.source) { json -> patrol(find(json, StringArgumentType.getString(ctx, "id"))).addProperty("mode", mode) }
+        })
+        id.then(Commands.literal("point").then(Commands.argument("slot", IntegerArgumentType.integer(1, 32))
+            .then(Commands.literal("remove").executes { ctx ->
+                save(ctx.source) { json ->
+                    val route = patrol(find(json, StringArgumentType.getString(ctx, "id")))
+                    val points = points(route)
+                    val index = IntegerArgumentType.getInteger(ctx, "slot") - 1
+                    require(index < points.size()) { "삭제할 경로 번호가 없습니다." }
+                    points.remove(index)
+                    if (points.size() == 0) route.addProperty("enabled", false)
+                }
+            })
+            .then(Commands.literal("set")
+                .then(Commands.argument("x", DoubleArgumentType.doubleArg(-32.0, 32.0))
+                    .then(Commands.argument("y", DoubleArgumentType.doubleArg(-32.0, 32.0))
+                        .then(Commands.argument("z", DoubleArgumentType.doubleArg(-32.0, 32.0))
+                            .then(Commands.argument("wait", IntegerArgumentType.integer(0, 12000)).executes { ctx ->
+                                save(ctx.source) { json ->
+                                    val points = points(patrol(find(json, StringArgumentType.getString(ctx, "id"))))
+                                    val index = IntegerArgumentType.getInteger(ctx, "slot") - 1
+                                    require(index <= points.size()) { "추가는 현재 마지막 경로 번호 다음에만 가능합니다." }
+                                    val point = gson.toJsonTree(TrainerWaypoint(DoubleArgumentType.getDouble(ctx, "x"),
+                                        DoubleArgumentType.getDouble(ctx, "y"), DoubleArgumentType.getDouble(ctx, "z"), IntegerArgumentType.getInteger(ctx, "wait")))
+                                    if (index == points.size()) points.add(point) else points.set(index, point)
+                                }
+                            })))))))
+        return root.then(id)
+    }
+
+    private fun patrol(trainer: JsonObject): JsonObject = trainer.getAsJsonObject("patrol")
+        ?: JsonObject().also { trainer.add("patrol", it) }
+
+    private fun points(patrol: JsonObject): JsonArray = patrol.getAsJsonArray("points")
+        ?: JsonArray().also { patrol.add("points", it) }
 
     private fun find(json: JsonObject, id: String): JsonObject =
         json.getAsJsonArray("trainers")?.firstOrNull { it.asJsonObject.get("id")?.asString == id }?.asJsonObject

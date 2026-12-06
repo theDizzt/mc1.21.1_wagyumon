@@ -120,7 +120,32 @@ NPC를 자동 배치하지 않으므로 필요한 설정을 마친 뒤 `spawn`�
 파티와 대사는 최소 하나가 필요하며, 삭제하면 뒤 번호가 당겨집니다.
 포켓몬 이름·레벨 등은 기존 설정 파일과 같은 검증을 거칩니다. 배틀곡은 ID 형식을 검사하며,
 실제 곡이 없을 때의 기본 음악 처리는 아래 음악 설정과 같습니다.
-경로·아이템 보상·NPC 클래스 등은 기존처럼 JSON에서 설정합니다.
+NPC 클래스는 기존처럼 JSON에서 설정합니다. 이동 경로와 아이템 보상은 아래 명령이나 편집 도구 메뉴에서 수정할 수 있습니다.
+
+### 이동 경로·아이템 보상 편집
+
+```text
+/wm trainer edit patrol forest_guard point 1 set 0 0 0 40
+/wm trainer edit patrol forest_guard point 2 set 5 0 0 60
+/wm trainer edit patrol forest_guard speed 0.8
+/wm trainer edit patrol forest_guard ping_pong
+/wm trainer edit patrol forest_guard enabled true
+/wm trainer edit reward forest_guard 1 set minecraft:emerald 3
+```
+
+- `patrol <id> point <번호> set <상대X> <상대Y> <상대Z> <대기틱>`: 1~32번 지점 수정, 마지막 다음 번호는 추가.
+  좌표는 **NPC 최초 배치 위치 기준 오프셋**이며 플레이어 위치나 월드 절대좌표가 아닙니다. 소수 지원.
+- `patrol <id> point <번호> remove`: 지점 삭제. 마지막 지점을 지우면 이동도 자동으로 끕니다.
+- `patrol <id> enabled <true/false>`: 이동 켜기/끄기. 켜려면 지점이 하나 이상 필요합니다.
+- `patrol <id> speed <0.1~2.0>`: 이동 속도. `patrol <id> loop`는 순환, `ping_pong`은 왕복.
+- `reward <id> <번호> set <아이템ID> <수량>`: 1~16번 보상 수정 또는 마지막 다음 번호에 추가. 수량 1~64.
+- `reward <id> <번호> remove`: 보상 삭제. 아이템 보상은 모두 지울 수 있으며 경험치 보상은 별도로 유지됩니다.
+
+삭제하면 뒤 번호가 당겨집니다. 경로는 배치점에서 반경 32블록, 인접 지점 간 거리도 32블록 이내여야 합니다.
+순환 경로는 마지막 지점과 첫 지점 사이도 검사합니다. 지점 대기는 0~12000틱(20틱=1초)입니다.
+잘못된 경로, 존재하지 않는 아이템, 공기 아이템, 번호 건너뛰기는 저장 전에 거부합니다.
+같은 ID로 배치한 NPC는 각자의 최초 배치점을 기준으로 동일한 경로를 따릅니다.
+실제 지형에서 길을 찾을 수 있는지는 게임 안에서 확인하세요.
 
 명령어마다 최신 JSON을 읽고 지정한 필드만 수정합니다. 기타 속성은 보존하며,
 저장 전에 전체 설정을 검증하고 `trainers.json.bak`에 직전 파일을 백업합니다(다음 저장 시 교체).

@@ -16,6 +16,7 @@ import com.wagyumon.core.Messages
 import com.wagyumon.core.command.Permissions
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.WagyumonModule
+import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.feature.region.RegionDefinition
 import com.wagyumon.feature.region.RegionModule
 import com.wagyumon.feature.weather.RegionWeatherModule
@@ -67,6 +68,7 @@ object RegionSpawnModule : WagyumonModule {
             return e.message ?: e.javaClass.simpleName
         }
         snapshot = next
+        spawnRegions = emptyList<RegionDefinition>() to emptyList()
         val known = RegionModule.definitions().map { it.id }.toSet()
         val unknown = next.tables.keys - known
         if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_spawns.json: regions.json 에 없는(또는 비활성) 영역 {}", unknown)
@@ -75,7 +77,7 @@ object RegionSpawnModule : WagyumonModule {
         return null
     }
 
-    private fun read(server: MinecraftServer): Snapshot {
+    internal fun readJson(): JsonObject {
         Files.createDirectories(path.parent)
         if (!Files.exists(path)) {
             val stream = checkNotNull(javaClass.getResourceAsStream("/data/wagyumon/defaults/region_spawns.json"))
@@ -84,7 +86,15 @@ object RegionSpawnModule : WagyumonModule {
         require(Files.size(path) <= 8 * 1024 * 1024) { "$path exceeds 8 MiB" }
         val root = Files.newBufferedReader(path).use { JsonParser.parseReader(it) }
         require(root.isJsonObject) { "region_spawns.json must contain an object" }
-        val parsed = RegionSpawnFormat.parse(root.asJsonObject)
+        return root.asJsonObject
+    }
+
+    private fun read(server: MinecraftServer): Snapshot = prepare(server, readJson())
+
+    internal fun validate(server: MinecraftServer, root: JsonObject) { prepare(server, root) }
+
+    private fun prepare(server: MinecraftServer, root: JsonObject): Snapshot {
+        val parsed = RegionSpawnFormat.parse(root)
 
         // Let Cobblemon's own deserializer build the details so presets, conditions and
         // weight multipliers behave exactly like datapack spawn files.
@@ -105,7 +115,7 @@ object RegionSpawnModule : WagyumonModule {
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather)
         }
-        return Snapshot(parsed.enabled, tables, ours)
+        return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours)
     }
 
     /** 이 위치에 적용되는 표: 표가 있는 영역 중 우선순위가 가장 높은 것. */
@@ -155,6 +165,7 @@ object RegionSpawnModule : WagyumonModule {
 
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("spawn").requires(Permissions::isAdmin)
+            .then(RegionSpawnEditor.commands())
             .then(Commands.literal("reload").executes { ctx ->
                 val error = reload(ctx.source.server)
                 if (error == null) {

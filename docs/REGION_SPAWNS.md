@@ -79,3 +79,35 @@
 | `/wm spawn list` | 스폰 목록이 있는 영역 전체 |
 
 `/wm reload` 도 함께 다시 불러옵니다.
+
+## 게임 안에서 스폰 편집
+
+관리자는 맵 편집 도구의 채팅 메뉴 또는 `/wm spawn edit` 명령으로 영역 스폰을 편집할 수 있습니다.
+먼저 `/wm region edit`으로 영역을 생성하세요. 예시는 `forest` 영역이 이미 있다는 전제입니다.
+
+```text
+/wm spawn edit forest set 1 land 5 10 20 pidgey
+/wm spawn edit forest set 2 water 8 12 10 magikarp
+/wm spawn edit forest replaceDefault true
+/wm spawn edit enabled true
+/wm spawn here
+```
+
+- `edit <영역ID> set <번호> <서식지> <최소레벨> <최대레벨> <가중치> <포켓몬 속성>`: 해당 번호 수정 또는 마지막 다음 번호에 추가.
+- `edit <영역ID> remove <번호>`: 항목 삭제. 뒤 번호는 당겨집니다.
+- `edit <영역ID> show`: 파일에 저장된 스폰 항목을 번호와 함께 조회합니다.
+- `edit <영역ID> replaceDefault <true/false>`: 기본 스폰 대체 여부.
+- `edit enabled <true/false>`: 영역 스폰 파일 전체 활성화. 모듈 및 영역 시스템도 켜져 있어야 실제 적용됩니다.
+
+번호는 1부터 시작합니다. 서식지는 `land`, `water`, `surface`, `seafloor`, `lava`, `air`이며,
+레벨은 1~100, 가중치는 0보다 큰 상대 등장 가중치입니다(퍼센트가 아닙니다).
+`air`는 하늘이 보이는 지면에서 스폰하는 기존 동작을 사용합니다.
+새 표는 기본 스폰에 추가(`replaceDefault=false`)하며, 새 항목의 버킷은 `common`입니다.
+기존 항목 수정은 포켓몬·레벨·가중치·서식지만 바꾸며 날씨·조건·버킷 등 다른 속성을 보존합니다.
+기존 `spawnablePositionType`은 선택한 `habitat`으로 교체됩니다. 명시된 조건은 새 서식지에도 계속 적용됩니다.
+버킷·날씨·추가 조건은 JSON에서 편집합니다. 기본 스폰 대체가 켜진 표의 항목을 모두 삭제하면 그 영역의 기본 야생 스폰도 차단됩니다.
+
+저장 전 Cobblemon의 스폰 검증을 수행하고, 직전 파일은 `region_spawns.json.bak`으로 백업합니다.
+저장 후 즉시 리로드하며 실패하면 이전 파일을 복구합니다. 기존에 생성된 포켓몬은 변경하지 않습니다.
+수동 확인: 권한 없는 편집 차단, 항목 추가·수정·삭제, 잘못된 포켓몬과 레벨 거부, 조건 보존,
+리로드 후 새 영역 표 반영, 모듈 비활성 상태의 스폰 차단을 확인하세요. 테스트와 빌드는 실행하지 않았습니다.

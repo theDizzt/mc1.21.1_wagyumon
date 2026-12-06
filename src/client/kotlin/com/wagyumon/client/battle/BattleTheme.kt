@@ -77,7 +77,50 @@ object BattleTheme {
 
     fun pulse(speed: Double, seed: Int = 0) = 0.5f + 0.5f * sin(now() / speed + seed).toFloat()
 
-    /** 가로 바 (체력·경험치). 둥근 끝, 윗줄 하이라이트, 10% 눈금, 주기적 섬광. */
+    /** 초록 직선 막대의 왼쪽 아래에 짧은 사선 탭이 붙는 참고 이미지 형태. */
+    fun healthBar(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, alpha: Float) {
+        if (w < 3 || h < 3 || alpha <= 0f) return
+        val tabH = (h * 0.28f).roundToInt().coerceIn(1, h - 1)
+        val bodyH = h - tabH
+        val tabW = (w * 0.22f).roundToInt().coerceIn(tabH, w)
+        val amount = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
+        val filled = if (amount > 0f) ((w - 2) * amount).roundToInt().coerceIn(1, w - 2) else 0
+        val color = when {
+            amount > 0.5f -> 0x38C889
+            amount > 0.2f -> 0xEBC34B
+            else -> 0xE85A64
+        }
+        fun rowEnd(row: Int) = if (row < bodyH) w else tabW - (row - bodyH + 1)
+        for (row in 0 until h) {
+            val end = rowEnd(row)
+            if (end <= 0) continue
+            // 외곽과 사선 탭을 따라 안쪽으로 1 GUI 픽셀 테두리.
+            g.fill(x, y + row, x + end, y + row + 1, argb(alpha, 0x263D39))
+            if (row == 0 || row == h - 1) continue
+            val innerEnd = minOf(end - 1, rowEnd(row + 1))
+            if (innerEnd <= 1) continue
+            g.fill(x + 1, y + row, x + innerEnd, y + row + 1, argb(alpha * 0.5f, 0x24483F))
+            val fillEnd = minOf(innerEnd, 1 + filled)
+            if (fillEnd > 1) g.fill(x + 1, y + row, x + fillEnd, y + row + 1, argb(alpha, color))
+        }
+    }
+
+    /** 체력바 왼쪽 돌출부 오른편의 빈 공간에 들어가는 얇은 경험치 바. */
+    fun healthExperience(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, alpha: Float) {
+        if (w < 3 || h < 3 || alpha <= 0f) return
+        val tabH = (h * 0.28f).roundToInt().coerceIn(1, h - 1)
+        val tabW = (w * 0.22f).roundToInt().coerceIn(tabH, w)
+        val start = x + tabW + 1
+        val end = x + w - 1
+        val top = y + h - tabH + 1
+        if (end <= start || top >= y + h) return
+        g.fill(start, top, end, y + h, argb(alpha * 0.55f, 0x244052))
+        val amount = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
+        val filled = if (amount > 0f) ((end - start) * amount).roundToInt().coerceAtLeast(1) else 0
+        if (filled > 0) g.fill(start, top, start + filled, y + h, argb(alpha, 0x5DB8FF))
+    }
+
+    /** 가로 바. 둥근 끝, 윗줄 하이라이트, 10% 눈금, 주기적 섬광. */
     fun bar(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, color: Int, alpha: Float, ticks: Boolean, phase: Int) {
         // 검은 테두리·배경 없이, 빈 칸만 옅게 보이게
         round(g, x, y, w, h, argb(alpha * 0.35f, 0x1C2430))

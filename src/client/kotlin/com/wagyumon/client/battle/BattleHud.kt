@@ -119,7 +119,7 @@ object BattleHud {
         val chipScale = if (compact) 0.55f else 0.7f
         val chipY = b.py - 1
         val chipH = if (compact) 6 else 8
-        val lv = Component.literal("Lv. $level")
+        val lv = bold("Lv. $level")
         val chipW = BattleTheme.textWidth(lv, chipScale).toInt() + 6
         BattleTheme.round(g, b.ix, chipY, chipW, chipH, argb(opacity * 0.9f, 0x4A5462))
         BattleTheme.text(g, lv, b.ix + 3f, chipY + 1f, chipScale, 0xFFFFFF, opacity)
@@ -151,22 +151,41 @@ object BattleHud {
         }
         BattleTheme.text(g, name, b.ix.toFloat(), nameY, nameScale, 0xFFFFFF, opacity, maxWidth = nameMax)
 
-        // 3줄: 굵은 체력바 + 안쪽 오른쪽에 체력 숫자 / 4줄: 경험치바 (내 포켓몬)
-        val barH = if (compact) 5 else 7
-        val barY = (nameY + (if (compact) 7f else 9f)).toInt()
-        BattleTheme.bar(g, b.ix, barY, b.iw, barH, ratio, BattleTheme.hpColor(ratio), opacity, ticks = false, phase = if (player) 0 else 40)
-        val hpText = if (flatHealth) "${ceil(health).toInt()}/$maxHealth" else "${ceil(ratio * 100f).toInt()}%"
-        val hpScale = if (compact) 0.5f else 0.65f
-        BattleTheme.text(g, Component.literal(hpText), (b.ix + b.iw - 2).toFloat(),
-            barY + (barH - 9 * hpScale) / 2f + 0.5f, hpScale, 0xFFFFFF, opacity, right = true)
+        // 체력바와 숫자. 내 포켓몬의 경험치는 돌출부 옆 빈 공간에 표시한다.
+        val barH = if (compact) 6 else 9
+        val barY = if (compact) b.py + 12 else b.py + b.portrait - barH - (if (player && pokemon != null) 3 else 0) + 1
+        val barX = if (reversed) b.ix else b.ix - 3
+        val barW = b.iw + 3
+        BattleTheme.healthBar(g, barX, barY, barW, barH, ratio, opacity)
+        // 현재 체력은 크게, 최대 체력은 작게 표시하고 아랫선을 맞춘다.
+        val bigScale = if (compact) 0.6f else 0.85f
+        val smallScale = if (compact) 0.45f else 0.6f
+        val right = (barX + barW - 3).toFloat()
+        val bigY = barY + (barH - 8 * bigScale) / 2f
+        val smallY = bigY + 7 * (bigScale - smallScale)
+        if (flatHealth) {
+            val max = bold("/$maxHealth")
+            BattleTheme.text(g, max, right, smallY, smallScale, 0xFFFFFF, opacity, right = true)
+            BattleTheme.text(g, bold("${ceil(health).toInt()}"), right - BattleTheme.textWidth(max, smallScale), bigY,
+                bigScale, 0xFFFFFF, opacity, right = true)
+        } else {
+            val pct = bold("%")
+            BattleTheme.text(g, pct, right, smallY, smallScale, 0xFFFFFF, opacity, right = true)
+            BattleTheme.text(g, bold("${ceil(ratio * 100f).toInt()}"), right - BattleTheme.textWidth(pct, smallScale), bigY,
+                bigScale, 0xFFFFFF, opacity, right = true)
+        }
         if (player && pokemon != null) {
-            BattleTheme.bar(g, b.ix, barY + barH + 1, b.iw, 2, expProgress(pokemon), 0x5DB8FF, opacity, ticks = false, phase = 70)
+            BattleTheme.healthExperience(g, barX, barY, barW, barH, expProgress(pokemon), opacity)
         }
 
         // 반짝이
         BattleTheme.sparkles(g, b.ix, b.py - 3, b.iw, 4, if (player) 0 else 50, accent, opacity)
         pose.popPose()
     }
+
+    /** 굵은 Wagyumon 글꼴 (wght 900). */
+    private fun bold(text: String): Component =
+        Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD) }
 
     private fun statusColor(id: String) = when (id) {
         "par" -> 0xE0B51E
