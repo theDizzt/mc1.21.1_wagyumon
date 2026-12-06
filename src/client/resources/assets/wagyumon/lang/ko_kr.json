@@ -1,4 +1,6 @@
 {
+  "item.wagyumon.technical_machine": "기술머신",
+  "item.wagyumon.tm_editor": "기술머신 편집 도구",
   "item.wagyumon.trainer_editor.help": "우클릭: 트레이너 편집 화면 열기 (관리자 전용)",
   "item.wagyumon.town_map": "타운맵",
   "itemGroup.wagyumon": "와규몬",

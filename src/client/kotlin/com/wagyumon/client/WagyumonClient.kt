@@ -24,6 +24,7 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.polesign.PoleSignRenderer(context) }
         )
         WagyumonClientNetwork.register()
+        com.wagyumon.client.tm.TmClient.register()
         com.wagyumon.client.trainer.TrainerClient.register()
         com.wagyumon.client.trainer.TrainerEditorClient.register()
         com.wagyumon.client.stats.StatsClient.register()

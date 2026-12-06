@@ -36,6 +36,7 @@ object Wagyumon : ModInitializer {
         ConfigManager.load()
         com.wagyumon.feature.polesign.PoleSigns.register()
         com.wagyumon.feature.editor.EditorTools.register()
+        com.wagyumon.feature.tm.TechnicalMachines.register()
 
         // ── 기능 모듈 등록 ── 새 모듈은 여기에 추가
         ModuleManager.register(

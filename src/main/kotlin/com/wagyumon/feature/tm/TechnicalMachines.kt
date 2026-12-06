@@ -1,0 +1,172 @@
+package com.wagyumon.feature.tm
+
+import com.cobblemon.mod.common.api.moves.BenchedMove
+import com.cobblemon.mod.common.api.moves.Moves
+import com.cobblemon.mod.common.battles.BattleRegistry
+import com.cobblemon.mod.common.pokemon.Pokemon
+import com.wagyumon.Wagyumon
+import com.wagyumon.compat.cobblemon.CobblemonBridge
+import com.wagyumon.core.command.Permissions
+import com.wagyumon.core.network.WagyumonNetwork
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import net.minecraft.commands.Commands
+import net.minecraft.core.Registry
+import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResultHolder
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.TooltipFlag
+import net.minecraft.world.item.component.CustomData
+import net.minecraft.world.level.Level
+import java.util.UUID
+
+object TechnicalMachines {
+    val ITEM = object : Item(Item.Properties().stacksTo(64)) {
+        override fun getName(stack: ItemStack): Component = Component.literal(display(number(stack))?.label() ?: "기술머신 (미등록)")
+        override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
+            if (player is ServerPlayer) openUse(player, hand)
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
+        }
+        override fun appendHoverText(stack: ItemStack, context: Item.TooltipContext, lines: MutableList<Component>, flag: TooltipFlag) {
+            val d = display(number(stack)) ?: return
+            lines += Component.translatable("cobblemon.type.${d.type}").append(" · ${d.category}")
+            lines += Component.literal("참고 위력 ${d.power} / 명중 ${d.accuracy} / PP ${d.pp}")
+            d.description.chunked(32).forEach { lines += Component.literal(it) }
+            lines += Component.literal("우클릭: 파티 선택 · 성공 시 1개 소모")
+            lines += Component.literal("실제 효과·수치는 연결된 기술 기준")
+        }
+    }
+    val EDITOR = object : Item(Item.Properties().stacksTo(1)) {
+        override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
+            if (player is ServerPlayer) {
+                if (admin(player)) send(player, editorView())
+                else player.sendSystemMessage(Component.literal("관리자(OP 레벨 2 이상)만 편집할 수 있습니다."))
+            }
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
+        }
+    }
+    // Set only by the client entry point. Dedicated servers do not reference client classes.
+    var clientEntries: List<TmDefinition>? = null
+    private fun display(number: Int) = (clientEntries ?: TmCatalog.entries.ifEmpty { TmCatalog.defaults }).firstOrNull { it.number == number }
+    @JvmStatic fun creativeStacks(): List<ItemStack> = (clientEntries ?: TmCatalog.defaults).map { stack(it.number) }
+    fun color(stack: ItemStack) = TmCatalog.types[display(number(stack))?.type] ?: 0x999999
+    fun number(stack: ItemStack): Int = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getInt("tm") ?: 0
+    fun stack(number: Int) = ItemStack(ITEM).also { stack ->
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().also { it.putInt("tm", number) }))
+    }
+    private data class Session(val token: String, val hand: InteractionHand, val number: Int, val revision: String, val expires: Int)
+    private val sessions = mutableMapOf<UUID, Session>()
+    private fun admin(player: ServerPlayer) = !player.isSpectator && Permissions.isAdmin(player.createCommandSourceStack())
+    private fun send(player: ServerPlayer, view: TmView) = WagyumonNetwork.send(player, TmViewPayload(TmCatalog.gson.toJson(view)))
+    private fun editorView(message: String = "", success: Boolean = true, selected: Int = 0) =
+        TmView("editor", TmCatalog.entries, TmCatalog.revision, selected, message, success)
+    private fun sync(server: net.minecraft.server.MinecraftServer) {
+        server.playerList.players.forEach { send(it, TmView(machines = TmCatalog.entries, revision = TmCatalog.revision)) }
+    }
+    fun register() {
+        Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("technical_machine"), ITEM)
+        Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("tm_editor"), EDITOR)
+        WagyumonNetwork.s2c(TmViewPayload.TYPE, TmViewPayload.CODEC)
+        WagyumonNetwork.c2s(TmRequestPayload.TYPE, TmRequestPayload.CODEC) { packet, player ->
+            try {
+                val request = TmCatalog.gson.fromJson(packet.json, TmRequest::class.java)
+                if (request.action == "learn") learn(player, request)
+                else if (admin(player)) handleAdmin(player, request)
+            } catch (e: Exception) {
+                player.sendSystemMessage(Component.literal("기술머신 처리 실패: ${e.message}"))
+            }
+        }
+        ServerLifecycleEvents.SERVER_STARTED.register { server ->
+            try { TmCatalog.load(); sync(server) }
+            catch (e: Exception) { Wagyumon.LOGGER.error("기술머신 설정을 불러오지 못했습니다", e) }
+        }
+        ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+            send(handler.player, TmView(machines = TmCatalog.entries, revision = TmCatalog.revision))
+        }
+        ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> sessions.remove(handler.player.uuid) }
+        ServerLifecycleEvents.SERVER_STOPPED.register { sessions.clear(); TmCatalog.clear() }
+        CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+            dispatcher.register(Commands.literal("wm").then(Commands.literal("tm").requires(Permissions::isAdmin)
+                .executes { send(it.source.playerOrException, editorView()); 1 }
+                .then(Commands.literal("reload").executes {
+                    try { TmCatalog.load(); sync(it.source.server); it.source.sendSuccess({ Component.literal("기술머신 설정을 불러왔습니다.") }, false); 1 }
+                    catch (e: Exception) { it.source.sendFailure(Component.literal(e.message ?: "불러오기 실패")); 0 }
+                })
+                .then(Commands.literal("give").then(Commands.argument("number", IntegerArgumentType.integer(1, 9999)).executes {
+                    val number = IntegerArgumentType.getInteger(it, "number")
+                    try { give(it.source.playerOrException, number); 1 }
+                    catch (e: Exception) { it.source.sendFailure(Component.literal(e.message ?: "지급 실패")); 0 }
+                }))))
+        }
+    }
+    private fun give(player: ServerPlayer, number: Int) {
+        require(TmCatalog.entries.any { it.number == number }) { "미등록 기술머신 번호입니다." }
+        val stack = stack(number)
+        if (!player.inventory.add(stack)) player.drop(stack, false)
+    }
+    private fun handleAdmin(player: ServerPlayer, r: TmRequest) {
+        try {
+            when (r.action) {
+                "save" -> {
+                    val d = requireNotNull(r.definition)
+                    require(Moves.getByName(d.move) != null) { "존재하지 않는 기술 ID입니다." }
+                    TmCatalog.save(r.number, r.revision, d)
+                    Wagyumon.LOGGER.info("[기술머신] {} saved TM{} ({})", player.gameProfile.name, d.number, d.move)
+                    sync(player.server)
+                    send(player, editorView("저장하고 반영했습니다.", selected = d.number))
+                }
+                "reload" -> { TmCatalog.load(); sync(player.server); send(player, editorView("불러왔습니다.", selected = r.number)) }
+                "give" -> { give(player, r.number); player.sendSystemMessage(Component.literal("기술머신을 지급했습니다.")) }
+                "open" -> send(player, editorView(selected = r.number))
+            }
+        } catch (e: Exception) { send(player, editorView(e.message ?: "처리 실패", false, r.number)) }
+    }
+    private fun reason(player: ServerPlayer, p: Pokemon, d: TmDefinition): String = when {
+        player.isSpectator -> "관전 중"
+        BattleRegistry.getBattleByParticipatingPlayer(player) != null -> "배틀 중"
+        Moves.getByName(d.move) == null -> "현재 버전에서 지원하지 않는 기술"
+        p.moveSet.getMoves().any { it.name == d.move } || p.allAccessibleMoves.any { it.name == d.move } -> "이미 배웠거나 기억 가능한 기술"
+        p.form.moves.tmLearnableMoves().none { it.name == d.move } -> "이 기술머신을 배울 수 없음"
+        else -> ""
+    }
+    private fun openUse(player: ServerPlayer, hand: InteractionHand) {
+        try {
+            require(!player.isSpectator) { "관전 중에는 사용할 수 없습니다." }
+            val number = number(player.getItemInHand(hand))
+            val d = requireNotNull(TmCatalog.entries.firstOrNull { it.number == number }) { "미등록 기술머신입니다." }
+            val token = UUID.randomUUID().toString()
+            sessions[player.uuid] = Session(token, hand, number, TmCatalog.revision, player.server.tickCount + 1200)
+            send(player, TmView("use", listOf(d), token = token, party = CobblemonBridge.party(player).map {
+                TmPartyEntry(it.uuid.toString(), "${it.getDisplayName().string} Lv.${it.level}", reason(player, it, d))
+            }))
+        } catch (e: Exception) { player.sendSystemMessage(Component.literal(e.message ?: "사용할 수 없습니다.")) }
+    }
+    private fun learn(player: ServerPlayer, r: TmRequest) {
+        try {
+            val session = requireNotNull(sessions[player.uuid]) { "기술머신을 다시 사용하세요." }
+            require(session.token == r.token && player.server.tickCount <= session.expires && session.revision == TmCatalog.revision) { "선택 시간이 지났거나 설정이 바뀌었습니다. 다시 사용하세요." }
+            val held = player.getItemInHand(session.hand)
+            require(held.`is`(ITEM) && !held.isEmpty && number(held) == session.number) { "같은 기술머신을 손에 들어야 합니다." }
+            val d = TmCatalog.entries.first { it.number == session.number }
+            val p = requireNotNull(CobblemonBridge.party(player)[UUID.fromString(r.pokemon)]) { "현재 파티에 없는 포켓몬입니다." }
+            val reason = reason(player, p, d)
+            require(reason.isEmpty()) { reason }
+            val move = requireNotNull(Moves.getByName(d.move))
+            // A full moveset is preserved: the learned move becomes selectable in Cobblemon's moves UI.
+            if (p.moveSet.hasSpace()) check(p.moveSet.add(move.create()))
+            else check(p.benchedMoves.add(BenchedMove(move, 0)))
+            held.shrink(1)
+            sessions.remove(player.uuid)
+            send(player, TmView("learned", token = r.token, message = "${p.getDisplayName().string}: ${d.name} 습득! 기술이 4개라면 기술 변경 화면에서 선택하세요."))
+        } catch (e: Exception) { send(player, TmView("learned", token = r.token, message = e.message ?: "습득 실패", success = false)) }
+    }
+}

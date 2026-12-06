@@ -57,9 +57,13 @@ public final class EditorTools {
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main"), FabricItemGroup.builder()
                 .title(Component.translatable("itemGroup.wagyumon"))
                 .icon(() -> new ItemStack(BuiltInRegistries.ITEM.get(id("map_editor"))))
-                .displayItems((parameters, output) -> BuiltInRegistries.ITEM.forEach(item -> {
-                    if (BuiltInRegistries.ITEM.getKey(item).getNamespace().equals("wagyumon")) output.accept(item);
-                })).build());
+                .displayItems((parameters, output) -> {
+                    BuiltInRegistries.ITEM.forEach(item -> {
+                        if (BuiltInRegistries.ITEM.getKey(item).getNamespace().equals("wagyumon")
+                                && !BuiltInRegistries.ITEM.getKey(item).getPath().equals("technical_machine")) output.accept(item);
+                    });
+                    com.wagyumon.feature.tm.TechnicalMachines.creativeStacks().forEach(output::accept);
+                }).build());
     }
 
     private static boolean allowed(ServerPlayer player) {

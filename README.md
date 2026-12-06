@@ -16,6 +16,8 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 
 추후 작업할 기능 목록은 [docs/ROADMAP.md](docs/ROADMAP.md) 에 있습니다.
 
+기술머신 TM001~132와 관리자 추가·편집 GUI 사용법은 [기술머신 안내](docs/TECHNICAL_MACHINES.md)를 참고하세요.
+
 ## 빌드 / 실행
 
 JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).
