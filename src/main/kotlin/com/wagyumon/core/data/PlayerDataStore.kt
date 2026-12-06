@@ -4,29 +4,15 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.wagyumon.Wagyumon
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.storage.LevelResource
 
-/**
- * 월드 폴더(world/wagyumon/players/<uuid>.json)에 플레이어 데이터를 저장한다.
- * 접속 중인 플레이어는 메모리에 캐시되고, 접속 종료/서버 종료/주기 저장 시 파일로 기록된다.
- *
- * 데이터 보호:
- *  - 저장: 임시 파일에 쓴 뒤 원자적으로 교체하고, 교체 직전 파일은 `<uuid>.json.bak` 으로 한 벌 남긴다.
- *  - 읽기 실패: 손상된 파일을 `<uuid>.corrupt-<시각>.json` 으로 옮겨 보존하고 `.bak` 으로 복구를 시도한다.
- *    `.bak` 도 실패할 때만 빈 데이터로 시작한다 (원본은 보존 파일로 남아 있으므로 덮어써도 잃지 않음).
- *  - 형식 변경: 파일의 `dataVersion` 을 보고 [migrate] 에서 단계별로 변환한 뒤 읽는다.
- *    현재 버전보다 새로운 파일(모드를 다운그레이드한 경우)은 덮어쓰지 않도록 저장을 막는다.
- */
+/** 월드별 players.db 저장소. 기존 JSON은 원본을 보존하여 한 번만 이전한다. */
 object PlayerDataStore {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
     private val cache = ConcurrentHashMap<UUID, PlayerData>()
@@ -34,7 +20,6 @@ object PlayerDataStore {
 
     /** 덮어쓰면 안 되는 플레이어 (이 모드보다 새 버전이 저장한 파일). */
     private val readOnly = ConcurrentHashMap.newKeySet<UUID>()
-    private val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
     @Volatile
     private var dir: Path? = null
@@ -45,7 +30,27 @@ object PlayerDataStore {
 
     /** 저장 폴더를 직접 지정 (테스트용). */
     internal fun attach(directory: Path) {
-        dir = Files.createDirectories(directory)
+        Files.createDirectories(directory)
+        UserDatabase.open(directory.resolveSibling("players.db"))
+        try {
+            if (!UserDatabase.migrated("players_json_v1")) UserDatabase.transaction {
+                Files.list(directory).use { files -> files.filter { it.fileName.toString().endsWith(".json") || it.fileName.toString().endsWith(".json.bak") }
+                    .map { it.fileName.toString().removeSuffix(".bak").removeSuffix(".json") }.distinct().forEach { name ->
+                    val uuid = runCatching { UUID.fromString(name) }.getOrNull()
+                    if (uuid != null && UserDatabase.player(uuid) == null) {
+                        val file = directory.resolve("$uuid.json")
+                        val source = try { read(file, uuid); file } catch (e: Exception) {
+                            val backup = file.resolveSibling("${file.fileName}.bak")
+                            read(backup, uuid) // Fail migration instead of replacing unrecoverable data with zeros.
+                            backup
+                        }
+                        UserDatabase.savePlayer(uuid, Files.readString(source))
+                    }
+                } }
+                UserDatabase.markMigrated("players_json_v1")
+            }
+            dir = directory
+        } catch (e: Exception) { UserDatabase.close(); throw e }
     }
 
     fun detach() {
@@ -55,6 +60,7 @@ object PlayerDataStore {
         dirty.clear()
         readOnly.clear()
         dir = null
+        UserDatabase.close()
     }
 
     operator fun get(player: ServerPlayer): PlayerData = get(player.uuid).also {
@@ -62,12 +68,12 @@ object PlayerDataStore {
     }
 
     /**
-     * 오프라인 플레이어도 조회 가능 (파일에서 읽어 캐시).
+     * 오프라인 플레이어도 조회 가능 (DB에서 읽어 캐시).
      * 서버 시작 전(attach 전)에는 호출할 수 없다. 빈 데이터가 캐시됐다가 실제 파일을 덮어쓰는 것을 막기 위함.
      */
     operator fun get(uuid: UUID): PlayerData {
-        val directory = checkNotNull(dir) { "PlayerDataStore 가 아직 서버에 연결되지 않았습니다 (SERVER_STARTED 이전 호출)" }
-        return cache.computeIfAbsent(uuid) { load(directory, it) }
+        checkNotNull(dir) { "PlayerDataStore 가 아직 서버에 연결되지 않았습니다 (SERVER_STARTED 이전 호출)" }
+        return cache.computeIfAbsent(uuid) { load(it) }
     }
 
     /** 데이터를 수정하고 저장 대상으로 표시한다. */
@@ -100,36 +106,19 @@ object PlayerDataStore {
 
     // ---------------------------------------------------------------- 읽기
 
-    private fun load(directory: Path, uuid: UUID): PlayerData {
-        val file = directory.resolve("$uuid.json")
-        if (!Files.exists(file)) return PlayerData(uuid = uuid)
-
-        try {
-            return read(file, uuid)
-        } catch (e: Exception) {
-            val kept = quarantine(file)
-            Wagyumon.LOGGER.error("플레이어 데이터가 손상되었습니다: {} (원본 보존: {})", uuid, kept?.fileName, e)
-        }
-
-        val backup = directory.resolve("$uuid.json.bak")
-        if (Files.exists(backup)) {
-            try {
-                return read(backup, uuid).also {
-                    markDirty(uuid) // 복구한 데이터를 바로 본 파일로 다시 기록
-                    Wagyumon.LOGGER.warn("플레이어 데이터를 백업(.bak)에서 복구했습니다: {}", uuid)
-                }
-            } catch (e: Exception) {
-                Wagyumon.LOGGER.error("플레이어 데이터 백업도 읽지 못했습니다: {}", uuid, e)
-            }
-        }
-        Wagyumon.LOGGER.error("플레이어 데이터를 복구하지 못해 빈 데이터로 시작합니다: {}", uuid)
-        return PlayerData(uuid = uuid)
+    private fun load(uuid: UUID): PlayerData {
+        val stored = UserDatabase.player(uuid) ?: return PlayerData(uuid = uuid)
+        return decode(JsonParser.parseString(stored).asJsonObject, uuid)
     }
 
     private fun read(file: Path, uuid: UUID): PlayerData {
         val json = Files.newBufferedReader(file).use { JsonParser.parseReader(it) }
         require(json.isJsonObject) { "JSON 객체가 아닙니다" }
         val obj = json.asJsonObject
+        return decode(obj, uuid)
+    }
+
+    private fun decode(obj: JsonObject, uuid: UUID): PlayerData {
         val version = obj.get("dataVersion")?.asInt ?: 0
         if (version > PlayerData.CURRENT_VERSION) {
             readOnly += uuid
@@ -168,35 +157,21 @@ object PlayerDataStore {
         flags.entries.removeIf { (it.value as Any?) == null }
     }
 
-    /** 손상된 파일을 덮어쓰지 않도록 옆으로 옮겨 보존한다. */
-    private fun quarantine(file: Path): Path? = try {
-        val target = file.resolveSibling(file.fileName.toString().removeSuffix(".json") + ".corrupt-${LocalDateTime.now().format(stamp)}.json")
-        Files.move(file, target, StandardCopyOption.REPLACE_EXISTING)
-        target
-    } catch (e: Exception) {
-        Wagyumon.LOGGER.error("손상된 플레이어 데이터를 옮기지 못했습니다: {}", file, e)
-        null
-    }
-
     // ---------------------------------------------------------------- 저장
 
     /** @return 저장했거나 저장할 필요가 없으면 true */
     private fun save(uuid: UUID): Boolean {
         val data = cache[uuid] ?: return true
-        val directory = dir ?: return false
+        if (dir == null) return false
         if (uuid in readOnly) {
             dirty -= uuid
             return true
         }
-        val file = directory.resolve("$uuid.json")
-        val tmp = directory.resolve("$uuid.json.tmp")
         return try {
             data.dataVersion = PlayerData.CURRENT_VERSION
             // dirty 표시를 먼저 지워야, 쓰는 도중에 바뀐 값이 다음 저장에서 빠지지 않는다.
             dirty -= uuid
-            Files.newBufferedWriter(tmp).use { gson.toJson(data, it) }
-            if (Files.exists(file)) Files.copy(file, directory.resolve("$uuid.json.bak"), StandardCopyOption.REPLACE_EXISTING)
-            replace(tmp, file)
+            UserDatabase.savePlayer(uuid, gson.toJson(data))
             true
         } catch (e: Exception) {
             dirty += uuid
@@ -205,11 +180,5 @@ object PlayerDataStore {
         }
     }
 
-    private fun replace(source: Path, target: Path) {
-        try {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
+
 }

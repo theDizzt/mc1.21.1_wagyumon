@@ -78,6 +78,8 @@ dependencies {
 
     // Cobblemon (Fabric) - 개발/실행 시 함께 로드됨, 배포 jar 에는 포함하지 않음
     modImplementation("com.cobblemon:fabric:$cobblemonVersion")
+    implementation("org.xerial:sqlite-jdbc:3.51.1.0")
+    include("org.xerial:sqlite-jdbc:3.51.1.0")
 
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")

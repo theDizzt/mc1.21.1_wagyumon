@@ -1,0 +1,71 @@
+package com.wagyumon.feature.townmap
+
+import com.google.gson.GsonBuilder
+import com.wagyumon.core.network.WagyumonNetwork
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload
+import net.minecraft.resources.ResourceLocation
+import java.util.UUID
+
+const val MAP_IMAGE_LIMIT = 4 * 1024 * 1024
+const val MAP_CHUNK = 16 * 1024
+data class MapPlace(val region: String = "", val name: String = "", val x: Double = 0.5, val y: Double = 0.5)
+data class TownMapConfig(
+    val title: String = "타운맵", val dimension: String = "minecraft:overworld",
+    val minX: Double = -2048.0, val maxX: Double = 2048.0,
+    val minZ: Double = -2048.0, val maxZ: Double = 2048.0,
+    val places: List<MapPlace> = emptyList(),
+) {
+    fun validate() {
+        require(title.isNotBlank() && title.length <= 80 && ResourceLocation.tryParse(dimension) != null)
+        require(listOf(minX, maxX, minZ, maxZ).all { it.isFinite() && it in -30000000.0..30000000.0 })
+        require(minX < maxX && minZ < maxZ)
+        require(places.size <= 256 && places.map { it.region }.distinct().size == places.size)
+        require(places.all { it.region.matches(Regex("[a-z0-9_./-]{1,64}")) && it.name.length <= 80 &&
+            it.x.isFinite() && it.y.isFinite() && it.x in 0.0..1.0 && it.y in 0.0..1.0 })
+    }
+}
+
+data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visited: Set<String>,
+                          val imageSize: Int, val imageWidth: Int, val imageHeight: Int, val hash: String) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<TownMapPayload>("town_map")
+        private val gson = GsonBuilder().create()
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, TownMapPayload> {
+            override fun decode(buf: RegistryFriendlyByteBuf): TownMapPayload {
+                val token = buf.readUUID()
+                val config = gson.fromJson(buf.readUtf(262144), TownMapConfig::class.java).also { it.validate() }
+                val count = buf.readVarInt(); require(count in 0..256)
+                val visited = List(count) { buf.readUtf(64) }.toSet()
+                val size = buf.readVarInt(); val width = buf.readVarInt(); val height = buf.readVarInt(); val hash = buf.readUtf(64)
+                require(size in 0..MAP_IMAGE_LIMIT)
+                require(if (size == 0) width == 0 && height == 0 && hash.isEmpty() else
+                    width in 1..2048 && height in 1..2048 && hash.matches(Regex("[a-f0-9]{64}")))
+                return TownMapPayload(token, config, visited, size, width, height, hash)
+            }
+            override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapPayload) {
+                buf.writeUUID(value.token); buf.writeUtf(gson.toJson(value.config), 262144)
+                buf.writeVarInt(value.visited.size); value.visited.forEach { buf.writeUtf(it, 64) }
+                buf.writeVarInt(value.imageSize); buf.writeVarInt(value.imageWidth); buf.writeVarInt(value.imageHeight); buf.writeUtf(value.hash, 64)
+            }
+        }
+    }
+}
+data class TownMapChunk(val token: UUID, val offset: Int, val bytes: ByteArray) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<TownMapChunk>("town_map_chunk")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, TownMapChunk> {
+            override fun decode(buf: RegistryFriendlyByteBuf): TownMapChunk {
+                val token = buf.readUUID(); val offset = buf.readVarInt(); val bytes = buf.readByteArray(MAP_CHUNK)
+                require(offset in 0 until MAP_IMAGE_LIMIT && bytes.isNotEmpty() && bytes.size <= MAP_IMAGE_LIMIT - offset)
+                return TownMapChunk(token, offset, bytes)
+            }
+            override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapChunk) {
+                buf.writeUUID(value.token); buf.writeVarInt(value.offset); buf.writeByteArray(value.bytes)
+            }
+        }
+    }
+}

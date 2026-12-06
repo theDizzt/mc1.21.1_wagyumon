@@ -19,8 +19,8 @@ import kotlin.math.ceil
  * (초상화 3D 모델과 몬스터볼 연출만 Cobblemon 이 그대로 그린다.)
  *
  * - 내 포켓몬: 왼쪽 아래 / 상대: 오른쪽 위 / 로그: 내 타일 위 / 행동·기술 버튼: 오른쪽 아래
- * - 타일: 초상화(배경 없음) + 레벨 칩·성별 + 이름 + 체력바(눈금) + 내 포켓몬은 경험치바
- * - 별·섬광: 레벨 칩의 반짝이는 별, 타일 위 반짝이, 바를 훑는 섬광
+ * - 타일: 반투명 파랑/빨강 초상화 패널 + 레벨·성별 + 이름 + 방향별 체력바·내 포켓몬 경험치
+ * - 아군 숫자는 왼쪽, 상대 퍼센트는 오른쪽. 타일 위 반짝이 장식.
  */
 object BattleHud {
     private const val INSET = 10
@@ -99,8 +99,12 @@ object BattleHud {
 
     private fun accent(player: Boolean) = if (player) BattleTheme.PLAYER else BattleTheme.OPPONENT
 
-    /** 초상화보다 먼저 그릴 것: 없음 (초상화 뒤 배경·정보 바탕을 두지 않는다). */
-    @JvmStatic fun drawTileBack(g: GuiGraphics, x: Float, y: Float, compact: Boolean, reversed: Boolean, player: Boolean, opacity: Float) {}
+    /** 초상화 모델 뒤에 반투명 파랑/빨강 패널을 그린다. */
+    @JvmStatic fun drawTileBack(g: GuiGraphics, x: Float, y: Float, compact: Boolean, reversed: Boolean, player: Boolean, opacity: Float) {
+        if (opacity <= 0.03f) return
+        val b = Box(x, y, compact, reversed)
+        BattleTheme.portraitPanel(g, b.px - 1, b.py - 1, b.portrait + 2, !player, opacity)
+    }
 
     /** 초상화 다음: 글자, 바, 장식. */
     @JvmStatic fun drawTileFront(g: GuiGraphics, x: Float, y: Float, compact: Boolean, reversed: Boolean, player: Boolean,
@@ -121,19 +125,17 @@ object BattleHud {
         val chipH = if (compact) 6 else 8
         val lv = bold("Lv. $level")
         val chipW = BattleTheme.textWidth(lv, chipScale).toInt() + 6
-        BattleTheme.round(g, b.ix, chipY, chipW, chipH, argb(opacity * 0.9f, 0x4A5462))
-        BattleTheme.text(g, lv, b.ix + 3f, chipY + 1f, chipScale, 0xFFFFFF, opacity)
-        var cursor = b.ix + chipW + 2
+        val headerWidth = chipW + (if (gender == Gender.MALE || gender == Gender.FEMALE) chipH + 2 else 0) + (if (dex == PokedexEntryProgress.OWNED) 7 else 0)
+        val headerX = if (reversed) b.ix + b.iw - headerWidth else b.ix
+        BattleTheme.text(g, lv, headerX + 3f, chipY + 1f, chipScale, 0xFFFFFF, opacity)
+        var cursor = headerX + chipW + 2
         if (gender == Gender.MALE || gender == Gender.FEMALE) {
             val male = gender == Gender.MALE
-            BattleTheme.round(g, cursor, chipY, chipH, chipH, argb(opacity * 0.9f, if (male) 0x3E7BE0 else 0xE0507E))
             BattleTheme.text(g, Component.literal(if (male) "♂" else "♀"), cursor + chipH / 2f, chipY + 0.5f, chipScale,
-                0xFFFFFF, opacity, center = true)
+                if (male) 0x72BEFF else 0xFF788A, opacity, center = true)
             cursor += chipH + 2
         }
         if (dex == PokedexEntryProgress.OWNED) { ownedBall(g, cursor, chipY + (chipH - 5) / 2, opacity); cursor += 7 }
-        val star = BattleTheme.pulse(420.0, if (player) 0 else 3)
-        BattleTheme.star(g, cursor + 2f, chipY + 1f, 1.5f + 1.2f * star, BattleTheme.STAR, opacity * (0.4f + 0.6f * star))
 
         // 2줄: 이름 (+ 상태이상 칩)
         val nameScale = if (compact) 0.7f else 1f
@@ -149,14 +151,15 @@ object BattleHud {
             BattleTheme.text(g, label, sx + 3f, sy + 1f, s, 0xFFFFFF, opacity)
             nameMax -= w + 3
         }
-        BattleTheme.text(g, name, b.ix.toFloat(), nameY, nameScale, 0xFFFFFF, opacity, maxWidth = nameMax)
+        BattleTheme.text(g, name, if (reversed) b.ix + nameMax else b.ix.toFloat(), nameY, nameScale, 0xFFFFFF, opacity, right = reversed, maxWidth = nameMax)
 
         // 체력바와 숫자. 내 포켓몬의 경험치는 돌출부 옆 빈 공간에 표시한다.
-        val barH = if (compact) 6 else 9
-        val barY = if (compact) b.py + 12 else b.py + b.portrait - barH - (if (player && pokemon != null) 3 else 0) + 1
+        val barH = if (compact) 7 else 11
+        val barY = maxOf(b.py + b.portrait - barH + 1, (nameY + 8 * nameScale + 1).toInt())
         val barX = if (reversed) b.ix else b.ix - 3
         val barW = b.iw + 3
-        BattleTheme.healthBar(g, barX, barY, barW, barH, ratio, opacity)
+        BattleTheme.battleGauge(g, barX, barY, barW, barH, ratio,
+            if (player && pokemon != null) expProgress(pokemon) else null, reversed, opacity)
         // 현재 체력은 크게, 최대 체력은 작게 표시하고 아랫선을 맞춘다.
         val bigScale = if (compact) 0.6f else 0.85f
         val smallScale = if (compact) 0.45f else 0.6f
@@ -164,18 +167,15 @@ object BattleHud {
         val bigY = barY + (barH - 8 * bigScale) / 2f
         val smallY = bigY + 7 * (bigScale - smallScale)
         if (flatHealth) {
-            val max = bold("/$maxHealth")
-            BattleTheme.text(g, max, right, smallY, smallScale, 0xFFFFFF, opacity, right = true)
-            BattleTheme.text(g, bold("${ceil(health).toInt()}"), right - BattleTheme.textWidth(max, smallScale), bigY,
-                bigScale, 0xFFFFFF, opacity, right = true)
+            val number = bold("${ceil(health).toInt()}")
+            val numberScale = minOf(bigScale, (barW * 0.30f - 5) / BattleTheme.textWidth(number, 1f).coerceAtLeast(1f))
+            BattleTheme.text(g, number, barX + 3f, bigY, numberScale, 0x101F24, opacity)
+            BattleTheme.text(g, bold("/$maxHealth"), barX + barW * 0.30f + 2, barY + 1f, smallScale, 0x5B7069, opacity)
         } else {
             val pct = bold("%")
-            BattleTheme.text(g, pct, right, smallY, smallScale, 0xFFFFFF, opacity, right = true)
+            BattleTheme.text(g, pct, right, smallY, smallScale, 0x101F24, opacity, right = true)
             BattleTheme.text(g, bold("${ceil(ratio * 100f).toInt()}"), right - BattleTheme.textWidth(pct, smallScale), bigY,
-                bigScale, 0xFFFFFF, opacity, right = true)
-        }
-        if (player && pokemon != null) {
-            BattleTheme.healthExperience(g, barX, barY, barW, barH, expProgress(pokemon), opacity)
+                bigScale, 0x101F24, opacity, right = true)
         }
 
         // 반짝이

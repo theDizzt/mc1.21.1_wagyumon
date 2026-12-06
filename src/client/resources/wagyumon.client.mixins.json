@@ -4,6 +4,7 @@
   "package": "com.wagyumon.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "SurvivalHudMixin",
     "BakedGlyphMixin",
     "BattleActionSelectionMixin",
     "BattleMessageLineMixin",

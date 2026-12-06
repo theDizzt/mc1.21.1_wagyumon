@@ -4,119 +4,105 @@ import com.google.gson.JsonParser
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
-import kotlin.io.path.listDirectoryEntries
-import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 class PlayerDataStoreTest {
-    @TempDir
-    lateinit var dir: Path
-
+    @TempDir lateinit var dir: Path
     private val uuid = UUID.fromString("00000000-0000-0000-0000-000000000001")
-    private val file get() = dir.resolve("$uuid.json")
+    private val players get() = Files.createDirectories(dir.resolve("players"))
+    private val file get() = players.resolve("$uuid.json")
+    private fun attach() = PlayerDataStore.attach(players)
+    @AfterEach fun detach() = PlayerDataStore.detach()
+    private fun reopen() { detach(); attach() }
+    private fun edit(block: (PlayerData) -> Unit) { block(PlayerDataStore[uuid]); PlayerDataStore.markDirty(uuid) }
 
-    @BeforeEach
-    fun attach() = PlayerDataStore.attach(dir)
-
-    @AfterEach
-    fun detach() = PlayerDataStore.detach()
-
-    private fun reopen() {
-        PlayerDataStore.detach()
-        PlayerDataStore.attach(dir)
-    }
-
-    private fun edit(block: (PlayerData) -> Unit) {
-        block(PlayerDataStore[uuid])
-        PlayerDataStore.markDirty(uuid)
-    }
-
-    private fun savedVersion() = JsonParser.parseString(file.readText()).asJsonObject["dataVersion"].asInt
-
-    @Test
-    fun `저장 후 다시 읽으면 값이 유지된다`() {
+    @Test fun `DB 저장 후 다시 읽으면 값이 유지된다`() {
+        attach()
         edit { it.increment(StatKeys.CAPTURES, 3) }
         reopen()
-        assertEquals(3, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
-        assertEquals(PlayerData.CURRENT_VERSION, savedVersion())
+        assertEquals(3L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
+        assertEquals(PlayerData.CURRENT_VERSION, JsonParser.parseString(UserDatabase.player(uuid)).asJsonObject["dataVersion"].asInt)
+        assertTrue(Files.exists(dir.resolve("players.db")))
+        assertFalse(Files.exists(file))
     }
 
-    @Test
-    fun `두 번째 저장부터 이전 파일이 bak 으로 남는다`() {
+    @Test fun `기존 JSON은 원본 보존 후 한번만 이전한다`() {
+        val original = """{"stats":{"captures":7},"flags":{}}"""
+        file.writeText(original)
+        attach()
+        assertEquals(7L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
         edit { it.increment(StatKeys.CAPTURES) }
-        PlayerDataStore.saveAll()
-        edit { it.increment(StatKeys.CAPTURES) }
-        PlayerDataStore.saveAll()
-        val backup = dir.resolve("$uuid.json.bak").readText()
-        assertTrue(backup.contains("\"captures\": 1"), backup)
-        assertTrue(file.readText().contains("\"captures\": 2"))
+        reopen()
+        assertEquals(8L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
+        assertEquals(original, file.readText())
     }
 
-    @Test
-    fun `버전 필드가 없는 예전 파일을 읽고 현재 버전으로 저장한다`() {
-        file.writeText("""{"lastKnownName":"Ash","stats":{"captures":7},"flags":{}}""")
-        assertEquals(7, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
-        PlayerDataStore.markDirty(uuid)
-        PlayerDataStore.saveAll()
-        assertEquals(PlayerData.CURRENT_VERSION, savedVersion())
+    @Test fun `손상된 JSON은 변경하지 않고 백업을 이전한다`() {
+        file.writeText("not json")
+        players.resolve("$uuid.json.bak").writeText("""{"stats":{"captures":5}}""")
+        attach()
+        assertEquals(5L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
+        assertEquals("not json", file.readText())
     }
 
-    @Test
-    fun `손상된 파일은 보존하고 bak 에서 복구한다`() {
-        dir.resolve("$uuid.json.bak").writeText("""{"dataVersion":1,"stats":{"captures":5}}""")
-        file.writeText("{ 깨진 json")
-
-        assertEquals(5, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
-        val corrupt = dir.listDirectoryEntries().filter { it.name.contains(".corrupt-") }
-        assertEquals(1, corrupt.size)
-        assertEquals("{ 깨진 json", corrupt.single().readText())
-
-        PlayerDataStore.saveAll() // 복구한 데이터는 바로 본 파일로 기록된다
-        assertTrue(file.readText().contains("\"captures\": 5"))
+    @Test fun `본 파일 없이 백업만 있어도 이전한다`() {
+        players.resolve("$uuid.json.bak").writeText("""{"stats":{"captures":6}}""")
+        attach()
+        assertEquals(6L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
     }
 
-    @Test
-    fun `손상되고 bak 도 없으면 원본을 보존한 채 빈 데이터로 시작한다`() {
-        file.writeText("not json at all")
-        edit { it.increment(StatKeys.CAPTURES) }
-        PlayerDataStore.saveAll()
-
-        assertEquals(1, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
-        val corrupt = dir.listDirectoryEntries().single { it.name.contains(".corrupt-") }
-        assertEquals("not json at all", corrupt.readText())
+    @Test fun `복구 불가 데이터는 이전을 중단하고 수정 후 재시도할 수 있다`() {
+        file.writeText("not json")
+        assertThrows(Exception::class.java) { attach() }
+        assertEquals("not json", file.readText())
+        file.writeText("""{"stats":{"captures":4}}""")
+        attach()
+        assertEquals(4L, PlayerDataStore[uuid].stat(StatKeys.CAPTURES))
     }
 
-    @Test
-    fun `더 새로운 형식의 파일은 덮어쓰지 않는다`() {
+    @Test fun `미래 버전 데이터는 DB에서도 원문을 유지한다`() {
         val future = """{"dataVersion":999,"stats":{"captures":9},"newField":true}"""
         file.writeText(future)
+        attach()
         edit { it.increment(StatKeys.CAPTURES) }
         PlayerDataStore.saveAll()
+        assertEquals(future, UserDatabase.player(uuid))
         assertEquals(future, file.readText())
     }
 
-    @Test
-    fun `null 값은 기본값으로 채운다`() {
+    @Test fun `null 값은 기본값으로 채운다`() {
         file.writeText("""{"dataVersion":1,"lastKnownName":null,"stats":null,"flags":{"a":null,"b":"x"}}""")
+        attach()
         val data = PlayerDataStore[uuid]
         assertEquals("", data.lastKnownName)
-        assertEquals(0, data.stat(StatKeys.CAPTURES))
+        assertEquals(0L, data.stat(StatKeys.CAPTURES))
         assertEquals(mapOf("b" to "x"), data.flags)
-        assertEquals(uuid, data.uuid)
     }
 
-    @Test
-    fun `서버 연결 전에는 조회할 수 없다`() {
-        PlayerDataStore.detach()
-        val error = runCatching { PlayerDataStore[uuid] }.exceptionOrNull()
-        assertTrue(error is IllegalStateException, "$error")
-        assertTrue(Files.notExists(file))
+    @Test fun `DB 제약은 중복 태그를 거부하고 다른 이름은 허용한다`() {
+        attach()
+        val other = UUID.fromString("00000000-0000-0000-0000-000000000002")
+        UserDatabase.saveName(uuid, "Dizzt", 3942)
+        assertThrows(java.sql.SQLException::class.java) { UserDatabase.saveName(other, "Dizzt", 3942) }
+        UserDatabase.saveName(other, "와규몬", 3942)
+        assertEquals(2, UserDatabase.names().size)
+        assertThrows(java.sql.SQLException::class.java) { UserDatabase.saveName(other, "가".repeat(11), 3942) }
+    }
+
+    @Test fun `실패한 트랜잭션은 전체를 되돌린다`() {
+        attach()
+        assertThrows(IllegalStateException::class.java) {
+            UserDatabase.transaction { UserDatabase.savePlayer(uuid, "{}"); error("rollback") }
+        }
+        assertNull(UserDatabase.player(uuid))
+    }
+
+    @Test fun `서버 연결 전에는 조회할 수 없다`() {
+        assertThrows(IllegalStateException::class.java) { PlayerDataStore[uuid] }
     }
 }

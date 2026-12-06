@@ -41,11 +41,13 @@ object Wagyumon : ModInitializer {
         ModuleManager.register(
             AnnouncerModule,
             StatsModule,
+            com.wagyumon.feature.nickname.NicknameModule,
             com.wagyumon.feature.trainer.TrainerModule,
             com.wagyumon.feature.polesign.PoleImageLibrary,
             com.wagyumon.feature.signboard.SignBoardLibrary,
             NoDrowningModule,
             RegionModule,
+            com.wagyumon.feature.townmap.TownMapModule,
             RegionSpawnModule, // after RegionModule: reads its definitions on start/reload
             RegionWeatherModule, // after RegionModule: same reason
         )

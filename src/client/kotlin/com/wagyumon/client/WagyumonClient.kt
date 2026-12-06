@@ -26,6 +26,8 @@ object WagyumonClient : ClientModInitializer {
         WagyumonClientNetwork.register()
         com.wagyumon.client.trainer.TrainerClient.register()
         com.wagyumon.client.stats.StatsClient.register()
+        com.wagyumon.client.nickname.NicknameClient.register()
+        com.wagyumon.client.townmap.TownMapClient.register()
         com.wagyumon.client.polesign.ClientPoleImages.register()
         com.wagyumon.client.signboard.ClientSignBoards.register()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(

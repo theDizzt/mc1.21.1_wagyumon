@@ -77,47 +77,62 @@ object BattleTheme {
 
     fun pulse(speed: Double, seed: Int = 0) = 0.5f + 0.5f * sin(now() / speed + seed).toFloat()
 
-    /** 초록 직선 막대의 왼쪽 아래에 짧은 사선 탭이 붙는 참고 이미지 형태. */
-    fun healthBar(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, alpha: Float) {
-        if (w < 3 || h < 3 || alpha <= 0f) return
-        val tabH = (h * 0.28f).roundToInt().coerceIn(1, h - 1)
-        val bodyH = h - tabH
-        val tabW = (w * 0.22f).roundToInt().coerceIn(tabH, w)
-        val amount = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
-        val filled = if (amount > 0f) ((w - 2) * amount).roundToInt().coerceIn(1, w - 2) else 0
-        val color = when {
-            amount > 0.5f -> 0x38C889
-            amount > 0.2f -> 0xEBC34B
-            else -> 0xE85A64
-        }
-        fun rowEnd(row: Int) = if (row < bodyH) w else tabW - (row - bodyH + 1)
-        for (row in 0 until h) {
-            val end = rowEnd(row)
-            if (end <= 0) continue
-            // 외곽과 사선 탭을 따라 안쪽으로 1 GUI 픽셀 테두리.
-            g.fill(x, y + row, x + end, y + row + 1, argb(alpha, 0x263D39))
-            if (row == 0 || row == h - 1) continue
-            val innerEnd = minOf(end - 1, rowEnd(row + 1))
-            if (innerEnd <= 1) continue
-            g.fill(x + 1, y + row, x + innerEnd, y + row + 1, argb(alpha * 0.5f, 0x24483F))
-            val fillEnd = minOf(innerEnd, 1 + filled)
-            if (fillEnd > 1) g.fill(x + 1, y + row, x + fillEnd, y + row + 1, argb(alpha, color))
+    /** 두 대각 모서리를 깎은 반투명 초상화 배경. */
+    fun portraitPanel(g: GuiGraphics, x: Int, y: Int, size: Int, reversed: Boolean, alpha: Float) {
+        val cut = (size * 0.15f).roundToInt().coerceAtLeast(2)
+        for (row in 0 until size) {
+            val a = (cut - row).coerceAtLeast(0)
+            val b = size - (row - (size - cut - 1)).coerceAtLeast(0)
+            val start = if (reversed) size - b else a
+            val end = if (reversed) size - a else b
+            val color = mix(if (reversed) 0xFFD3D5 else 0xD9F0FF,
+                if (reversed) 0xFF858D else 0x80CEF5, row / (size - 1f))
+            if (row == 0 || row == size - 1) g.fill(x + start, y + row, x + end, y + row + 1, argb(alpha * 0.85f, 0x243A60))
+            else {
+                g.fill(x + start, y + row, x + start + 1, y + row + 1, argb(alpha * 0.85f, 0x243A60))
+                g.fill(x + start + 1, y + row, x + end - 1, y + row + 1, argb(alpha * 0.5f, color))
+                g.fill(x + end - 1, y + row, x + end, y + row + 1, argb(alpha * 0.85f, 0x243A60))
+            }
         }
     }
 
-    /** 체력바 왼쪽 돌출부 오른편의 빈 공간에 들어가는 얇은 경험치 바. */
-    fun healthExperience(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, alpha: Float) {
-        if (w < 3 || h < 3 || alpha <= 0f) return
-        val tabH = (h * 0.28f).roundToInt().coerceIn(1, h - 1)
-        val tabW = (w * 0.22f).roundToInt().coerceIn(tabH, w)
-        val start = x + tabW + 1
-        val end = x + w - 1
-        val top = y + h - tabH + 1
-        if (end <= start || top >= y + h) return
-        g.fill(start, top, end, y + h, argb(alpha * 0.55f, 0x244052))
+    /** 아군은 왼쪽 숫자 칸과 하단 경험치, 상대는 오른쪽 숫자 돌출부. */
+    fun battleGauge(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, exp: Float?, reversed: Boolean, alpha: Float) {
+        if (w < 8 || h < 5) return
+        val cut = (h * 0.28f).roundToInt().coerceAtLeast(2)
+        val split = h - cut - 1
+        val knee = (w * 0.30f).roundToInt()
         val amount = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
-        val filled = if (amount > 0f) ((end - start) * amount).roundToInt().coerceAtLeast(1) else 0
-        if (filled > 0) g.fill(start, top, start + filled, y + h, argb(alpha, 0x5DB8FF))
+        val filled = ((w - 2) * amount).roundToInt().let { if (amount > 0f) it.coerceAtLeast(1) else 0 }
+        val tint = when { amount > 0.5f -> 0xAAF0B1; amount > 0.2f -> 0xF5D681; else -> 0xF298A0 }
+        for (row in 0 until h) {
+            val start = if (!reversed) (cut - row).coerceAtLeast(0) else when {
+                row < split - cut -> 0
+                row < split -> row - (split - cut) + 1
+                else -> w - knee + row - split
+            }
+            val end = if (!reversed) w - (row - (h - cut - 1)).coerceAtLeast(0) else w - (cut - row).coerceAtLeast(0)
+            val expStart = knee + (h - 1 - row)
+            for (col in start until end) {
+                val border = row == 0 || row == h - 1 || col == start || col == end - 1 ||
+                    (!reversed && row == split && col >= expStart) ||
+                    (!reversed && row > split && col == expStart) ||
+                    (reversed && row == split - 1 && col < w - knee)
+                val experience = !reversed && row > split && col > expStart
+                val color: Int
+                val opacity: Float
+                if (border) { color = 0x243A60; opacity = 0.85f }
+                else if (experience) {
+                    val progress = exp?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                    color = if (col - knee <= ((w - knee - 1) * progress).roundToInt()) 0x79C9F5 else 0x6487A1
+                    opacity = 0.55f
+                } else {
+                    color = if (col <= filled) mix(0xE1FADE, tint, row / (h - 1f)) else 0x60736D
+                    opacity = 0.60f
+                }
+                g.fill(x + col, y + row, x + col + 1, y + row + 1, argb(alpha * opacity, color))
+            }
+        }
     }
 
     /** 가로 바. 둥근 끝, 윗줄 하이라이트, 10% 눈금, 주기적 섬광. */
