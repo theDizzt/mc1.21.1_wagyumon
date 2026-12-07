@@ -113,7 +113,9 @@ public final class WaterEffectBlock extends BaseEntityBlock implements SimpleWat
         if (!FountainEmitter.nearViewer(pos)) return;
         long time = level.getGameTime();
         // The water-column scan is re-run once a second instead of every tick.
-        if (time - entity.originCheckedAt >= 20 || time < entity.originCheckedAt) {
+        // Note: never subtract from the "not scanned yet" marker; time - Long.MIN_VALUE overflows to a
+        // negative number, which left originY at NaN forever and silenced every nozzle.
+        if (entity.originCheckedAt == WaterEffectBlockEntity.NEVER || time < entity.originCheckedAt || time - entity.originCheckedAt >= 20) {
             entity.originCheckedAt = time;
             entity.originY = FountainEmitter.originY(level, pos, state.getValue(WATERLOGGED), pos.getY() + switch (kind) {
                 case MIST -> 0.2;

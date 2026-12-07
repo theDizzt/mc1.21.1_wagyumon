@@ -19,6 +19,7 @@ public final class PoleSignCommands {
     private static final SimpleCommandExceptionType NOT_SIGN = error("해당 위치에 폴사인이 없습니다.");
     private static final SimpleCommandExceptionType INVALID_NUMBER = error("와일드존 번호는 1~3자리 숫자여야 합니다. 예: 01");
     private static final SimpleCommandExceptionType INVALID_BANNERS = error("광고는 textures/로 시작하는 PNG 리소스 ID를 쉼표로 구분해 1~32개 입력하세요.");
+    private static final SimpleCommandExceptionType INVALID_TRANSITION = error("전환 효과는 fade, slide, flip, none 중 하나입니다.");
     private static SimpleCommandExceptionType error(String message) { return new SimpleCommandExceptionType(Component.literal(message)); }
 
     public static void register(LiteralArgumentBuilder<CommandSourceStack> root) {
@@ -35,6 +36,14 @@ public final class PoleSignCommands {
                         find(ctx).setInterval(seconds);
                         return success(ctx, "광고 교체 간격: " + seconds + "초");
                     })))
+                    .then(Commands.literal("transition").then(Commands.argument("effect", StringArgumentType.word())
+                        .suggests((ctx, builder) -> net.minecraft.commands.SharedSuggestionProvider.suggest(PoleSignBlockEntity.TRANSITIONS, builder))
+                        .executes(ctx -> {
+                            String effect = StringArgumentType.getString(ctx, "effect");
+                            if (!PoleSignBlockEntity.TRANSITIONS.contains(effect)) throw INVALID_TRANSITION.create();
+                            find(ctx).setTransition(effect);
+                            return success(ctx, "광고 전환 효과: " + effect);
+                        })))
                     .then(Commands.literal("banners").then(Commands.argument("textures", StringArgumentType.greedyString()).executes(ctx -> {
                         String[] entries = StringArgumentType.getString(ctx, "textures").split(",", -1);
                         if (entries.length > PoleSignBlockEntity.MAX_BANNERS) throw INVALID_BANNERS.create();

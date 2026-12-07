@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 
 /** All four faces use the same image and world clock, with no per-tick network traffic. */
 public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlockEntity> {
@@ -22,24 +23,39 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
     @Override public void render(PoleSignBlockEntity sign, float partialTick, PoseStack pose,
             MultiBufferSource buffers, int light, int overlay) {
         if (sign.getLevel() == null) return;
-        ResourceLocation texture = ClientPoleImages.texture(sign, sign.getLevel().getGameTime());
-        // Original reference is 174x692; exclude its header and outer black margin via UVs.
-        boolean reference = texture.equals(PoleSignBlockEntity.REFERENCE_POSTER);
-        float topV = reference ? 175.0F / 692.0F : 0.0F;
-        float bottomV = reference ? 689.0F / 692.0F : 1.0F;
-        float leftU = reference ? 3.0F / 174.0F : 0.0F;
-        float rightU = reference ? 171.0F / 174.0F : 1.0F;
+        long period = sign.intervalSeconds() * 20L;
+        long time = sign.getLevel().getGameTime();
+        long slot = Math.floorDiv(time, period);
+        ResourceLocation current = ClientPoleImages.textureAt(sign, slot);
+        // The transition runs at the start of each slot: 0.6 s, or half the interval when that is shorter.
+        float duration = Math.min(TRANSITION_TICKS, period / 2F);
+        float phase = Math.floorMod(time, period) + partialTick;
+        ResourceLocation previous = phase < duration ? ClientPoleImages.textureAt(sign, slot - 1) : current;
+        String effect = previous.equals(current) ? "none" : sign.transition();
+        float progress = effect.equals("none") ? 1F : ease(phase / duration);
         for (int side = 0; side < 4; side++) {
             pose.pushPose();
             pose.translate(0.5, 0, 0.5);
             pose.mulPose(Axis.YP.rotationDegrees(side * 90));
             pose.translate(0, 0, 0.501);
             // A single uninterrupted 1:3 image across the middle three blocks.
-            VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(texture));
-            vertex(vertices, pose, -0.49F, 1.01F, leftU, bottomV);
-            vertex(vertices, pose, 0.49F, 1.01F, rightU, bottomV);
-            vertex(vertices, pose, 0.49F, 3.99F, rightU, topV);
-            vertex(vertices, pose, -0.49F, 3.99F, leftU, topV);
+            switch (effect) {
+                case "fade" -> {
+                    poster(buffers, pose, previous, -0.49F, 0.49F, 0F, 1F, 1F, 0F);
+                    poster(buffers, pose, current, -0.49F, 0.49F, 0F, 1F, progress, 0.0008F);
+                }
+                case "slide" -> {
+                    // The old ad is pushed up and out while the new one rises from below.
+                    poster(buffers, pose, previous, -0.49F, 0.49F, progress, 1F, 1F, 0F);
+                    poster(buffers, pose, current, -0.49F, 0.49F, 0F, progress, 1F, 0F);
+                }
+                case "flip" -> {
+                    // Turns edge-on halfway, then shows the new ad.
+                    float width = 0.49F * Math.abs(Mth.cos(progress * Mth.PI));
+                    if (width > 0.004F) poster(buffers, pose, progress < 0.5F ? previous : current, -width, width, 0F, 1F, 1F, 0F);
+                }
+                default -> poster(buffers, pose, current, -0.49F, 0.49F, 0F, 1F, 1F, 0F);
+            }
             // Flat black header, single-line title and a clipped-corner number badge.
             VertexConsumer panel = buffers.getBuffer(RenderType.debugQuads());
             solid(panel, pose, -0.49F, 4.01F, 0.49F, 4.99F, 0.0005F, 0);
@@ -53,6 +69,47 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             pose.popPose();
         }
     }
+    private static final float TRANSITION_TICKS = 12F;
+    private static final float BOTTOM = 1.01F, TOP = 3.99F;
+
+    /** Smoothstep, so effects start and end gently. */
+    private static float ease(float t) {
+        t = Mth.clamp(t, 0F, 1F);
+        return t * t * (3F - 2F * t);
+    }
+
+    /**
+     * One poster quad between x [left, right]. [from, to] is the vertical band of the poster area to fill,
+     * 0 = bottom and 1 = top; for the slide, the old ad keeps its lower part and the new ad its upper part.
+     * alpha < 1 draws it see-through over what is behind (used by the fade), offset in front by [z].
+     */
+    private static void poster(MultiBufferSource buffers, PoseStack pose, ResourceLocation texture,
+            float left, float right, float from, float to, float alpha, float z) {
+        if (to - from <= 0.0001F || alpha <= 0.002F) return;
+        // Original reference is 174x692; exclude its header and outer black margin via UVs.
+        boolean reference = texture.equals(PoleSignBlockEntity.REFERENCE_POSTER);
+        float topV = reference ? 175.0F / 692.0F : 0.0F;
+        float bottomV = reference ? 689.0F / 692.0F : 1.0F;
+        float leftU = reference ? 3.0F / 174.0F : 0.0F;
+        float rightU = reference ? 171.0F / 174.0F : 1.0F;
+        float height = TOP - BOTTOM;
+        float y0 = BOTTOM + from * height, y1 = BOTTOM + to * height;
+        // A slid poster shows the part of the image that is still on the board: the old ad its bottom,
+        // the new ad its top. Map the band back onto the image so it moves rather than squashes.
+        float shownFrom, shownTo;
+        if (from > 0F) { shownFrom = 0F; shownTo = 1F - from; }       // old ad, pushed up: its lower part
+        else if (to < 1F) { shownFrom = 1F - to; shownTo = 1F; }      // new ad, rising: its upper part
+        else { shownFrom = 0F; shownTo = 1F; }
+        float vBottom = bottomV - shownFrom * (bottomV - topV);
+        float vTop = bottomV - shownTo * (bottomV - topV);
+        int a = Math.round(Mth.clamp(alpha, 0F, 1F) * 255F);
+        VertexConsumer vertices = buffers.getBuffer(a >= 255 ? RenderType.entityCutoutNoCull(texture) : RenderType.entityTranslucent(texture));
+        vertex(vertices, pose, left, y0, z, leftU, vBottom, a);
+        vertex(vertices, pose, right, y0, z, rightU, vBottom, a);
+        vertex(vertices, pose, right, y1, z, rightU, vTop, a);
+        vertex(vertices, pose, left, y1, z, leftU, vTop, a);
+    }
+
     private static void numberFrame(VertexConsumer vertices, PoseStack pose) {
         // Counterclockwise polygons: upper-left and lower-right corners are clipped.
         float[][] outer = {{-0.40F, 4.10F}, {0.30F, 4.10F}, {0.40F, 4.20F},
@@ -77,8 +134,8 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
     private static void colorVertex(VertexConsumer vertices, PoseStack pose, float x, float y, float z, int rgb) {
         vertices.addVertex(pose.last(), x, y, z).setColor(0xFF000000 | rgb);
     }
-    private static void vertex(VertexConsumer vertices, PoseStack pose, float x, float y, float u, float v) {
-        vertices.addVertex(pose.last(), x, y, 0).setColor(255, 255, 255, 255).setUv(u, v)
+    private static void vertex(VertexConsumer vertices, PoseStack pose, float x, float y, float z, float u, float v, int alpha) {
+        vertices.addVertex(pose.last(), x, y, z).setColor(255, 255, 255, alpha).setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
                 .setNormal(pose.last(), 0, 0, 1);
     }

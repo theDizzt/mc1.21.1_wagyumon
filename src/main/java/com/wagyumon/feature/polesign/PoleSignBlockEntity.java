@@ -17,6 +17,9 @@ public final class PoleSignBlockEntity extends BlockEntity {
     private int intervalSeconds = 15;
     private boolean folderImages = true;
     private List<ResourceLocation> banners = defaults();
+    /** How one ad gives way to the next: fade | slide | flip | none. Drawn by the client from the world clock. */
+    public static final List<String> TRANSITIONS = List.of("fade", "slide", "flip", "none");
+    private String transition = "fade";
 
     public PoleSignBlockEntity(BlockPos pos, BlockState state) { super(PoleSigns.ENTITY, pos, state); }
     private static List<ResourceLocation> defaults() {
@@ -28,9 +31,11 @@ public final class PoleSignBlockEntity extends BlockEntity {
     public int intervalSeconds() { return intervalSeconds; }
     public boolean usesFolderImages() { return folderImages; }
     public List<ResourceLocation> banners() { return banners; }
-    public ResourceLocation banner(long gameTime) {
-        return banners.get((int) Math.floorMod(gameTime / (intervalSeconds * 20L), (long) banners.size()));
-    }
+    public ResourceLocation banner(long gameTime) { return bannerAt(gameTime / (intervalSeconds * 20L)); }
+    /** The ad shown in the given rotation slot (slot = game time / interval). */
+    public ResourceLocation bannerAt(long slot) { return banners.get((int) Math.floorMod(slot, (long) banners.size())); }
+    public String transition() { return transition; }
+    public void setTransition(String value) { transition = TRANSITIONS.contains(value) ? value : "fade"; sync(); }
     public void setNumber(String value) { number = value; sync(); }
     public void setInterval(int value) { intervalSeconds = Math.clamp(value, 1, 86400); sync(); }
     public void setBanners(List<ResourceLocation> value) { banners = List.copyOf(value); folderImages = false; sync(); }
@@ -44,6 +49,7 @@ public final class PoleSignBlockEntity extends BlockEntity {
         tag.putString("Number", number);
         tag.putInt("IntervalSeconds", intervalSeconds);
         tag.putBoolean("FolderImages", folderImages);
+        tag.putString("Transition", transition);
         ListTag list = new ListTag();
         banners.forEach(id -> list.add(StringTag.valueOf(id.toString())));
         tag.put("Banners", list);
@@ -54,6 +60,8 @@ public final class PoleSignBlockEntity extends BlockEntity {
         number = savedNumber.matches("[0-9]{1,3}") ? savedNumber : "01";
         intervalSeconds = tag.contains("IntervalSeconds") ? Math.clamp(tag.getInt("IntervalSeconds"), 1, 86400) : 15;
         folderImages = !tag.contains("FolderImages") || tag.getBoolean("FolderImages");
+        String savedTransition = tag.getString("Transition");
+        transition = TRANSITIONS.contains(savedTransition) ? savedTransition : "fade";
         ListTag list = tag.getList("Banners", Tag.TAG_STRING);
         List<ResourceLocation> loaded = new ArrayList<>();
         for (int i = 0; i < Math.min(list.size(), MAX_BANNERS); i++) {

@@ -75,11 +75,15 @@ object ClientPoleImages {
         } finally { resetTransfer() }
     }
 
-    @JvmStatic fun texture(sign: PoleSignBlockEntity, time: Long): ResourceLocation {
+    @JvmStatic fun texture(sign: PoleSignBlockEntity, time: Long): ResourceLocation =
+        textureAt(sign, time / (sign.intervalSeconds() * 20L))
+
+    /** The ad of rotation slot [slot] (game time / interval), so the renderer can blend two neighbouring slots. */
+    @JvmStatic fun textureAt(sign: PoleSignBlockEntity, slot: Long): ResourceLocation {
         if (sign.usesFolderImages() && images.isNotEmpty()) {
-            val index = Math.floorMod(time / (sign.intervalSeconds() * 20L), images.size.toLong()).toInt()
+            val index = Math.floorMod(slot, images.size.toLong()).toInt()
             textures[images[index].hash]?.let { return it }
         }
-        return sign.banner(time)
+        return sign.bannerAt(slot)
     }
 }

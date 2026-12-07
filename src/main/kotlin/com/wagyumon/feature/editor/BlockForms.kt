@@ -95,6 +95,8 @@ object BlockForms {
             is PoleSignBlockEntity -> form("polesign", "폴사인 편집", listOf(
                 FormField("number", "와일드존 번호 (1~3자리)", "text", entity.number()),
                 FormField("interval", "광고 교체 간격 (초)", "number", entity.intervalSeconds().toString()),
+                FormField("transition", "광고 전환 효과", "choice", entity.transition(), listOf(
+                    listOf("fade", "페이드"), listOf("slide", "위로 밀기"), listOf("flip", "카드 뒤집기"), listOf("none", "없음"))),
                 FormField("source", "광고 출처", "choice", if (entity.usesFolderImages()) "folder" else "custom",
                     listOf(listOf("folder", "config 폴더 광고"), listOf("custom", "리소스 목록 직접 지정"))),
                 FormField("banners", "광고 리소스 (직접 지정일 때, 쉼표 구분)", "text",
@@ -237,13 +239,16 @@ object BlockForms {
                 if (!number.matches(Regex("[0-9]{1,3}"))) throw Invalid("와일드존 번호는 1~3자리 숫자입니다. 예: 01")
                 val interval = text("interval").toIntOrNull()?.takeIf { it in 1..86400 } ?: throw Invalid("광고 간격은 1~86400초입니다.")
                 val custom = text("source") == "custom"
+                // Older clients do not send the field; keep the current effect then.
+                val transition = v["transition"]?.trim() ?: entity.transition()
+                if (transition !in PoleSignBlockEntity.TRANSITIONS) throw Invalid("전환 효과를 고르세요.")
                 val banners = if (custom) {
                     val entries = text("banners").split(',').map { it.trim() }.filter { it.isNotEmpty() }
                     if (entries.isEmpty() || entries.size > PoleSignBlockEntity.MAX_BANNERS) throw Invalid("광고 리소스를 1~32개 입력하세요.")
                     entries.map { ResourceLocation.tryParse(it)?.takeIf(PoleSignBlockEntity::validTexture)
                         ?: throw Invalid("잘못된 리소스: $it (textures/...png)") }
                 } else null
-                entity.setNumber(number); entity.setInterval(interval)
+                entity.setNumber(number); entity.setInterval(interval); entity.setTransition(transition)
                 if (banners != null) entity.setBanners(banners) else if (!entity.usesFolderImages()) entity.resetBanners()
                 "폴사인을 저장했습니다."
             }

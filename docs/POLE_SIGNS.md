@@ -35,12 +35,16 @@
 ```mcfunction
 /wm polesign <x> <y> <z> number 01
 /wm polesign <x> <y> <z> interval 15
+/wm polesign <x> <y> <z> transition fade
 /wm polesign <x> <y> <z> banners wagyumon:textures/polesign/banner_1.png,wagyumon:textures/polesign/banner_2.png
 /wm polesign <x> <y> <z> reset
 ```
 
 - `number`: 1~3자리 숫자. `01`처럼 앞의 0도 유지됩니다.
 - `interval`: 교체 간격, 1~86400초. 기본 15초.
+- `transition`: 광고가 바뀔 때의 전환 효과. `fade`(페이드, 기본), `slide`(새 광고가 아래에서 올라오며 이전 광고를 위로 밀어냄),
+  `flip`(카드처럼 옆으로 뒤집힘), `none`(바로 교체). 0.6초 동안 진행하며, 간격이 매우 짧으면 간격의 절반으로 줄어듭니다.
+  편집 화면(GUI)의 **광고 전환 효과**에서도 고를 수 있습니다. 광고가 1장이면 효과 없이 고정 표시합니다.
 - `banners`: 고급 설정. 쉼표로 구분한 PNG 리소스 ID, 1~32개. 해당 폴사인은 config 폴더 대신 이 목록을 사용합니다.
 - `reset`: config 폴더 광고를 사용하도록 되돌립니다. 번호와 간격은 유지됩니다.
 
