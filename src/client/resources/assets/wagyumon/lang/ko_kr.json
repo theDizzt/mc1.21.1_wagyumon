@@ -1,4 +1,9 @@
 {
+  "block.wagyumon.fountain_nozzle": "분수대 노즐 (수직)",
+  "block.wagyumon.waterfall_mist": "폭포 물보라 효과 블록",
+  "key.categories.wagyumon": "와규몬",
+  "key.wagyumon.town_map": "타운맵 열기",
+  "key.wagyumon.player_stats": "플레이어 통계 열기",
   "item.wagyumon.technical_machine": "기술머신",
   "item.wagyumon.tm_editor": "기술머신 편집 도구",
   "item.wagyumon.tm_case": "기술머신 케이스",
@@ -14,5 +19,11 @@
   "cobblemon.ui.pokedex.region.hoehwa_a": "회화지방 A",
   "cobblemon.ui.pokedex.region.hoehwa_b": "회화지방 B",
   "block.wagyumon.pole_sign": "와일드존 광고 폴사인",
-  "block.wagyumon.sign_board": "입체 간판"
+  "block.wagyumon.sign_board": "입체 간판",
+  "block.wagyumon.fountain_arc": "분수대 노즐 (포물선)",
+  "block.wagyumon.fountain_multi": "분수대 노즐 (여러 갈래)",
+  "block.wagyumon.fountain_musical": "음악 분수",
+  "block.wagyumon.fountain_magikarp": "잉어킹 분수 조각상",
+  "block.wagyumon.fountain_rayquaza": "레쿠쟈 분수 조각상",
+  "block.wagyumon.pokemon_statue": "포켓몬 석상"
 }

@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "pedestal=true": {
+      "model": "wagyumon:block/fountain_magikarp"
+    },
+    "pedestal=false": {
+      "model": "wagyumon:block/fountain_magikarp_hidden"
+    }
+  }
+}

@@ -78,7 +78,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     destination = args.output.resolve()
-    outputs = [destination / "regions.json", destination / "music.json"]
+    outputs = [destination / "region.json", destination / "music.json"]
     if any(path.exists() for path in outputs):
         parser.error("Output already exists; choose a new directory to preserve edits")
     regions, music = convert(args.server.resolve())

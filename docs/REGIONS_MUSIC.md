@@ -5,7 +5,7 @@
 ```text
 config/wagyumon/
 ├─ config.json         기존 공통 설정 (modules.regions)
-├─ regions.json        영역 좌표·우선순위·공용 음악 ID
+├─ region.json        영역 좌표·우선순위·공용 음악 ID
 ├─ music.json          중복 없는 곡 목록, 곡명·등장 게임명·음원 파일
 └─ music/
    ├─ bgm01.ogg
@@ -51,9 +51,9 @@ config/wagyumon/
 | `titleColor <id> <#RRGGBB>` | 진입 연출 색상. `-`는 기본색 |
 
 각 명령어는 최신 파일을 읽고 전체 설정을 검증한 뒤 저장합니다. 지정한 필드 외의 기존 JSON 속성은 보존하며,
-직전 파일은 `config/wagyumon/regions.json.bak`으로 백업합니다(다음 저장 시 교체).
+직전 파일은 `config/wagyumon/region.json.bak`으로 백업합니다(다음 저장 시 교체).
 저장 후 즉시 리로드하고, 적용 실패 시 이전 파일로 복구합니다. 리로드 과정에서 음악 미리듣기는 종료됩니다.
-영역 생성은 `regions.json`의 `enabled`를 자동으로 켜지 않습니다. 활성 상태는 `/wm region list`로 확인하세요.
+영역 생성은 `region.json`의 `enabled`를 자동으로 켜지 않습니다. 활성 상태는 `/wm region list`로 확인하세요.
 다각형, 임의 `properties`, 영역 삭제는 JSON에서 편집한 뒤 `/wm region reload`로 반영합니다.
 
 수동 확인: 일반 유저 권한 차단, 반대 순서로 고른 좌표와 음수 좌표, 서로 다른 차원 거부,
@@ -148,7 +148,7 @@ config/wagyumon/
 별도 배틀 ID를 포함한 패킷으로 참가자에게만 곡을 적용합니다. 음악 편집기 패킷도 v2로 확장했으므로
 서버·클라이언트를 함께 업데이트하세요. [트레이너별 음악 설정](TRAINERS.md)을 참고하세요.
 
-## 영역 설정: regions.json
+## 영역 설정: region.json
 
 음악은 `music`에 **ID만** 씁니다. 예를 들어 가져온 설정의 `zone18`과 `zone29`는 모두 `"music": "bgm28"`입니다. 곡명·게임명·파일·음량을 한 번 바꾸면 두 지역에 함께 반영됩니다. 같은 곡을 쓰는 영역으로 직접 이동하면 처음부터 다시 재생하지 않습니다.
 
@@ -210,12 +210,12 @@ config/wagyumon/
 
 `Cobblemon_1211/world/datapacks/bgm`의 실제 좌표/지역명/설명을 가져왔습니다. **24개 영역, 34개 직육면체, 중복을 제거한 23개 음악**입니다. 기존 명령의 나중 판정이 우선하는 순서를 `priority`로 보존했습니다. 좌표가 주석으로만 남아 있는 지역은 추측해 만들지 않았습니다. 기존 함수의 초 단위 예약은 가져오지 않고 실제 음원 재생을 사용합니다.
 
-서버의 기존 `config.json`, 데이터팩, 월드, 설치된 jar는 변경하지 않았습니다. 새 `regions.json`, `music.json`, `music/`만 준비했습니다. `Cobblemon_1211`은 Git 제외 대상이며, 배포용 기본 JSON은 `src/main/resources/data/wagyumon/defaults/`에 별도로 있습니다.
+서버의 기존 `config.json`, 데이터팩, 월드, 설치된 jar는 변경하지 않았습니다. 새 `region.json`, `music.json`, `music/`만 준비했습니다. `Cobblemon_1211`은 Git 제외 대상이며, 배포용 기본 JSON은 `src/main/resources/data/wagyumon/defaults/`에 별도로 있습니다.
 
 1. 서버와 클라이언트에 새 Wagyumon jar를 설치합니다.
 2. 서버 `config/wagyumon/music/`에 실제 OGG 파일을 넣고 `music.json`의 곡명/게임명을 작성합니다.
 3. 기존 BGM 데이터팩을 `/datapack disable "file/bgm"`으로 끕니다. 기존 예약 함수와 이미 재생 중인 음악은 [전환 명령 목록](server-examples/disable_legacy_bgm.mcfunction)의 명령으로 한 번 정리합니다. 명령 파일은 자동 실행되지 않습니다.
-4. 서버 `config/wagyumon/regions.json`의 `enabled`를 `true`로 변경하고 `/wm region reload`를 실행합니다. 공통 `config.json`의 `modules.regions`도 활성 상태여야 합니다.
+4. 서버 `config/wagyumon/region.json`의 `enabled`를 `true`로 변경하고 `/wm region reload`를 실행합니다. 공통 `config.json`의 `modules.regions`도 활성 상태여야 합니다.
 
 음원 파일을 교체했을 때도 `/wm region reload`를 실행합니다. 새 SHA-256 해시에 해당하는 파일만 다시 전송합니다. 클라이언트 설정을 따로 배포할 필요가 없습니다. 클라이언트 캐시는 `config/wagyumon/cache/music/`이며 필요하면 게임 종료 후 삭제할 수 있습니다.
 

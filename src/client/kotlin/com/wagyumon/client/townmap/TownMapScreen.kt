@@ -3,41 +3,117 @@ package com.wagyumon.client.townmap
 import com.mojang.blaze3d.systems.RenderSystem
 import com.wagyumon.feature.townmap.TownMapPayload
 import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.AbstractButton
+import net.minecraft.client.gui.components.Tooltip
+import net.minecraft.client.gui.narration.NarrationElementOutput
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.gui.screens.ConfirmScreen
+import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.feature.townmap.TownFlyRequest
+import com.wagyumon.feature.townmap.TownFlyResult
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 import kotlin.math.roundToInt
 
 class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal(data.config.title)) {
-    private var left = 0
-    private var top = 0
-    private var mapWidth = 0
-    private var mapHeight = 0
-    private var ticks = 0
+    private val device = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/gui/pokedex/pokedex_base_black.png")
+    private val display = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/gui/pokedex/pokedex_screen.png")
+    private var fx = 0; private var fy = 0; private var fw = 0; private var fh = 0
+    private var ix = 0; private var iy = 0; private var right = 0; private var bottom = 0; private var side = 0
+    private var left = 0; private var top = 0; private var mapWidth = 0; private var mapHeight = 0
+    private var ticks = 0; private var page = 0; private var selected = -1; private var rows = 1
+    private var flying = false
+    private var flightTicks = 0
+    private var flightMessage = ""
+    private val pageCount get() = ((data.config.places.size + rows - 1) / rows).coerceAtLeast(1)
     override fun init() {
-        val aspect = if (data.imageSize > 0) data.imageWidth.toDouble() / data.imageHeight else 4.0 / 3
-        mapWidth = minOf(640, (width - 32).coerceAtLeast(32))
-        mapHeight = (mapWidth / aspect).roundToInt().coerceAtLeast(1)
-        val available = (height - 100).coerceAtLeast(24)
-        if (mapHeight > available) { mapHeight = available; mapWidth = (mapHeight * aspect).roundToInt().coerceAtLeast(1) }
-        left = (width - mapWidth) / 2; top = 35
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }
-            .bounds(width / 2 - 35, height - 25, 70, 20).build())
+        fw = minOf(740, width - 12, ((height - 12) * 345.0 / 207).toInt()).coerceAtLeast(1)
+        fh = (fw * 207.0 / 345).roundToInt()
+        fx = (width - fw) / 2; fy = (height - fh) / 2
+        ix = fx + fw * 18 / 345; iy = fy + fh * 25 / 207
+        right = fx + fw * 327 / 345; bottom = fy + fh * 195 / 207
+        side = right - ((right - ix) / 3).coerceAtMost(150)
+        val availableW = (side - ix - 8).coerceAtLeast(1)
+        val availableH = (bottom - iy - 49).coerceAtLeast(1)
+        val aspect = if (data.imageSize > 0 && data.imageHeight > 0) data.imageWidth.toDouble() / data.imageHeight else 4.0 / 3
+        mapWidth = availableW; mapHeight = (mapWidth / aspect).roundToInt().coerceAtLeast(1)
+        if (mapHeight > availableH) { mapHeight = availableH; mapWidth = (mapHeight * aspect).roundToInt().coerceIn(1, availableW) }
+        left = ix + (availableW - mapWidth) / 2 + 2
+        top = iy + 15 + (availableH - mapHeight) / 2
+        rows = ((bottom - iy - 69) / 20).coerceAtLeast(1)
+        page = page.coerceIn(0, pageCount - 1)
+        data.config.places.drop(page * rows).take(rows).forEachIndexed { i, place ->
+            val index = page * rows + i
+            val label = (if (place.region in data.visited) "● " else "○ ") + place.name.ifBlank { place.region }
+            addRenderableWidget(TealButton(label, side + 3, iy + 15 + i * 20, right - side - 6) { selected = index; rebuildWidgets() })
+                .setTooltip(Tooltip.create(Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")))
+        }
+        addRenderableWidget(TealButton("<", side + 3, bottom - 51, 23) { page--; rebuildWidgets() }).active = page > 0
+        addRenderableWidget(TealButton(">", right - 26, bottom - 51, 23) { page++; rebuildWidgets() }).active = page < pageCount - 1
+        addRenderableWidget(TealButton("닫기", right - 46, bottom - 23, 43) { onClose() })
+        val place = data.config.places.getOrNull(selected)
+        val reason = when {
+            place == null -> "이동할 장소를 선택하세요."
+            place.region !in data.flyTargets -> "공중날기 도착 지점이 없는 장소입니다."
+            place.region !in data.visited -> "먼저 직접 방문해야 합니다."
+            else -> data.flyReason
+        }
+        addRenderableWidget(TealButton(if (flying) "이동 중" else "공중날기", right - 111, bottom - 23, 62) {
+            val target = place ?: return@TealButton
+            minecraft?.setScreen(ConfirmScreen({ yes ->
+                minecraft?.setScreen(this)
+                if (yes) {
+                    if (WagyumonClientNetwork.send(TownFlyRequest(data.token, target.region))) {
+                        flying = true; flightTicks = 0; flightMessage = "서버에서 이동 조건을 확인하고 있습니다."
+                    } else flightMessage = "서버가 공중날기를 지원하지 않습니다."
+                    rebuildWidgets()
+                }
+            }, Component.literal("공중날기"), Component.literal("${target.name.ifBlank { target.region }}(으)로 이동할까요?")))
+        }).also { it.active = reason.isEmpty() && !flying; it.setTooltip(Tooltip.create(Component.literal(reason.ifEmpty { "방문한 장소로 이동합니다." }))) }
     }
-    override fun tick() { ticks++ }
+    private inner class TealButton(label: String, x: Int, y: Int, w: Int, val click: () -> Unit) : AbstractButton(x, y, w, 18, Component.literal(label)) {
+        override fun onPress() = click()
+        override fun updateWidgetNarration(output: NarrationElementOutput) { defaultButtonNarrationText(output) }
+        override fun renderWidget(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            g.fill(x, y, x + width, y + height, if (isHoveredOrFocused() && active) 0xFF246C8C.toInt() else 0xFF3998B1.toInt())
+            g.drawCenteredString(font, font.plainSubstrByWidth(message.string, width - 6), x + width / 2, y + 5, if (active) 0xEFFFFF else 0x7BB7C8)
+        }
+    }
+    override fun tick() {
+        ticks++
+        if (flying && ++flightTicks > 200) { flying = false; flightMessage = "응답 지연. 지도를 다시 열어 확인하세요."; rebuildWidgets() }
+    }
+    fun flightResult(result: TownFlyResult) {
+        if (result.token != data.token) return
+        flying = false; flightMessage = result.message
+        if (result.success) { minecraft?.player?.displayClientMessage(Component.literal(result.message), false); onClose() }
+        else rebuildWidgets()
+    }
+    override fun onClose() { if (!flying) super.onClose() }
     override fun isPauseScreen() = false
-    // super.render 가 배경 블러를 먼저 그리므로 어두운 배경만 배경 단계에서 깔고, 지도·글자는 super.render 뒤에 그린다.
-    // (닫기 버튼은 지도 아래 영역이라 겹치지 않는다.)
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.renderBackground(g, mouseX, mouseY, partialTick)
-        g.fill(0, 0, width, height, 0xE8122029.toInt())
+        RenderSystem.enableBlend()
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
+        g.blit(display, fx, fy, fw, fh, 0f, 0f, 345, 207, 345, 207)
+        g.fill(ix, iy, right, bottom, 0xFF59CDD5.toInt())
+        g.fill(ix + 1, iy + 1, side - 3, bottom - 31, 0xFF4ABAC9.toInt())
+        g.fill(side, iy, right, bottom - 31, 0xFF8BE6EA.toInt())
+        g.fill(ix + 1, iy + 1, side - 3, iy + 13, 0xFF3998B1.toInt())
+        g.fill(side + 1, iy + 1, right - 1, iy + 13, 0xFF3998B1.toInt())
+        g.fill(ix + 1, bottom - 28, right - 114, bottom - 2, 0xFFEFFCFF.toInt())
+        g.blit(device, fx, fy, fw, fh, 0f, 0f, 345, 207, 345, 207)
+    }
+    private fun text(g: GuiGraphics, value: String, x: Int, y: Int, maxWidth: Int, color: Int = 0xFFFFFF) {
+        g.drawString(font, font.plainSubstrByWidth(value, maxWidth.coerceAtLeast(1)), x, y, color, false)
     }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawCenteredString(font, title, width / 2, 10, 0xE2F2E9)
-        g.drawCenteredString(font, "방문 ${data.visited.size}/${data.config.places.size} · 초록: 방문 / 회색: 미방문 / 금색: 내 위치", width / 2, 23, 0xA9C4BA)
-        g.fill(left - 1, top - 1, left + mapWidth + 1, top + mapHeight + 1, 0xFF94B9AE.toInt())
-        g.fill(left, top, left + mapWidth, top + mapHeight, 0xFF243D3D.toInt())
+        text(g, title.string, ix + 3, iy - 12, side - ix - 6)
+        text(g, "방문 ${data.config.places.count { it.region in data.visited }}/${data.config.places.size}", side + 3, iy - 12, right - side - 6)
+        text(g, "타운맵", ix + 5, iy + 3, side - ix - 10)
+        text(g, "장소 목록", side + 5, iy + 3, right - side - 10)
+        g.fill(left, top, left + mapWidth, top + mapHeight, 0xFF367E94.toInt())
         val texture = TownMapClient.texture(data)
         if (texture != null) {
             RenderSystem.enableBlend()
@@ -46,43 +122,60 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         } else {
             for (i in 1..7) {
                 val x = left + mapWidth * i / 8; val y = top + mapHeight * i / 8
-                g.fill(x, top, x + 1, top + mapHeight, 0xFF365252.toInt())
-                g.fill(left, y, left + mapWidth, y + 1, 0xFF365252.toInt())
+                g.fill(x, top, x + 1, top + mapHeight, 0xFF4796A7.toInt())
+                g.fill(left, y, left + mapWidth, y + 1, 0xFF4796A7.toInt())
             }
+            val hint = when {
+                TownMapClient.failed(data) -> "지도 이미지 오류"
+                data.imageSize > 0 && ticks > 600 -> "전송 지연 · 다시 열어 주세요"
+                data.imageSize > 0 -> "지도를 불러오는 중…"
+                else -> "지역 안내 지도"
+            }
+            text(g, hint, left + 4, top + 5, mapWidth - 8, 0xD8FFFF)
         }
         var hover: Component? = null
-        data.config.places.forEach { place ->
-            val x = left + (place.x * (mapWidth - 1)).roundToInt()
-            val y = top + (place.y * (mapHeight - 1)).roundToInt()
-            val visited = place.region in data.visited
-            g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF102923.toInt())
-            g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) 0xFF66DB9B.toInt() else 0xFF929FA7.toInt())
-            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) {
-                hover = Component.literal("${place.name.ifBlank { place.region }} · ${if (visited) "방문함" else "미방문"}")
-            }
+        data.config.places.forEachIndexed { index, place ->
+            val x = left + (place.x * (mapWidth - 1)).roundToInt(); val y = top + (place.y * (mapHeight - 1)).roundToInt()
+            if (index == selected) g.fill(x - 4, y - 4, x + 5, y + 5, 0xFFFFFFA6.toInt())
+            g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF245167.toInt())
+            g.fill(x - 2, y - 2, x + 3, y + 3, if (place.region in data.visited) 0xFF80EBA9.toInt() else 0xFF97ADB7.toInt())
+            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")
         }
         val player = minecraft?.player
-        val config = data.config
-        val position = if (player == null) "플레이어 없음" else if (player.level().dimension().location().toString() != config.dimension) "다른 차원에 있습니다." else {
-            val px = (player.x - config.minX) / (config.maxX - config.minX)
-            val pz = (player.z - config.minZ) / (config.maxZ - config.minZ)
+        val c = data.config
+        val position = if (player == null) "플레이어 없음" else if (player.level().dimension().location().toString() != c.dimension) "다른 차원에 있습니다." else {
+            val px = (player.x - c.minX) / (c.maxX - c.minX); val pz = (player.z - c.minZ) / (c.maxZ - c.minZ)
             if (px in 0.0..1.0 && pz in 0.0..1.0) {
                 val x = left + (px * (mapWidth - 1)).roundToInt(); val y = top + (pz * (mapHeight - 1)).roundToInt()
                 g.fill(x - 4, y - 1, x + 5, y + 2, 0xFFFFD367.toInt())
                 g.fill(x - 1, y - 4, x + 2, y + 5, 0xFFFFD367.toInt())
-                "현재 위치: X ${player.blockX} / Z ${player.blockZ}"
-            } else "지도 범위 밖: X ${player.blockX} / Z ${player.blockZ}"
+                "내 위치: X ${player.blockX} / Z ${player.blockZ}"
+            } else "지도 밖: X ${player.blockX} / Z ${player.blockZ}"
         }
-        g.drawCenteredString(font, position, width / 2, top + mapHeight + 8, 0xFFD367)
-        val hint = when {
-            TownMapClient.failed(data) -> "이미지를 읽지 못했습니다. 관리자에게 문의하세요."
-            data.imageSize > 0 && texture == null && ticks > 600 -> "전송이 지연되었습니다. 지도를 다시 열어 주세요."
-            data.imageSize > 0 && texture == null -> "지도 이미지를 받는 중…"
-            data.config.places.isEmpty() -> "map.json에 표시할 장소를 등록하세요."
-            data.imageSize == 0 -> "지도 이미지 미등록 · 장소에 마우스를 올리면 이름 표시"
-            else -> "장소에 마우스를 올리면 이름과 방문 여부를 볼 수 있습니다."
+        val chosen = data.config.places.getOrNull(selected)
+        val summary = flightMessage.takeIf { it.isNotEmpty() } ?: chosen?.let { "${it.name.ifBlank { it.region }} · ${if (it.region in data.visited) "방문함" else "미방문"}" }
+            ?: "초록: 방문 / 회색: 미방문 / 금색: 내 위치"
+        text(g, summary, ix + 5, bottom - 25, right - ix - 124, 0x245167)
+        text(g, position, ix + 5, bottom - 13, right - ix - 124, 0x245167)
+        g.drawCenteredString(font, "${page + 1}/$pageCount", (side + right) / 2, bottom - 46, 0x245167)
+        if (data.config.places.isEmpty()) text(g, "장소 없음", side + 5, iy + 18, right - side - 10, 0x245167)
+        if (mouseX in ix..right - 114 && mouseY in bottom - 28..bottom - 2) hover = Component.literal("$summary\n$position")
+        hover?.let { g.renderTooltip(font, font.split(it, minOf(300, width - 20)), mouseX, mouseY) }
+    }
+    override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (super.mouseClicked(mouseX, mouseY, button)) return true
+        if (button == 0) data.config.places.forEachIndexed { index, place ->
+            val x = left + (place.x * (mapWidth - 1)).roundToInt(); val y = top + (place.y * (mapHeight - 1)).roundToInt()
+            if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) {
+                selected = index; page = index / rows; rebuildWidgets(); return true
+            }
         }
-        g.drawCenteredString(font, hint, width / 2, top + mapHeight + 21, 0xA9C4BA)
-        hover?.let { g.renderTooltip(font, it, mouseX, mouseY) }
+        return false
+    }
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
+        if (mouseX >= side && mouseX <= right && mouseY >= iy && mouseY <= bottom - 31 && verticalAmount != 0.0) {
+            page = (page + if (verticalAmount > 0) -1 else 1).coerceIn(0, pageCount - 1); rebuildWidgets(); return true
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
     }
 }

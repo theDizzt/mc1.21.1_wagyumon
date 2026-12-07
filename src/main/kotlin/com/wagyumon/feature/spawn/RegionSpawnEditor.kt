@@ -80,7 +80,7 @@ object RegionSpawnEditor {
     }
 
     private fun table(root: JsonObject, id: String): JsonObject {
-        require(RegionConfigFile.read().regions.any { it.id == id }) { "regions.json에 없는 영역입니다: $id" }
+        require(RegionConfigFile.read().regions.any { it.id == id }) { "region.json에 없는 영역입니다: $id" }
         val regions = root.getAsJsonObject("regions") ?: JsonObject().also { root.add("regions", it) }
         // New tables add to vanilla spawning until an administrator explicitly enables replacement.
         return regions.getAsJsonObject(id) ?: JsonObject().also {

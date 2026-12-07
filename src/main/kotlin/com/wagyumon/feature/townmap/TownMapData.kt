@@ -28,7 +28,8 @@ data class TownMapConfig(
 }
 
 data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visited: Set<String>,
-                          val imageSize: Int, val imageWidth: Int, val imageHeight: Int, val hash: String) : CustomPacketPayload {
+                          val imageSize: Int, val imageWidth: Int, val imageHeight: Int, val hash: String,
+                          val flyTargets: Set<String> = emptySet(), val flyReason: String = "") : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
         val TYPE = WagyumonNetwork.type<TownMapPayload>("town_map")
@@ -43,12 +44,15 @@ data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visite
                 require(size in 0..MAP_IMAGE_LIMIT)
                 require(if (size == 0) width == 0 && height == 0 && hash.isEmpty() else
                     width in 1..2048 && height in 1..2048 && hash.matches(Regex("[a-f0-9]{64}")))
-                return TownMapPayload(token, config, visited, size, width, height, hash)
+                val flyCount = buf.readVarInt(); require(flyCount in 0..256)
+                val targets = List(flyCount) { buf.readUtf(64) }.toSet()
+                return TownMapPayload(token, config, visited, size, width, height, hash, targets, buf.readUtf(512))
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapPayload) {
                 buf.writeUUID(value.token); buf.writeUtf(gson.toJson(value.config), 262144)
                 buf.writeVarInt(value.visited.size); value.visited.forEach { buf.writeUtf(it, 64) }
                 buf.writeVarInt(value.imageSize); buf.writeVarInt(value.imageWidth); buf.writeVarInt(value.imageHeight); buf.writeUtf(value.hash, 64)
+                buf.writeVarInt(value.flyTargets.size); value.flyTargets.forEach { buf.writeUtf(it, 64) }; buf.writeUtf(value.flyReason, 512)
             }
         }
     }

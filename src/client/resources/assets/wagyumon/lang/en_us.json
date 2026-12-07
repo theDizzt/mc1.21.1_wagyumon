@@ -1,4 +1,9 @@
 {
+  "block.wagyumon.fountain_nozzle": "Fountain Nozzle (Vertical)",
+  "block.wagyumon.waterfall_mist": "Waterfall Mist Emitter",
+  "key.categories.wagyumon": "Wagyumon",
+  "key.wagyumon.town_map": "Open Town Map",
+  "key.wagyumon.player_stats": "Open Player Statistics",
   "item.wagyumon.technical_machine": "Technical Machine",
   "item.wagyumon.tm_editor": "TM Editor",
   "item.wagyumon.tm_case": "TM Case",
@@ -14,5 +19,11 @@
   "cobblemon.ui.pokedex.region.hoehwa_a": "Hoehwa A",
   "cobblemon.ui.pokedex.region.hoehwa_b": "Hoehwa B",
   "block.wagyumon.pole_sign": "Wild Zone Advertising Pole Sign",
-  "block.wagyumon.sign_board": "Raised Sign Board"
+  "block.wagyumon.sign_board": "Raised Sign Board",
+  "block.wagyumon.fountain_arc": "Fountain Nozzle (Arc)",
+  "block.wagyumon.fountain_multi": "Fountain Nozzle (Multi-Jet)",
+  "block.wagyumon.fountain_musical": "Musical Fountain",
+  "block.wagyumon.fountain_magikarp": "Magikarp Fountain Statue",
+  "block.wagyumon.fountain_rayquaza": "Rayquaza Fountain Statue",
+  "block.wagyumon.pokemon_statue": "Pokémon Statue"
 }

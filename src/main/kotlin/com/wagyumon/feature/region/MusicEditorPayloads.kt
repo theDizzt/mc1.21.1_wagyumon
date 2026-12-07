@@ -10,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 /*
  * 음악 편집기 패킷 (관리자 전용).
  *  서버 → 클라  MusicEditorDataPayload    : 곡 목록 / 배틀 음악 / 지역별 음악 / 음원 파일 목록 + 처리 결과
- *  클라 → 서버  MusicEditorSavePayload    : 전체 저장 (music.json + regions.json 의 music 칸) 후 다시 불러오기
+ *  클라 → 서버  MusicEditorSavePayload    : 전체 저장 (music.json + region.json 의 music 칸) 후 다시 불러오기
  *  클라 → 서버  MusicEditorPreviewPayload : 저장된 곡 미리듣기 (빈 문자열 = 정지)
  */
 

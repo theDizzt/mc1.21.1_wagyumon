@@ -51,7 +51,7 @@ object RegionModule : WagyumonModule {
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
-    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear(); RegionEditor.clear() }
+    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); lookupActive = false; revision++ }
 
     /** Also called after the module is disabled so existing client music is released. */
     override fun onDisabled() {
@@ -75,10 +75,11 @@ object RegionModule : WagyumonModule {
                 ServerAudioLibrary.reload(if (it.enabled && it.musicEnabled && ModuleManager.isEnabled(this)) it.tracks else emptyList())
             }
         } catch (e: Exception) {
-            Wagyumon.LOGGER.error("regions.json 로드 실패: 기존 영역/음악 설정 유지", e)
+            Wagyumon.LOGGER.error("region.json 로드 실패: 기존 영역/음악 설정 유지", e)
             return false
         }
         config = next
+        revision++
         // Explicit priorities reproduce the last-matching-command-wins legacy order.
         // The id tie-breaker makes equal priorities independent of JSON ordering.
         ordered = next.regions.sortedWith(compareByDescending<RegionDefinition> { it.priority }.thenBy { it.id })
@@ -128,6 +129,8 @@ object RegionModule : WagyumonModule {
 
     /** Active definitions, highest priority first. Empty while the region system is off. */
     fun definitions(): List<RegionDefinition> = if (lookupActive) ordered else emptyList()
+    var revision: Long = 0; private set
+    fun townMapConfig() = config.townMap
 
     /**
      * Regions containing a position, highest priority first, tested as if a player stood there

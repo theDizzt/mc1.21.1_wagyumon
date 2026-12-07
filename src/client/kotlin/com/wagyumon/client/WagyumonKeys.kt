@@ -1,0 +1,27 @@
+package com.wagyumon.client
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper
+import net.minecraft.client.KeyMapping
+import org.lwjgl.glfw.GLFW
+
+/** Reuse the existing server commands, including their permissions and module checks. */
+object WagyumonKeys {
+    fun register() {
+        val townMap = KeyBindingHelper.registerKeyBinding(KeyMapping("key.wagyumon.town_map", GLFW.GLFW_KEY_U, "key.categories.wagyumon"))
+        val stats = KeyBindingHelper.registerKeyBinding(KeyMapping("key.wagyumon.player_stats", GLFW.GLFW_KEY_I, "key.categories.wagyumon"))
+        var cooldown = 0
+        ClientTickEvents.END_CLIENT_TICK.register { client ->
+            var openMap = false
+            var openStats = false
+            // Drain clicks even while typing so they cannot open a screen after chat closes.
+            while (townMap.consumeClick()) openMap = true
+            while (stats.consumeClick()) openStats = true
+            if (cooldown > 0) cooldown--
+            if (client.player != null && client.level != null && client.screen == null && cooldown == 0) {
+                val command = if (openMap) "wm townmap" else if (openStats) "wm stats" else null
+                if (command != null) { client.connection?.sendCommand(command); cooldown = 10 }
+            }
+        }
+    }
+}

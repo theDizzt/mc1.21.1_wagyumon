@@ -4,6 +4,9 @@ import com.wagyumon.feature.polesign.PoleSigns;
 import com.wagyumon.feature.polesign.PoleSignBlock;
 import com.wagyumon.feature.polesign.PoleSignBlockEntity;
 import com.wagyumon.feature.signboard.SignBoardEntity;
+import com.wagyumon.feature.signboard.SignBoards;
+import com.wagyumon.feature.statue.StatueBlock;
+import com.wagyumon.feature.statue.StatueBlockEntity;
 import com.wagyumon.feature.region.RegionEditor;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -51,6 +54,17 @@ public final class EditorTools {
             if (player instanceof ServerPlayer admin && allowed(admin)) tool.block(admin, hit.getBlockPos());
             return InteractionResult.SUCCESS;
         });
+        // OP (level 2) in creative mode: right-clicking an editable block opens its menu without a tool.
+        // Sneaking keeps vanilla behaviour so blocks can still be placed against it. Both sides decide
+        // identically (permission level is synced to the client), so the click is sent and handled once.
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (hand != InteractionHand.MAIN_HAND || !player.isCreative() || player.isShiftKeyDown() || !player.hasPermissions(2)) {
+                return InteractionResult.PASS;
+            }
+            if (!editable(level.getBlockState(hit.getBlockPos()))) return InteractionResult.PASS;
+            if (player instanceof ServerPlayer admin) openBlockMenu(admin, hit.getBlockPos());
+            return InteractionResult.SUCCESS;
+        });
     }
 
     public static void registerTab() {
@@ -82,6 +96,53 @@ public final class EditorTools {
     private static String at(ServerPlayer player, BlockPos pos, String command) {
         return "/execute in " + player.level().dimension().location() + " run wm " + command + " "
                 + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " ";
+    }
+    private static boolean editable(net.minecraft.world.level.block.state.BlockState state) {
+        return state.is(PoleSigns.BLOCK) || state.is(SignBoards.BLOCK) || state.getBlock() instanceof StatueBlock;
+    }
+    /** Edit menu for a pole sign, sign board or statue at pos. Returns false when nothing editable is there. */
+    private static boolean openBlockMenu(ServerPlayer player, BlockPos pos) {
+        var level = player.serverLevel();
+        if (level.getBlockState(pos).is(PoleSigns.BLOCK)) {
+            BlockPos base = pos.below(level.getBlockState(pos).getValue(PoleSignBlock.PART));
+            if (!(level.getBlockEntity(base) instanceof PoleSignBlockEntity sign)) return false;
+            title(player, "폴사인 " + sign.number());
+            String command = at(player, base, "polesign");
+            option(player, "와일드존 번호", command + "number " + sign.number());
+            option(player, "광고 간격(초)", command + "interval " + sign.intervalSeconds());
+            option(player, "광고 리소스 목록 입력", command + "banners ");
+            option(player, "config 폴더 광고 사용", command + "reset");
+            return true;
+        }
+        if (level.getBlockEntity(pos) instanceof SignBoardEntity sign) {
+            title(player, "간판 디자인: " + sign.design());
+            option(player, "디자인 목록", "/wm signboard list");
+            option(player, "디자인 ID 입력", at(player, pos, "signboard"));
+            return true;
+        }
+        if (level.getBlockEntity(pos) instanceof StatueBlockEntity statue) {
+            statueMenu(player, pos, statue);
+            return true;
+        }
+        return false;
+    }
+    private static void statueMenu(ServerPlayer player, BlockPos pos, StatueBlockEntity s) {
+        title(player, "포켓몬 석상: " + s.species());
+        String c = at(player, pos, "statue");
+        option(player, "포켓몬", c + "species " + s.species().replace("cobblemon:", ""));
+        option(player, "특성(폼·이로치 등 aspects, 쉼표 구분, 비우기=none)", c + "aspects " + (s.aspects().isEmpty() ? "none" : s.aspects()));
+        option(player, "자세 " + String.join("/", StatueBlockEntity.POSES), c + "pose " + s.pose());
+        option(player, "재질 " + String.join("/", StatueBlockEntity.MATERIALS), c + "material " + s.material());
+        option(player, "크기", c + "scale " + s.scale());
+        option(player, "회전: 방향 앞뒤기울기 좌우기울기", c + "rotation " + s.yaw() + " " + s.pitch() + " " + s.roll());
+        option(player, "나를 바라보게", c + "face");
+        option(player, "위치 보정 x y z", c + "offset " + s.offsetX() + " " + s.offsetY() + " " + s.offsetZ());
+        option(player, "움직임 " + (s.animated() ? "켜짐" : "꺼짐"), c + "animated " + !s.animated());
+        boolean pedestal = player.serverLevel().getBlockState(pos).getValue(StatueBlock.PEDESTAL);
+        option(player, "받침대 " + (pedestal ? "보임" : "숨김"), c + "pedestal " + !pedestal);
+        option(player, "물줄기 " + (s.jet() ? "켜짐" : "꺼짐"), c + "jet " + !s.jet());
+        option(player, "물줄기 시작점 오른쪽 위 앞", c + "jetorigin " + s.jetX() + " " + s.jetY() + " " + s.jetZ());
+        option(player, "물줄기 각도 세기", c + "jetaim " + s.jetPitch() + " " + s.jetPower());
     }
     private static void trainerMenu(ServerPlayer player, String id) {
         com.wagyumon.feature.trainer.TrainerEditorUi.open(player, id);
@@ -128,19 +189,9 @@ public final class EditorTools {
             if (kind == 0) {
                 RegionEditor.INSTANCE.select(player, pos, player.isShiftKeyDown());
                 menu(player);
-            } else if (kind == 2 && level.getBlockState(pos).is(PoleSigns.BLOCK)) {
-                BlockPos base = pos.below(level.getBlockState(pos).getValue(PoleSignBlock.PART));
-                if (!(level.getBlockEntity(base) instanceof PoleSignBlockEntity sign)) return;
-                title(player, "폴사인 " + sign.number());
-                String command = at(player, base, "polesign");
-                option(player, "와일드존 번호", command + "number " + sign.number());
-                option(player, "광고 간격(초)", command + "interval " + sign.intervalSeconds());
-                option(player, "광고 리소스 목록 입력", command + "banners ");
-                option(player, "config 폴더 광고 사용", command + "reset");
-            } else if (kind == 3 && level.getBlockEntity(pos) instanceof SignBoardEntity sign) {
-                title(player, "간판 디자인: " + sign.design());
-                option(player, "디자인 목록", "/wm signboard list");
-                option(player, "디자인 ID 입력", at(player, pos, "signboard"));
+            } else if ((kind == 2 && level.getBlockState(pos).is(PoleSigns.BLOCK))
+                    || (kind == 3 && level.getBlockEntity(pos) instanceof SignBoardEntity)) {
+                openBlockMenu(player, pos);
             } else menu(player);
         }
     }

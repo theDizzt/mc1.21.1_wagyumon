@@ -71,7 +71,7 @@ object RegionSpawnModule : WagyumonModule {
         spawnRegions = emptyList<RegionDefinition>() to emptyList()
         val known = RegionModule.definitions().map { it.id }.toSet()
         val unknown = next.tables.keys - known
-        if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_spawns.json: regions.json 에 없는(또는 비활성) 영역 {}", unknown)
+        if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_spawns.json: region.json 에 없는(또는 비활성) 영역 {}", unknown)
         Wagyumon.LOGGER.info("영역 스폰 {}개 영역 / {}개 항목 로드 (활성: {})",
             next.tables.size, next.tables.values.sumOf { it.details.size }, next.enabled)
         return null

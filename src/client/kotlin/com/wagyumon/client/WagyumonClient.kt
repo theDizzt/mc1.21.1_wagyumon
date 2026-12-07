@@ -19,11 +19,17 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
         WagyumonFonts.register()
+        com.wagyumon.client.water.WaterEffectParticles.register()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
             com.wagyumon.feature.polesign.PoleSigns.ENTITY,
             { context -> com.wagyumon.client.polesign.PoleSignRenderer(context) }
         )
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
+            com.wagyumon.feature.statue.Statues.ENTITY,
+            { context -> com.wagyumon.client.statue.StatueRenderer(context) }
+        )
         WagyumonClientNetwork.register()
+        WagyumonKeys.register()
         com.wagyumon.client.tm.TmClient.register()
         com.wagyumon.client.trainer.TrainerClient.register()
         com.wagyumon.client.trainer.TrainerEditorClient.register()

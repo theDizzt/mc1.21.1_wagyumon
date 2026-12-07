@@ -1,6 +1,5 @@
 package com.wagyumon.feature.townmap
 
-import com.google.gson.GsonBuilder
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.Wagyumon
 import com.wagyumon.core.Messages
@@ -31,7 +30,6 @@ import java.util.UUID
 
 object TownMapModule : WagyumonModule {
     override val id = "town_map"
-    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
     private var config = TownMapConfig()
     private var image = byteArrayOf()
     private var imageWidth = 0
@@ -42,6 +40,7 @@ object TownMapModule : WagyumonModule {
     private val opened = mutableMapOf<UUID, Int>()
 
     override fun onInitialize() {
+        TownMapFlight.register()
         Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("town_map"), object : Item(Item.Properties().stacksTo(1)) {
             override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
                 if (player is ServerPlayer) open(player)
@@ -65,19 +64,17 @@ object TownMapModule : WagyumonModule {
     override fun onServerStarted(server: MinecraftServer) { reload() }
     override fun onReload() { reload() }
     override fun onDisabled() {
+        TownMapFlight.clear()
         pending.clear(); opened.clear(); image = byteArrayOf(); config = TownMapConfig()
         imageWidth = 0; imageHeight = 0; hash = ""
     }
     override fun onServerStopping(server: MinecraftServer) { onDisabled(); image = byteArrayOf(); config = TownMapConfig() }
-    override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid); opened.remove(player.uuid) }
+    override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid); opened.remove(player.uuid); TownMapFlight.leave(player) }
 
     private fun reload(): Boolean = try {
         val directory = ConfigManager.configDir.resolve("townmap")
         Files.createDirectories(directory)
-        val file = directory.resolve("map.json")
-        if (!Files.exists(file)) Files.newBufferedWriter(file).use { gson.toJson(TownMapConfig(), it) }
-        require(Files.size(file) <= 256 * 1024) { "map.json 최대 256 KiB" }
-        val next = Files.newBufferedReader(file).use { gson.fromJson(it, TownMapConfig::class.java) }.also { it.validate() }
+        val next = RegionModule.townMapConfig().also { it.validate() }
         val imageFile = directory.resolve("map.png")
         val bytes = if (Files.exists(imageFile)) {
             require(imageFile.toRealPath().parent == directory.toRealPath()) { "map.png는 townmap 폴더 안에 있어야 합니다." }
@@ -98,6 +95,7 @@ object TownMapModule : WagyumonModule {
         val nextHash = if (bytes.isEmpty()) "" else HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
         pending.clear()
+        TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
             runCatching { record(player, RegionModule.current(player).map { region -> region.id }) }
                 .onFailure { Wagyumon.LOGGER.warn("타운맵 방문 기록 갱신 실패: {}", player.uuid, it) }
@@ -108,13 +106,15 @@ object TownMapModule : WagyumonModule {
 
     private fun open(player: ServerPlayer): Int {
         if (!ModuleManager.isEnabled(this)) { Messages.error(player.createCommandSourceStack(), "타운맵이 꺼져 있습니다."); return 0 }
+        if (config != RegionModule.townMapConfig() && !reload()) return 0
         val tick = player.serverLevel().server.tickCount
         if (opened[player.uuid]?.let { tick - it < 20 } == true) return 0
         opened[player.uuid] = tick
         record(player, RegionModule.current(player).map { it.id })
         val visited = config.places.map { it.region }.filter { PlayerDataStore[player].flags["townmap.visited.$it"] == "true" }.toSet()
         val token = UUID.randomUUID()
-        if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash))) {
+        val flyTargets = TownMapFlight.open(player, token, config)
+        if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player)))) {
             Messages.error(player.createCommandSourceStack(), "타운맵을 표시하려면 클라이언트도 업데이트하세요."); return 0
         }
         if (image.isNotEmpty()) pending[player.uuid] = Transfer(token)
@@ -135,7 +135,7 @@ object TownMapModule : WagyumonModule {
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("townmap").executes { open(it.source.playerOrException) }
             .then(Commands.literal("reload").requires { it.hasPermission(2) }.executes {
-                if (reload()) { Messages.success(it.source, "타운맵을 다시 읽었습니다. 지도를 다시 열어 확인하세요."); 1 }
+                if (RegionModule.reloadDefinitions() && reload()) { Messages.success(it.source, "region.json과 타운맵을 다시 읽었습니다. 지도를 다시 열어 확인하세요."); 1 }
                 else { Messages.error(it.source, "타운맵 설정 오류. 서버 로그를 확인하세요."); 0 }
             }))
     }

@@ -12,6 +12,7 @@
     "BattleMoveTileMixin",
     "BattleOptionTileMixin",
     "BattleOverlayLayoutMixin",
+    "ClientLevelMarkerMixin",
     "EditBoxImeMixin",
     "FogRendererWeatherMixin",
     "FontPixelSnapMixin",

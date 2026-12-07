@@ -1,0 +1,53 @@
+package com.wagyumon.feature.water;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
+
+/** Client-only particle helpers shared by the nozzle blocks and the statue fountains. */
+public final class FountainEmitter {
+    /**
+     * Where an effect starts: above the block in air, or at the water surface when submerged
+     * (bounded scan of 12 blocks). NaN when the surface is too deep or covered.
+     */
+    public static double originY(Level level, BlockPos pos, boolean waterlogged, double dryY) {
+        if (!waterlogged) {
+            return level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty() ? dryY : Double.NaN;
+        }
+        BlockPos surface = pos.above();
+        int depth = 0;
+        while (level.getFluidState(surface).is(FluidTags.WATER) && depth++ < 12) surface = surface.above();
+        if (level.getFluidState(surface).is(FluidTags.WATER) || !level.getBlockState(surface).getCollisionShape(level, surface).isEmpty()) {
+            return Double.NaN;
+        }
+        return surface.getY() + 0.03;
+    }
+
+    public static void drop(Level level, RandomSource random, double x, double y, double z,
+            double vx, double vy, double vz, int color, float size) {
+        level.addParticle(new JetParticleOptions(color, size * (0.8F + random.nextFloat() * 0.45F)), x, y, z,
+                vx + (random.nextDouble() - 0.5) * 0.018,
+                vy + (random.nextDouble() - 0.5) * 0.018,
+                vz + (random.nextDouble() - 0.5) * 0.018);
+    }
+
+    /** A jet aimed by yaw (Minecraft entity convention: 0 = south) and elevation above the horizon. */
+    public static void aimed(Level level, RandomSource random, double x, double y, double z,
+            float yawDegrees, float pitchDegrees, double speed, int count, int color, float size) {
+        float yaw = yawDegrees * Mth.DEG_TO_RAD;
+        float pitch = pitchDegrees * Mth.DEG_TO_RAD;
+        double horizontal = Math.cos(pitch) * speed;
+        double vx = -Mth.sin(yaw) * horizontal;
+        double vz = Mth.cos(yaw) * horizontal;
+        double vy = Math.sin(pitch) * speed;
+        for (int i = 0; i < count; i++) {
+            // Stagger along the first tick of travel so a stream looks continuous rather than beaded.
+            double lead = random.nextDouble();
+            drop(level, random, x + vx * lead, y + vy * lead, z + vz * lead, vx, vy, vz, color, size);
+        }
+    }
+
+    private FountainEmitter() {}
+}

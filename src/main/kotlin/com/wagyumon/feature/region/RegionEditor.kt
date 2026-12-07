@@ -127,13 +127,13 @@ object RegionEditor {
             temporary = Files.createTempFile(path.parent, "regions-edit-", ".tmp")
             Files.write(temporary, bytes)
             require(Files.readAllBytes(path).contentEquals(before)) { "설정 파일이 변경되었습니다. 다시 시도하세요." }
-            Files.write(path.resolveSibling("regions.json.bak"), before)
+            Files.write(path.resolveSibling("region.json.bak"), before)
             Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             replaced = true
             check(RegionModule.reloadDefinitions()) { "적용에 실패했습니다. 서버 로그를 확인하세요." }
             Wagyumon.LOGGER.info("[영역 편집] {} 이(가) 영역 설정을 저장했습니다.", source.textName)
-            Messages.success(source, "영역을 저장하고 반영했습니다. regions.json.bak에 이전 설정을 보관했습니다." +
-                if (!next.enabled) " 영역 시스템은 꺼져 있습니다(regions.json enabled=false)." else "")
+            Messages.success(source, "영역을 저장하고 반영했습니다. region.json.bak에 이전 설정을 보관했습니다." +
+                if (!next.enabled) " 영역 시스템은 꺼져 있습니다(region.json enabled=false)." else "")
             return 1
         } catch (e: Exception) {
             if (replaced && original != null) {
@@ -141,8 +141,8 @@ object RegionEditor {
                     Files.write(path, original)
                     RegionModule.reloadDefinitions()
                 } catch (restore: Exception) {
-                    Wagyumon.LOGGER.error("[영역 편집] 이전 파일 복구 실패. regions.json.bak 확인 필요", restore)
-                    Messages.error(source, "이전 파일 복구 실패: regions.json.bak을 확인하세요.")
+                    Wagyumon.LOGGER.error("[영역 편집] 이전 파일 복구 실패. region.json.bak 확인 필요", restore)
+                    Messages.error(source, "이전 파일 복구 실패: region.json.bak을 확인하세요.")
                 }
             }
             Messages.error(source, "영역 편집 실패: ${e.message}")

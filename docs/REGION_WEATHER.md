@@ -1,8 +1,8 @@
 # 영역별 날씨
 
-`regions.json` 의 영역마다 날씨를 정합니다. 설정 파일은 서버의 `config/wagyumon/region_weather.json` 입니다 (없으면 빈 설정으로 만들어집니다).
+`region.json` 의 영역마다 날씨를 정합니다. 설정 파일은 서버의 `config/wagyumon/region_weather.json` 입니다 (없으면 빈 설정으로 만들어집니다).
 
-영역 시스템(`regions.json` 의 `enabled`)이 켜져 있어야 동작합니다.
+영역 시스템(`region.json` 의 `enabled`)이 켜져 있어야 동작합니다.
 
 ## 예시
 
@@ -25,7 +25,7 @@
 | 키 | 설명 |
 |---|---|
 | `cycleMinutes` | 순환 날씨를 다시 뽑는 간격(분, 실제 시간). 영역마다 따로 정할 수도 있음. 기본 20, 1~1440 |
-| `regions` 의 키 | `regions.json` 의 영역 `id` |
+| `regions` 의 키 | `region.json` 의 영역 `id` |
 | `fixed` | **고정**: 항상 이 날씨 |
 | `weights` | **확률 순환**: 날씨별 비율. `cycleMinutes` 마다 이 비율로 다시 뽑음 (같은 날씨가 다시 나올 수 있음) |
 

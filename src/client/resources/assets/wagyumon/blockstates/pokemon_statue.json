@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "pedestal=true": {
+      "model": "wagyumon:block/pokemon_statue"
+    },
+    "pedestal=false": {
+      "model": "wagyumon:block/pokemon_statue_hidden"
+    }
+  }
+}

@@ -1,8 +1,8 @@
 # 영역별 야생 포켓몬 스폰
 
-`regions.json` 의 영역마다 등장하는 야생 포켓몬을 정합니다. 설정 파일은 서버의 `config/wagyumon/region_spawns.json` 입니다 (없으면 빈 설정으로 만들어집니다).
+`region.json` 의 영역마다 등장하는 야생 포켓몬을 정합니다. 설정 파일은 서버의 `config/wagyumon/region_spawns.json` 입니다 (없으면 빈 설정으로 만들어집니다).
 
-영역 시스템(`regions.json` 의 `enabled`)이 켜져 있어야 동작합니다.
+영역 시스템(`region.json` 의 `enabled`)이 켜져 있어야 동작합니다.
 
 ## 예시
 
@@ -29,7 +29,7 @@
 
 | 키 | 설명 |
 |---|---|
-| `regions` 의 키 | `regions.json` 의 영역 `id` (예: `zone02`) |
+| `regions` 의 키 | `region.json` 의 영역 `id` (예: `zone02`) |
 | `replaceDefault` | `true`(기본): 이 영역 안에서는 이 목록의 포켓몬만 스폰. Cobblemon·애드온 모드의 기본 야생 스폰은 막음.<br>`false`: 기본 스폰은 그대로 두고 이 목록을 더함 |
 | `spawns` | 스폰 항목 목록 |
 

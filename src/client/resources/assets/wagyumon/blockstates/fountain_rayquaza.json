@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "pedestal=true": {
+      "model": "wagyumon:block/fountain_rayquaza"
+    },
+    "pedestal=false": {
+      "model": "wagyumon:block/fountain_rayquaza_hidden"
+    }
+  }
+}

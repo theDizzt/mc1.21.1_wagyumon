@@ -17,8 +17,8 @@ import java.nio.file.StandardCopyOption
 /**
  * 관리자용 음악 편집기 (서버 쪽). `/wagyumon music edit` 로 연다.
  *
- * 저장하면 music.json (곡 목록·배틀 음악) 과 regions.json 의 각 지역 "music" 칸만 고쳐 쓰고 바로 다시 불러온다.
- * regions.json 의 다른 칸(모양, 우선순위, properties 등)은 건드리지 않는다. 쓰기 전에 .bak 으로 백업하고,
+ * 저장하면 music.json (곡 목록·배틀 음악) 과 region.json 의 각 지역 "music" 칸만 고쳐 쓰고 바로 다시 불러온다.
+ * region.json 의 다른 칸(모양, 우선순위, properties 등)은 건드리지 않는다. 쓰기 전에 .bak 으로 백업하고,
  * 다시 불러오기에 실패하면 백업으로 되돌린다.
  */
 object MusicEditor {
@@ -49,7 +49,7 @@ object MusicEditor {
             RegionConfigFile.read()
         } catch (e: Exception) {
             return WagyumonNetwork.send(admin, MusicEditorDataPayload(emptyList(), com.wagyumon.feature.music.BattleMusicConfig(), emptyList(),
-                emptyList(), emptyList(), false, "music.json / regions.json 을 읽지 못했습니다: ${e.message}", false))
+                emptyList(), emptyList(), false, "music.json / region.json 을 읽지 못했습니다: ${e.message}", false))
         }
         val (good, bad) = audioFiles()
         return WagyumonNetwork.send(admin, MusicEditorDataPayload(
@@ -83,7 +83,7 @@ object MusicEditor {
         }
         val unknownRegions = payload.regionMusic.keys - current.regions.map { it.id }.toSet()
         if (unknownRegions.isNotEmpty()) {
-            open(admin, "없는 지역이 있습니다: ${unknownRegions.joinToString()} (다른 곳에서 regions.json 이 바뀌었을 수 있습니다)", false)
+            open(admin, "없는 지역이 있습니다: ${unknownRegions.joinToString()} (다른 곳에서 region.json 이 바뀌었을 수 있습니다)", false)
             return
         }
 

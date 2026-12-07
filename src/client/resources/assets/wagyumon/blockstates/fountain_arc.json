@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "wagyumon:block/fountain_arc"
+    },
+    "facing=east": {
+      "model": "wagyumon:block/fountain_arc",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "wagyumon:block/fountain_arc",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "wagyumon:block/fountain_arc",
+      "y": 270
+    }
+  }
+}

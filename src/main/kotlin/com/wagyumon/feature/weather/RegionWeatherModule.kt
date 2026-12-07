@@ -85,7 +85,7 @@ object RegionWeatherModule : WagyumonModule {
         nextChange.clear()
         current = rules.mapValues { (_, rule) -> roll(rule, server.tickCount) }
         val unknown = rules.keys - RegionModule.definitions().map { it.id }.toSet()
-        if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_weather.json: regions.json 에 없는(또는 비활성) 영역 {}", unknown)
+        if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_weather.json: region.json 에 없는(또는 비활성) 영역 {}", unknown)
         Wagyumon.LOGGER.info("영역 날씨 {}개 영역 로드 (활성: {})", rules.size, parsed.enabled)
         server.playerList.players.forEach(::sync)
         return null
