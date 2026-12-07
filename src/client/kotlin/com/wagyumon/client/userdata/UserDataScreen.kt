@@ -313,7 +313,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         val state = if (d.online) "§a접속 중" else "§7오프라인"
         val title = "§l${d.name.ifEmpty { "(이름 기록 없음)" }}§r  $state" + if (d.readOnly) "  §c읽기 전용" else ""
         g.drawString(font, font.plainSubstrByWidth(title, rightWidth), x, 8, 0xFFFFFF)
-        g.drawString(font, font.plainSubstrByWidth("§7${d.uuid} · 첫 접속 ${time(d.firstJoin)} · 최근 ${time(d.lastSeen)}", rightWidth), x, 22, 0xFFFFFF)
+        g.drawString(font, font.plainSubstrByWidth("§7${d.uuid} · 첫 접속 ${time(d.firstJoin)} · 여행 시작 ${time(d.journeyStart)} · 최근 ${time(d.lastSeen)}", rightWidth), x, 22, 0xFFFFFF)
         g.drawString(font, (if (nickname != d.nickname) "§6" else "§f") + "닉네임", x, 45, 0xFFFFFF)
         g.drawString(font, "#", x + 186, 45, 0xA0A0A0)
         g.drawString(font, (if (tagInvalid()) "§c" else "§7") + "비우면 자동 배정", x + 250, 45, 0xFFFFFF)

@@ -67,6 +67,7 @@ data class UserDataDetailPayload(
     val readOnly: Boolean,
     val firstJoin: Long,
     val lastSeen: Long,
+    val journeyStart: Long,
     val nickname: String,
     val tag: Int,
     val stats: List<Pair<String, Long>>,
@@ -81,19 +82,19 @@ data class UserDataDetailPayload(
             override fun decode(buf: RegistryFriendlyByteBuf): UserDataDetailPayload {
                 val uuid = buf.readUUID(); val name = buf.readUtf(UserDataLimits.NAME)
                 val online = buf.readBoolean(); val readOnly = buf.readBoolean()
-                val firstJoin = buf.readLong(); val lastSeen = buf.readLong()
+                val firstJoin = buf.readLong(); val lastSeen = buf.readLong(); val journeyStart = buf.readLong()
                 val nickname = buf.readUtf(UserDataLimits.NAME); val tag = buf.readVarInt()
                 val statCount = buf.readVarInt(); require(statCount in 0..UserDataLimits.MAX_ENTRIES)
                 val stats = List(statCount) { buf.readUtf(UserDataLimits.KEY) to buf.readLong() }
                 val flagCount = buf.readVarInt(); require(flagCount in 0..UserDataLimits.MAX_ENTRIES)
                 val flags = List(flagCount) { buf.readUtf(UserDataLimits.KEY) to buf.readUtf(UserDataLimits.VALUE) }
-                return UserDataDetailPayload(uuid, name, online, readOnly, firstJoin, lastSeen, nickname, tag, stats, flags,
+                return UserDataDetailPayload(uuid, name, online, readOnly, firstJoin, lastSeen, journeyStart, nickname, tag, stats, flags,
                     buf.readUtf(UserDataLimits.MESSAGE), buf.readBoolean())
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: UserDataDetailPayload) {
                 buf.writeUUID(value.uuid); buf.writeUtf(value.name, UserDataLimits.NAME)
                 buf.writeBoolean(value.online); buf.writeBoolean(value.readOnly)
-                buf.writeLong(value.firstJoin); buf.writeLong(value.lastSeen)
+                buf.writeLong(value.firstJoin); buf.writeLong(value.lastSeen); buf.writeLong(value.journeyStart)
                 buf.writeUtf(value.nickname, UserDataLimits.NAME); buf.writeVarInt(value.tag)
                 buf.writeVarInt(value.stats.size); value.stats.forEach { buf.writeUtf(it.first, UserDataLimits.KEY); buf.writeLong(it.second) }
                 buf.writeVarInt(value.flags.size); value.flags.forEach { buf.writeUtf(it.first, UserDataLimits.KEY); buf.writeUtf(it.second, UserDataLimits.VALUE) }

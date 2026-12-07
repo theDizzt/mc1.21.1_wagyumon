@@ -46,6 +46,9 @@ object NicknameRegistry {
     }
 
     fun get(owner: UUID) = entries[owner]
+
+    /** NPC는 정의 ID에서 만든 고정 UUID(v3)로 유저(v4)와 같은 닉네임#태그 공간을 쓴다. 이름이 바뀌어도 태그는 가능하면 유지. */
+    fun npcOwner(kind: String, id: String): UUID = UUID.nameUUIDFromBytes("wagyumon:npc:$kind:$id".toByteArray(Charsets.UTF_8))
     fun reset() { path = null; entries = emptyMap() }
 
     fun assign(owner: UUID, raw: String): Entry {

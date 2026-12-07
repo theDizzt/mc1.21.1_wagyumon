@@ -74,11 +74,24 @@ object NicknameModule : WagyumonModule {
     }
 
     /** 닉네임은 그대로, #태그는 작은 글꼴(wagyumon:tag)과 흐린 색으로 표시한다. */
-    private fun nameComponent(entry: NicknameRegistry.Entry): Component =
+    fun nameComponent(entry: NicknameRegistry.Entry): Component =
         Component.literal(entry.name).append(
             Component.literal("#" + entry.tag.toString().padStart(4, '0'))
                 .withStyle { it.withColor(0x8A94A3).withFont(TAG_FONT) }
         ).withStyle { style -> style.withInsertion(MARKER) }
+
+    /**
+     * NPC 이름에 유저와 같은 닉네임#태그를 붙인다. 모듈이 꺼져 있거나 저장소 오류면 null (호출 측은 원래 이름을 쓴다).
+     * 태그는 DB에 저장되어 재시작 후에도 같다.
+     */
+    fun npcIdentity(kind: String, id: String, name: String): NicknameRegistry.Entry? {
+        if (!ModuleManager.isEnabled(this)) return null
+        val server = Wagyumon.server ?: return null
+        return try {
+            NicknameRegistry.load(server)
+            NicknameRegistry.assign(NicknameRegistry.npcOwner(kind, id), name)
+        } catch (e: Exception) { Wagyumon.LOGGER.error("NPC 닉네임 처리 실패: {}:{}", kind, id, e); null }
+    }
 
     private fun failure(player: ServerPlayer, error: Throwable) {
         Wagyumon.LOGGER.error("닉네임 처리 실패: {}", player.uuid, error)

@@ -7,6 +7,7 @@ import com.wagyumon.Wagyumon
 import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent
 import com.cobblemon.mod.common.api.events.pokemon.evolution.EvolutionCompleteEvent
+import com.cobblemon.mod.common.api.events.starter.StarterChosenEvent
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.core.Messages
@@ -37,6 +38,19 @@ object StatsModule : WagyumonModule {
         }
     }
     override fun onPlayerLeave(player: ServerPlayer) { playTicks.remove(player.uuid) }
+
+    /** 스타팅 포켓몬을 고른 순간을 여행 시작일로 한 번만 기록한다. */
+    override fun onStarterChosen(event: StarterChosenEvent) {
+        PlayerDataStore.edit(event.player) { if (it.journeyStart <= 0L) it.journeyStart = System.currentTimeMillis() }
+    }
+
+    /** 기능 도입 전에 이미 스타팅을 고른 유저는 첫 접속 시각으로 채운다. */
+    override fun onPlayerJoin(player: ServerPlayer) {
+        if (PlayerDataStore[player].journeyStart > 0L) return
+        val started = runCatching { Cobblemon.playerDataManager.getGenericData(player).starterSelected }
+            .onFailure { Wagyumon.LOGGER.warn("스타팅 선택 여부 조회 실패: {}", player.uuid, it) }.getOrDefault(false)
+        if (started) PlayerDataStore.edit(player) { it.journeyStart = it.firstJoin }
+    }
     override fun onDisabled() { playTicks.clear() }
     override fun onServerStopping(server: MinecraftServer) { playTicks.clear() }
 
@@ -102,7 +116,9 @@ object StatsModule : WagyumonModule {
             "진화" to StatKeys.EVOLUTIONS,
         ).map { (label, key) -> "$label: ${data.stat(key)}" }.toMutableList()
         val seconds = data.stat(StatKeys.PLAY_SECONDS)
-        rows.add(0, "플레이 시간: ${seconds / 3600}시간 ${seconds % 3600 / 60}분 ${seconds % 60}초")
+        rows.add(0, "여행 시작: " + if (data.journeyStart > 0L) java.time.format.DateTimeFormatter.ofPattern("yyyy.MM.dd")
+            .format(java.time.Instant.ofEpochMilli(data.journeyStart).atZone(java.time.ZoneId.systemDefault())) else "아직 시작하지 않음")
+        rows.add(1, "플레이 시간: ${seconds / 3600}시간 ${seconds % 3600 / 60}분 ${seconds % 60}초")
         try {
             // Read Cobblemon's persisted knowledge without adding records or reconstructing party/PC history.
             val records = Cobblemon.playerDataManager.getPokedexData(target).speciesRecords.values

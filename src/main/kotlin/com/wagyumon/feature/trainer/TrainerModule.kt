@@ -51,6 +51,11 @@ object TrainerModule : WagyumonModule {
     private var authorizedStart: Pair<UUID, UUID>? = null
     private fun trainerId(npc: NPCEntity): String? = npc.tags.firstOrNull { it.startsWith(TAG) }?.removePrefix(TAG)
     private fun active() = ModuleManager.isEnabled(this)
+    /** 트레이너도 유저처럼 이름#태그 (nicknames 모듈이 꺼져 있으면 이름만). */
+    private fun identity(t: TrainerDefinition) = com.wagyumon.feature.nickname.NicknameModule.npcIdentity("trainer", t.id, t.name)
+    private fun label(t: TrainerDefinition): Component =
+        identity(t)?.let(com.wagyumon.feature.nickname.NicknameModule::nameComponent) ?: Component.literal(t.name)
+    private fun display(t: TrainerDefinition): String = identity(t)?.display() ?: t.name
 
     override fun onInitialize() {
         TrainerEditorUi.register()
@@ -109,7 +114,7 @@ object TrainerModule : WagyumonModule {
         val t = definitions[trainerId(npc)] ?: run { TrainerPatrol.freeze(npc); return }
         if (npc.isRemoved || busy(npc)) return
         try {
-            TrainerNpcAccess.configure(npc, t.npcClass, t.name, t.skill)
+            TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
             if (appliedSkins[npc.uuid] != t.skinPlayer) {
                 if (t.skinPlayer.isEmpty()) npc.unloadTexture() else npc.loadTextureFromGameProfileName(t.skinPlayer)
                 appliedSkins[npc.uuid] = t.skinPlayer
@@ -161,7 +166,7 @@ object TrainerModule : WagyumonModule {
         if (status == null) com.wagyumon.feature.music.TrainerBattleMusic.prefetch(player, t.battleMusic)
         val rewarded = PlayerDataStore[player].flags["trainer.${t.id}.rewarded"] == "true"
         val rewardText = if (t.rewardOnce && rewarded) "첫 승리 보상 수령 완료" else if (t.rewardOnce) "첫 승리 보상 지급" else "승리마다 보상 지급"
-        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, t.name, t.dialogue,
+        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), t.dialogue,
                 status ?: "상대 파티 ${t.party.size}마리 · $rewardText", status == null))) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
@@ -209,7 +214,7 @@ object TrainerModule : WagyumonModule {
         val t = match.trainer // Snapshot: config changes during a battle do not change its reward.
         val won = event.winners.any { match.player in it.getPlayerUUIDs() } &&
             event.losers.filterIsInstance<NPCBattleActor>().any { it.npc.uuid == match.npc }
-        if (!won) { tell(player, "${t.name}: ${t.loseMessage}"); return }
+        if (!won) { tell(player, "${display(t)}: ${t.loseMessage}"); return }
         com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
         val data = PlayerDataStore[player]
         val giveReward = !t.rewardOnce || data.flags["trainer.${t.id}.rewarded"] != "true"
@@ -231,7 +236,7 @@ object TrainerModule : WagyumonModule {
             }
             if (t.experience > 0) player.giveExperiencePoints(t.experience)
         }
-        tell(player, "${t.name}: ${t.winMessage}")
+        tell(player, "${display(t)}: ${t.winMessage}")
         if (giveReward) tell(player, "승리 보상을 지급했습니다. 인벤토리가 가득 차면 발밑에 떨어집니다.")
     }
     override fun onServerTick(server: MinecraftServer) {
@@ -288,9 +293,9 @@ object TrainerModule : WagyumonModule {
                         val npc = NPCEntity(player.serverLevel())
                         npc.addTag(TAG + t.id)
                         npc.moveTo(player.x, player.y, player.z, player.yRot + 180f, 0f)
-                        TrainerNpcAccess.configure(npc, t.npcClass, t.name, t.skill)
+                        TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
                         if (player.serverLevel().addFreshEntity(npc)) {
-                            ctx.source.sendSuccess({ Component.literal("${t.name} 배치 완료. 현재 위치에 저장됩니다.") }, true); 1
+                            ctx.source.sendSuccess({ Component.literal("${display(t)} 배치 완료. 현재 위치에 저장됩니다.") }, true); 1
                         } else { ctx.source.sendFailure(Component.literal("NPC를 배치하지 못했습니다.")); 0 }
                     }
                 }))

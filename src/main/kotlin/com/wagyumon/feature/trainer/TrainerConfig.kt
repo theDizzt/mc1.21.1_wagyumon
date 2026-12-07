@@ -47,7 +47,7 @@ object TrainerConfig {
         val result = linkedMapOf<String, TrainerDefinition>()
         settings.trainers.forEach { t ->
             require(t.id.matches(Regex("[a-z0-9_-]{1,48}")) && t.id !in result) { "잘못되거나 중복된 트레이너 ID: ${t.id}" }
-            require(t.name.isNotBlank() && t.name.length <= 64) { "${t.id}: 이름 1~64자" }
+            require(com.wagyumon.feature.nickname.NicknameRegistry.valid(t.name)) { "${t.id}: 이름은 유저 닉네임 규칙(한글·문자·숫자·공백·_·-, 최대 32바이트, 양끝 공백 불가)을 따라야 합니다." }
             require(t.battleMusic.isEmpty() || t.battleMusic.matches(Regex("[a-z0-9_./-]{1,64}"))) { "${t.id}: 잘못된 배틀 음악 ID" }
             require(NPCClasses.getByIdentifier(ResourceLocation.parse(t.npcClass)) != null) { "${t.id}: 알 수 없는 NPC 클래스" }
             require(t.skinPlayer.isEmpty() || t.skinPlayer.matches(Regex("[A-Za-z0-9_]{3,16}"))) { "${t.id}: 스킨은 Minecraft 플레이어 이름" }

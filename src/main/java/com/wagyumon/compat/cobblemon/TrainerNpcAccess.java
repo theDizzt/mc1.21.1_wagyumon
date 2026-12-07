@@ -9,7 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Explicit boxed setters distinguish Cobblemon's per-NPC overrides from vanilla Entity flags. */
 public final class TrainerNpcAccess {
-    public static void configure(NPCEntity npc, String npcClass, String name, int skill) {
+    public static void configure(NPCEntity npc, String npcClass, Component name, int skill) {
         ResourceLocation id = ResourceLocation.parse(npcClass);
         var definition = NPCClasses.getByIdentifier(id);
         if (definition == null) throw new IllegalArgumentException("Unknown NPC class: " + id);
@@ -17,7 +17,7 @@ public final class TrainerNpcAccess {
             npc.setNpc(definition);
             npc.initialize(1);
         }
-        npc.setCustomName(Component.literal(name));
+        npc.setCustomName(name);
         npc.setCustomNameVisible(true);
         npc.setHideNameTag(false);
         npc.setSkill(Integer.valueOf(skill));

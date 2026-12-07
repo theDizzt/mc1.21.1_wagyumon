@@ -18,6 +18,8 @@ data class PlayerData(
     var lastKnownName: String = "",
     var firstJoin: Long = System.currentTimeMillis(),
     var lastSeen: Long = System.currentTimeMillis(),
+    /** 여행 시작(스타팅 포켓몬 선택) 시각. 0 = 아직 시작 전. 기능 도입 전 유저는 첫 접속 시각으로 채운다. */
+    var journeyStart: Long = 0L,
     var stats: MutableMap<String, Long> = linkedMapOf(),
     var flags: MutableMap<String, String> = linkedMapOf(),
 ) {

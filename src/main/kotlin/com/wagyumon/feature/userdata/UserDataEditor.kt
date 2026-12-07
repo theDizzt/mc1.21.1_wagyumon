@@ -119,6 +119,7 @@ object UserDataEditor {
                 readOnly = readOnly,
                 firstJoin = data.firstJoin,
                 lastSeen = data.lastSeen,
+                journeyStart = data.journeyStart,
                 nickname = nick?.name.orEmpty(),
                 tag = nick?.tag ?: 0,
                 stats = stats.take(UserDataLimits.MAX_ENTRIES),

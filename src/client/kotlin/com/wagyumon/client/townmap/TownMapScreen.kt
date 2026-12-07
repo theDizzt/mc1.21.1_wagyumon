@@ -25,6 +25,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private var flying = false
     private var flightTicks = 0
     private var flightMessage = ""
+    private var labels: List<MapLabel> = emptyList()
     private val pageCount get() = ((data.config.places.size + rows - 1) / rows).coerceAtLeast(1)
     override fun init() {
         fw = minOf(740, width - 12, ((height - 12) * 345.0 / 207).toInt()).coerceAtLeast(1)
@@ -40,6 +41,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         if (mapHeight > availableH) { mapHeight = availableH; mapWidth = (mapHeight * aspect).roundToInt().coerceIn(1, availableW) }
         left = ix + (availableW - mapWidth) / 2 + 2
         top = iy + 15 + (availableH - mapHeight) / 2
+        labels = mapLabels()
         rows = ((bottom - iy - 69) / 20).coerceAtLeast(1)
         page = page.coerceIn(0, pageCount - 1)
         data.config.places.drop(page * rows).take(rows).forEachIndexed { i, place ->
@@ -108,6 +110,36 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private fun text(g: GuiGraphics, value: String, x: Int, y: Int, maxWidth: Int, color: Int = 0xFFFFFF) {
         g.drawString(font, font.plainSubstrByWidth(value, maxWidth.coerceAtLeast(1)), x, y, color, false)
     }
+    private data class MapLabel(val index: Int, val text: String, val x: Int, val y: Int, val w: Int, val h: Int) {
+        fun overlap(other: MapLabel): Int =
+            (minOf(x + w, other.x + other.w) - maxOf(x, other.x)).coerceAtLeast(0) *
+                (minOf(y + h, other.y + other.h) - maxOf(y, other.y)).coerceAtLeast(0)
+    }
+    private fun mapLabels(): List<MapLabel> {
+        val labels = mutableListOf<MapLabel>()
+        val markers = data.config.places.mapIndexed { index, place ->
+            MapLabel(index, "", left + (place.x * (mapWidth - 1)).roundToInt() - 4,
+                top + (place.y * (mapHeight - 1)).roundToInt() - 4, 9, 9)
+        }
+        data.config.places.forEachIndexed { index, place ->
+            // Auto-added places may include a description after the name; keep route numbers visible.
+            val name = place.name.ifBlank { place.region }.substringBefore(" · ")
+            val label = font.plainSubstrByWidth(name, ((mapWidth - 4).coerceAtLeast(1) / 0.75f).toInt())
+            val w = (font.width(label) * 0.75f).roundToInt() + 4
+            val h = (font.lineHeight * 0.75f).roundToInt() + 2
+            val marker = markers[index]
+            val x = marker.x + 4; val y = marker.y + 4
+            val candidates = listOf(x - w / 2 to y + 6, x - w / 2 to y - h - 5,
+                x + 6 to y - h / 2, x - w - 5 to y - h / 2,
+                x - w / 2 to y + 6 + h, x - w / 2 to y - 5 - h * 2)
+            labels += candidates.map { (lx, ly) ->
+                MapLabel(index, label, lx.coerceIn(left, (left + mapWidth - w).coerceAtLeast(left)),
+                    ly.coerceIn(top, (top + mapHeight - h).coerceAtLeast(top)), w, h)
+            }.minBy { candidate -> labels.sumOf { candidate.overlap(it) } * 2 +
+                markers.sumOf { candidate.overlap(it) } }
+        }
+        return labels
+    }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
         text(g, title.string, ix + 3, iy - 12, side - ix - 6)
@@ -145,6 +177,21 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             text(g, label, x + 8, y, cell - 10, 0x173F50)
         }
         var hover: Component? = null
+        g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+        labels.sortedBy { it.index == selected }.forEach { label ->
+            g.fill(label.x, label.y, label.x + label.w, label.y + label.h,
+                if (label.index == selected) 0xEEFFF3B0.toInt() else 0xDDFAFFF4.toInt())
+            g.pose().pushPose()
+            g.pose().translate((label.x + 2).toFloat(), (label.y + 1).toFloat(), 0f)
+            g.pose().scale(0.75f, 0.75f, 1f)
+            g.drawString(font, label.text, 0, 0, 0x173F50, false)
+            g.pose().popPose()
+            if (mouseX >= label.x && mouseX < label.x + label.w && mouseY >= label.y && mouseY < label.y + label.h) {
+                val place = data.config.places[label.index]
+                hover = Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")
+            }
+        }
+        g.disableScissor()
         data.config.places.forEachIndexed { index, place ->
             val x = left + (place.x * (mapWidth - 1)).roundToInt(); val y = top + (place.y * (mapHeight - 1)).roundToInt()
             if (index == selected) g.fill(x - 4, y - 4, x + 5, y + 5, 0xFFFFFFA6.toInt())
@@ -179,6 +226,14 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             val x = left + (place.x * (mapWidth - 1)).roundToInt(); val y = top + (place.y * (mapHeight - 1)).roundToInt()
             if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) {
                 selected = index; page = index / rows; rebuildWidgets(); return true
+            }
+        }
+        if (button == 0 && mouseX >= left && mouseX < left + mapWidth && mouseY >= top && mouseY < top + mapHeight) {
+            val label = labels.sortedBy { it.index == selected }.lastOrNull {
+                mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
+            }
+            if (label != null) {
+                selected = label.index; page = selected / rows; rebuildWidgets(); return true
             }
         }
         return false
