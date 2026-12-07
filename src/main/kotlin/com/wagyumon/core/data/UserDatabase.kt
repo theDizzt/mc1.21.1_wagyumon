@@ -28,6 +28,10 @@ object UserDatabase {
                 s.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
                 s.execute("CREATE TABLE IF NOT EXISTS tm_case (uuid TEXT NOT NULL, number INTEGER NOT NULL CHECK(number BETWEEN 1 AND 9999), count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 9999), PRIMARY KEY(uuid,number))")
                 s.execute("CREATE TABLE IF NOT EXISTS badges (uuid TEXT NOT NULL, badge TEXT NOT NULL, earned_at INTEGER NOT NULL, source TEXT NOT NULL, PRIMARY KEY(uuid,badge))")
+                s.execute("CREATE TABLE IF NOT EXISTS tower_profile (uuid TEXT PRIMARY KEY, best INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0)")
+                s.execute("CREATE TABLE IF NOT EXISTS tower_runs (id TEXT PRIMARY KEY, uuid TEXT NOT NULL, wins INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, started_at INTEGER NOT NULL)")
+                s.execute("CREATE UNIQUE INDEX IF NOT EXISTS tower_active_player ON tower_runs(uuid) WHERE status='active'")
+                s.execute("CREATE TABLE IF NOT EXISTS tower_rewards (uuid TEXT NOT NULL, number INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(uuid,number))")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -67,6 +71,66 @@ object UserDatabase {
         }
     }
     data class PlayerRow(val uuid: UUID, val name: String, val lastSeen: Long)
+    data class TowerProfile(val best: Int, val wins: Long, val points: Long)
+    fun towerProfile(uuid: UUID): TowerProfile = db.prepareStatement("SELECT best,wins,points FROM tower_profile WHERE uuid=?").use {
+        it.setString(1, uuid.toString()); it.executeQuery().use { r -> if (r.next()) TowerProfile(r.getInt(1), r.getLong(2), r.getLong(3)) else TowerProfile(0, 0, 0) }
+    }
+    fun interruptTowerRuns() { db.createStatement().use { it.executeUpdate("UPDATE tower_runs SET status='interrupted' WHERE status='active'") } }
+    fun startTowerRun(uuid: UUID, run: UUID) {
+        db.prepareStatement("INSERT INTO tower_runs(id,uuid,status,started_at) VALUES (?,?,'active',?)").use {
+            it.setString(1, run.toString()); it.setString(2, uuid.toString()); it.setLong(3, System.currentTimeMillis()); it.executeUpdate()
+        }
+    }
+    fun finishTowerRun(run: UUID, reason: String) {
+        require(reason in setOf("lost", "quit", "interrupted", "complete"))
+        db.prepareStatement("UPDATE tower_runs SET status=? WHERE id=? AND status='active'").use {
+            it.setString(1, reason); it.setString(2, run.toString()); it.executeUpdate()
+        }
+    }
+    /** Expected-round update, records and rewards commit together; replay cannot credit twice. */
+    fun winTowerRound(uuid: UUID, run: UUID, round: Int, points: Int, rewards: Map<Int, Int>) = transaction {
+        require(round in 1..10000 && points in 0..100000 && rewards.size <= 16 && rewards.all { (n, c) -> n in 1..9999 && c in 1..999 })
+        val changed = db.prepareStatement("UPDATE tower_runs SET wins=? WHERE id=? AND uuid=? AND status='active' AND wins=?").use {
+            it.setInt(1, round); it.setString(2, run.toString()); it.setString(3, uuid.toString()); it.setInt(4, round - 1); it.executeUpdate()
+        }
+        if (changed == 0) {
+            val already = db.prepareStatement("SELECT wins FROM tower_runs WHERE id=? AND uuid=?").use {
+                it.setString(1, run.toString()); it.setString(2, uuid.toString()); it.executeQuery().use { r -> r.next() && r.getInt(1) >= round }
+            }
+            check(already) { "타워 도전 기록과 결과가 일치하지 않습니다." }
+        } else {
+            db.prepareStatement("INSERT INTO tower_profile(uuid,best,wins,points) VALUES (?,?,1,?) ON CONFLICT(uuid) DO UPDATE SET best=MAX(best,excluded.best),wins=wins+1,points=points+excluded.points").use {
+                it.setString(1, uuid.toString()); it.setInt(2, round); it.setInt(3, points); it.executeUpdate()
+            }
+            db.prepareStatement("INSERT INTO tower_rewards(uuid,number,count) VALUES (?,?,?) ON CONFLICT(uuid,number) DO UPDATE SET count=count+excluded.count").use { s ->
+                rewards.forEach { (number, count) -> s.setString(1, uuid.toString()); s.setInt(2, number); s.setInt(3, count); s.addBatch() }
+                s.executeBatch()
+            }
+        }
+    }
+    fun towerRewards(uuid: UUID): Map<Int, Long> = db.prepareStatement("SELECT number,count FROM tower_rewards WHERE uuid=? ORDER BY number").use {
+        it.setString(1, uuid.toString()); it.executeQuery().use { r -> buildMap { while (r.next()) put(r.getInt(1), r.getLong(2)) } }
+    }
+    /** Both mail and the TM case live in this DB, so claiming is one atomic transaction. */
+    fun claimTowerRewards(uuid: UUID, validNumbers: Set<Int>): Int = transaction {
+        val counts = tmCaseCounts(uuid).toMutableMap()
+        var moved = 0
+        towerRewards(uuid).forEach { (number, amount) ->
+            if (number in validNumbers && (number in counts || counts.size < 512)) {
+                val take = minOf(amount, (9999 - (counts[number] ?: 0)).toLong()).toInt()
+                if (take > 0) {
+                    counts[number] = (counts[number] ?: 0) + take; moved += take
+                    if (amount == take.toLong()) db.prepareStatement("DELETE FROM tower_rewards WHERE uuid=? AND number=?").use {
+                        it.setString(1, uuid.toString()); it.setInt(2, number); it.executeUpdate()
+                    } else db.prepareStatement("UPDATE tower_rewards SET count=count-? WHERE uuid=? AND number=?").use {
+                        it.setInt(1, take); it.setString(2, uuid.toString()); it.setInt(3, number); it.executeUpdate()
+                    }
+                }
+            }
+        }
+        if (moved > 0) saveTmCase(uuid, counts)
+        moved
+    }
     data class BadgeRecord(val id: String, val earnedAt: Long, val source: String)
     fun badges(uuid: UUID): List<BadgeRecord> = db.prepareStatement("SELECT badge,earned_at,source FROM badges WHERE uuid=? ORDER BY earned_at,badge").use { s ->
         s.setString(1, uuid.toString())

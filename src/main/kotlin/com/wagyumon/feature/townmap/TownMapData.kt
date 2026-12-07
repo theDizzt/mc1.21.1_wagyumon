@@ -10,7 +10,29 @@ import java.util.UUID
 
 const val MAP_IMAGE_LIMIT = 4 * 1024 * 1024
 const val MAP_CHUNK = 16 * 1024
-data class MapPlace(val region: String = "", val name: String = "", val x: Double = 0.5, val y: Double = 0.5)
+/** Map category shared by the server artwork and the client markers. `id` is the value stored in MapPlace.kind. */
+enum class MapKind(val id: String, val label: String, val color: Int) {
+    TOWN("town", "마을·도시", 0x4C74E0), MOUNTAIN("mountain", "산", 0xA86B3C),
+    FOREST("forest", "숲", 0x3E9A3E), ROUTE("route", "도로·와일드 존", 0xF3CF5B),
+    LANDMARK("landmark", "기타", 0xB596DE);
+    companion object {
+        fun of(id: String): MapKind? = entries.firstOrNull { it.id == id }
+        /** Same keyword rules the region classifier uses when `mapType` is not given. */
+        fun guess(name: String): MapKind {
+            val n = name.lowercase()
+            return when {
+                listOf("와일드", "도로", "게이트", "route", "wild").any { it in n } -> ROUTE
+                listOf("마을", "시티", "도시", "town", "city").any { it in n } -> TOWN
+                listOf("숲", "수림", "forest", "woods").any { it in n } -> FOREST
+                listOf("산", "봉우리", "고개", "mountain", "mount").any { it in n } -> MOUNTAIN
+                else -> LANDMARK
+            }
+        }
+    }
+}
+data class MapPlace(val region: String = "", val name: String = "", val x: Double = 0.5, val y: Double = 0.5,
+                    /** Filled by the server from the region; leave out in region.json. */
+                    val kind: String = "")
 data class TownMapConfig(
     val title: String = "타운맵", val dimension: String = "minecraft:overworld",
     val minX: Double = -2048.0, val maxX: Double = 2048.0,
@@ -26,7 +48,8 @@ data class TownMapConfig(
         require(requiredFlyBadges.size <= 32 && requiredFlyBadges.distinct().size == requiredFlyBadges.size &&
             requiredFlyBadges.all { it.matches(Regex("[a-z0-9_-]{1,48}")) }) { "공중날기 공통 필수 배지 ID를 확인하세요." }
         require(places.all { it.region.matches(Regex("[a-z0-9_./-]{1,64}")) && it.name.length <= 80 &&
-            it.x.isFinite() && it.y.isFinite() && it.x in 0.0..1.0 && it.y in 0.0..1.0 })
+            it.x.isFinite() && it.y.isFinite() && it.x in 0.0..1.0 && it.y in 0.0..1.0 &&
+            (it.kind.isEmpty() || MapKind.of(it.kind) != null) })
     }
 }
 

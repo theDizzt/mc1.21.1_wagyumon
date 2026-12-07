@@ -78,7 +78,6 @@ object TownMapModule : WagyumonModule {
         val directory = ConfigManager.configDir.resolve("townmap")
         Files.createDirectories(directory)
         val written = RegionModule.townMapConfig().also { it.validate() }
-        val next = withRegionPlaces(written).also { it.validate() }
         val imageFile = directory.resolve("map.png")
         var bytes = if (Files.exists(imageFile)) {
             require(imageFile.toRealPath().parent == directory.toRealPath()) { "map.png는 townmap 폴더 안에 있어야 합니다." }
@@ -96,6 +95,9 @@ object TownMapModule : WagyumonModule {
             try { require(decoded.width == width && decoded.height == height) { "지도 이미지 크기 불일치" } }
             finally { decoded.flush() }
         }
+        // map.png is aligned to the written bounds; without one the drawing is framed around the regions.
+        val framed = if (bytes.isEmpty()) TownMapArtwork.fit(written, RegionModule.allRegions()) else written
+        val next = withKinds(withRegionPlaces(framed)).also { it.validate() }
         bytes = TownMapArtwork.render(next, RegionModule.allRegions(), bytes)
         val renderedHeader = ByteBuffer.wrap(bytes)
         width = renderedHeader.getInt(16); height = renderedHeader.getInt(20)
@@ -141,6 +143,15 @@ object TownMapModule : WagyumonModule {
             MapPlace(region.id, label, x, y)
         }
         return map.copy(places = (map.places + added).take(256))
+    }
+
+    /** Marker style on the client follows the region's map category. */
+    private fun withKinds(map: TownMapConfig): TownMapConfig {
+        val regions = RegionModule.allRegions().associateBy { it.id }
+        return map.copy(places = map.places.map { place ->
+            val kind = regions[place.region]?.let { TownMapArtwork.kind(it) } ?: MapKind.guess(place.name)
+            place.copy(kind = kind.id)
+        })
     }
 
     private fun open(player: ServerPlayer): Int {

@@ -1,6 +1,8 @@
 package com.wagyumon.client.townmap
 
 import com.mojang.blaze3d.systems.RenderSystem
+import com.wagyumon.feature.townmap.MapKind
+import com.wagyumon.feature.townmap.MapPlace
 import com.wagyumon.feature.townmap.TownMapPayload
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.AbstractButton
@@ -14,6 +16,8 @@ import com.wagyumon.feature.townmap.TownFlyResult
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import kotlin.math.roundToInt
+
+private const val LABEL_SCALE = 0.7f
 
 class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal(data.config.title)) {
     private val device = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/gui/pokedex/pokedex_base_black.png")
@@ -115,30 +119,67 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             (minOf(x + w, other.x + other.w) - maxOf(x, other.x)).coerceAtLeast(0) *
                 (minOf(y + h, other.y + other.h) - maxOf(y, other.y)).coerceAtLeast(0)
     }
+    private fun kindOf(place: MapPlace) = MapKind.of(place.kind) ?: MapKind.guess(place.name)
+    private fun markerX(place: MapPlace) = left + (place.x * (mapWidth - 1)).roundToInt()
+    private fun markerY(place: MapPlace) = top + (place.y * (mapHeight - 1)).roundToInt()
+    private val labelRank = listOf(MapKind.TOWN, MapKind.LANDMARK, MapKind.MOUNTAIN, MapKind.FOREST, MapKind.ROUTE)
+
+    /**
+     * Towns get their names first, then landmarks, then routes. A name that would still cover another
+     * name is left out (the marker tooltip and the list still show it); the selected place always shows.
+     */
     private fun mapLabels(): List<MapLabel> {
         val labels = mutableListOf<MapLabel>()
-        val markers = data.config.places.mapIndexed { index, place ->
-            MapLabel(index, "", left + (place.x * (mapWidth - 1)).roundToInt() - 4,
-                top + (place.y * (mapHeight - 1)).roundToInt() - 4, 9, 9)
-        }
-        data.config.places.forEachIndexed { index, place ->
+        val places = data.config.places
+        val markers = places.mapIndexed { index, place -> MapLabel(index, "", markerX(place) - 4, markerY(place) - 4, 9, 9) }
+        val order = places.indices.sortedWith(compareBy({ it != selected }, { labelRank.indexOf(kindOf(places[it])) }))
+        order.forEach { index ->
+            val place = places[index]
             // Auto-added places may include a description after the name; keep route numbers visible.
             val name = place.name.ifBlank { place.region }.substringBefore(" · ")
-            val label = font.plainSubstrByWidth(name, ((mapWidth - 4).coerceAtLeast(1) / 0.75f).toInt())
-            val w = (font.width(label) * 0.75f).roundToInt() + 4
-            val h = (font.lineHeight * 0.75f).roundToInt() + 2
-            val marker = markers[index]
-            val x = marker.x + 4; val y = marker.y + 4
+            val label = font.plainSubstrByWidth(name, ((mapWidth - 4).coerceAtLeast(1) / LABEL_SCALE).toInt())
+            val w = (font.width(label) * LABEL_SCALE).roundToInt() + 3
+            val h = (font.lineHeight * LABEL_SCALE).roundToInt() + 1
+            val x = markerX(place); val y = markerY(place)
             val candidates = listOf(x - w / 2 to y + 6, x - w / 2 to y - h - 5,
-                x + 6 to y - h / 2, x - w - 5 to y - h / 2,
-                x - w / 2 to y + 6 + h, x - w / 2 to y - 5 - h * 2)
-            labels += candidates.map { (lx, ly) ->
+                x + 7 to y - h / 2, x - w - 6 to y - h / 2)
+            val best = candidates.map { (lx, ly) ->
                 MapLabel(index, label, lx.coerceIn(left, (left + mapWidth - w).coerceAtLeast(left)),
                     ly.coerceIn(top, (top + mapHeight - h).coerceAtLeast(top)), w, h)
-            }.minBy { candidate -> labels.sumOf { candidate.overlap(it) } * 2 +
-                markers.sumOf { candidate.overlap(it) } }
+            }.minBy { candidate -> labels.sumOf { candidate.overlap(it) } * 4 + markers.sumOf { candidate.overlap(it) } }
+            if (index == selected || labels.none { best.overlap(it) > 0 }) labels += best
         }
         return labels
+    }
+    private fun outlined(g: GuiGraphics, value: String, x: Int, y: Int, color: Int) {
+        for ((dx, dy) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) g.drawString(font, value, x + dx, y + dy, 0x1D3A4A, false)
+        g.drawString(font, value, x, y, color, false)
+    }
+    private fun marker(g: GuiGraphics, place: MapPlace, selectedNow: Boolean) {
+        val x = markerX(place); val y = markerY(place)
+        val visited = place.region in data.visited
+        val kind = kindOf(place)
+        val dim = 0xFF9AA8B0.toInt()
+        if (selectedNow) {
+            val ring = if ((ticks / 6) % 2 == 0) 0xFFFFE45C.toInt() else 0xFFFFFFFF.toInt()
+            g.fill(x - 6, y - 6, x + 7, y + 7, ring)
+        }
+        when (kind) {
+            MapKind.TOWN -> {
+                g.fill(x - 4, y - 4, x + 5, y + 5, 0xFF1D3A4A.toInt())
+                g.fill(x - 3, y - 3, x + 4, y + 4, 0xFFFFFFFF.toInt())
+                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) 0xFFE8473C.toInt() else dim)
+            }
+            MapKind.ROUTE -> {
+                g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF8A5A1E.toInt())
+                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) 0xFFF29B4B.toInt() else dim)
+            }
+            else -> {
+                g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF1D3A4A.toInt())
+                g.fill(x - 2, y - 2, x + 3, y + 3, 0xFFFFFFFF.toInt())
+                g.fill(x - 1, y - 1, x + 2, y + 2, if (visited) kind.color or 0xFF000000.toInt() else dim)
+            }
+        }
     }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
@@ -146,73 +187,76 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         text(g, "방문 ${data.config.places.count { it.region in data.visited }}/${data.config.places.size}", side + 3, iy - 12, right - side - 6)
         text(g, "타운맵", ix + 5, iy + 3, side - ix - 10)
         text(g, "장소 목록", side + 5, iy + 3, right - side - 10)
-        g.fill(left, top, left + mapWidth, top + mapHeight, 0xFF367E94.toInt())
+        g.fill(left - 2, top - 2, left + mapWidth + 2, top + mapHeight + 2, 0xFF1D3A4A.toInt())
+        g.fill(left, top, left + mapWidth, top + mapHeight, 0xFF7CC6E6.toInt())
         val texture = TownMapClient.texture(data)
         if (texture != null) {
             RenderSystem.enableBlend()
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
             g.blit(texture, left, top, mapWidth, mapHeight, 0f, 0f, data.imageWidth, data.imageHeight, data.imageWidth, data.imageHeight)
         } else {
-            for (i in 1..7) {
-                val x = left + mapWidth * i / 8; val y = top + mapHeight * i / 8
-                g.fill(x, top, x + 1, top + mapHeight, 0xFF4796A7.toInt())
-                g.fill(left, y, left + mapWidth, y + 1, 0xFF4796A7.toInt())
-            }
+            for (x in left until left + mapWidth step 6) g.fill(x, top, x + 1, top + mapHeight, 0xFF8FD0EC.toInt())
+            for (y in top until top + mapHeight step 6) g.fill(left, y, left + mapWidth, y + 1, 0xFF8FD0EC.toInt())
             val hint = when {
                 TownMapClient.failed(data) -> "지도 이미지 오류"
                 data.imageSize > 0 && ticks > 600 -> "전송 지연 · 다시 열어 주세요"
                 data.imageSize > 0 -> "지도를 불러오는 중…"
                 else -> "지역 안내 지도"
             }
-            text(g, hint, left + 4, top + 5, mapWidth - 8, 0xD8FFFF)
+            text(g, hint, left + 4, top + 5, mapWidth - 8, 0x1D3A4A)
         }
-        val legend = listOf("마을·도시" to 0x829DEB, "산" to 0xB99B70, "숲" to 0x58AD70,
-            "도로·와일드 존" to 0xFFF0BC, "기타" to 0xB6A0D4)
-        legend.forEachIndexed { index, (label, color) ->
+        MapKind.entries.forEachIndexed { index, kind ->
             val columns = if (index < 3) 3 else 2
             val cell = (side - ix - 8) / columns
             val x = ix + 4 + (if (index < 3) index else index - 3) * cell
             val y = bottom - 51 + (if (index < 3) 0 else 10)
-            g.fill(x, y + 1, x + 6, y + 7, color or 0xFF000000.toInt())
-            text(g, label, x + 8, y, cell - 10, 0x173F50)
+            g.fill(x - 1, y, x + 7, y + 8, 0xFF1D3A4A.toInt())
+            g.fill(x, y + 1, x + 6, y + 7, kind.color or 0xFF000000.toInt())
+            text(g, kind.label, x + 9, y, cell - 11, 0x173F50)
         }
         var hover: Component? = null
+        fun describe(place: MapPlace) = Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")
         g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+        // Markers under the names, the selected marker on top of its neighbours.
+        data.config.places.indices.sortedBy { it == selected }.forEach { index ->
+            val place = data.config.places[index]
+            marker(g, place, index == selected)
+            val x = markerX(place); val y = markerY(place)
+            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = describe(place)
+        }
         labels.sortedBy { it.index == selected }.forEach { label ->
-            g.fill(label.x, label.y, label.x + label.w, label.y + label.h,
-                if (label.index == selected) 0xEEFFF3B0.toInt() else 0xDDFAFFF4.toInt())
-            g.pose().pushPose()
-            g.pose().translate((label.x + 2).toFloat(), (label.y + 1).toFloat(), 0f)
-            g.pose().scale(0.75f, 0.75f, 1f)
-            g.drawString(font, label.text, 0, 0, 0x173F50, false)
-            g.pose().popPose()
-            if (mouseX >= label.x && mouseX < label.x + label.w && mouseY >= label.y && mouseY < label.y + label.h) {
-                val place = data.config.places[label.index]
-                hover = Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")
+            val place = data.config.places[label.index]
+            val color = when {
+                label.index == selected -> 0xFFE45C
+                place.region in data.visited -> 0xFFFFFF
+                else -> 0xC9D3D9
             }
+            g.pose().pushPose()
+            g.pose().translate((label.x + 1).toFloat(), (label.y + 1).toFloat(), 0f)
+            g.pose().scale(LABEL_SCALE, LABEL_SCALE, 1f)
+            outlined(g, label.text, 0, 0, color)
+            g.pose().popPose()
+            if (hover == null && mouseX >= label.x && mouseX < label.x + label.w && mouseY >= label.y && mouseY < label.y + label.h)
+                hover = describe(place)
         }
         g.disableScissor()
-        data.config.places.forEachIndexed { index, place ->
-            val x = left + (place.x * (mapWidth - 1)).roundToInt(); val y = top + (place.y * (mapHeight - 1)).roundToInt()
-            if (index == selected) g.fill(x - 4, y - 4, x + 5, y + 5, 0xFFFFFFA6.toInt())
-            g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF245167.toInt())
-            g.fill(x - 2, y - 2, x + 3, y + 3, if (place.region in data.visited) 0xFF80EBA9.toInt() else 0xFF97ADB7.toInt())
-            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")
-        }
         val player = minecraft?.player
         val c = data.config
         val position = if (player == null) "플레이어 없음" else if (player.level().dimension().location().toString() != c.dimension) "다른 차원에 있습니다." else {
             val px = (player.x - c.minX) / (c.maxX - c.minX); val pz = (player.z - c.minZ) / (c.maxZ - c.minZ)
             if (px in 0.0..1.0 && pz in 0.0..1.0) {
                 val x = left + (px * (mapWidth - 1)).roundToInt(); val y = top + (pz * (mapHeight - 1)).roundToInt()
-                g.fill(x - 4, y - 1, x + 5, y + 2, 0xFFFFD367.toInt())
-                g.fill(x - 1, y - 4, x + 2, y + 5, 0xFFFFD367.toInt())
+                g.fill(x - 5, y - 2, x + 6, y + 3, 0xFF1D3A4A.toInt())
+                g.fill(x - 2, y - 5, x + 3, y + 6, 0xFF1D3A4A.toInt())
+                val gold = if ((ticks / 10) % 2 == 0) 0xFFFFD367.toInt() else 0xFFFFF4C2.toInt()
+                g.fill(x - 4, y - 1, x + 5, y + 2, gold)
+                g.fill(x - 1, y - 4, x + 2, y + 5, gold)
                 "내 위치: X ${player.blockX} / Z ${player.blockZ}"
             } else "지도 밖: X ${player.blockX} / Z ${player.blockZ}"
         }
         val chosen = data.config.places.getOrNull(selected)
         val summary = flightMessage.takeIf { it.isNotEmpty() } ?: chosen?.let { "${it.name.ifBlank { it.region }} · ${if (it.region in data.visited) "방문함" else "미방문"}" }
-            ?: "초록: 방문 / 회색: 미방문 / 금색: 내 위치"
+            ?: "색 표시: 방문 / 회색: 미방문 / 금색 십자: 내 위치"
         text(g, summary, ix + 5, bottom - 25, right - ix - 124, 0x245167)
         text(g, position, ix + 5, bottom - 13, right - ix - 124, 0x245167)
         g.drawCenteredString(font, "${page + 1}/$pageCount", (side + right) / 2, bottom - 46, 0x245167)
