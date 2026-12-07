@@ -18,6 +18,8 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 
 기술머신 TM001~132, 개인 기술머신 케이스, 관리자 추가·편집 GUI 사용법은 [기술머신 안내](docs/TECHNICAL_MACHINES.md)를 참고하세요.
 
+실제 배틀의 기술 위력·명중률·PP는 관리자 명령 `/wm moves`에서 별도로 편집합니다. 저장·반영·기본값 복원·변경 내역과 서버 설정 파일은 [기술 스펙 편집 안내](docs/MOVE_SPECS.md)를 참고하세요.
+
 ## 빌드 / 실행
 
 JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).

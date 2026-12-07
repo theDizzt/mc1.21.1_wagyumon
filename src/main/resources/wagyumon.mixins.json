@@ -4,6 +4,10 @@
   "package": "com.wagyumon.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "MoveRegistryMixin",
+    "MoveTemplateRefreshMixin",
+    "MovePpLimitMixin",
+    "BattleRegistryAccessor",
     "PlayerListSaveInvoker",
     "PlayerNicknameMixin",
     "PlayerNicknameTabMixin",
