@@ -36,6 +36,7 @@ public final class EditorTools {
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("wagyumon", path); }
 
     public static void register() {
+        BlockForms.INSTANCE.register();
         for (int i = 0; i < IDS.length; i++) Registry.register(BuiltInRegistries.ITEM, id(IDS[i]), new Tool(i));
         // Register before trainer dialogue so the editor consumes the interaction first.
         UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
@@ -100,8 +101,12 @@ public final class EditorTools {
     private static boolean editable(net.minecraft.world.level.block.state.BlockState state) {
         return state.is(PoleSigns.BLOCK) || state.is(SignBoards.BLOCK) || state.getBlock() instanceof StatueBlock;
     }
-    /** Edit menu for a pole sign, sign board or statue at pos. Returns false when nothing editable is there. */
+    /**
+     * Edit GUI for a pole sign, sign board or statue at pos; the chat-click menu remains only as a
+     * fallback for clients that cannot show it. Returns false when nothing editable is there.
+     */
     private static boolean openBlockMenu(ServerPlayer player, BlockPos pos) {
+        if (BlockForms.open(player, pos)) return true;
         var level = player.serverLevel();
         if (level.getBlockState(pos).is(PoleSigns.BLOCK)) {
             BlockPos base = pos.below(level.getBlockState(pos).getValue(PoleSignBlock.PART));

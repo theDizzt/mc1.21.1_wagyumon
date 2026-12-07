@@ -119,14 +119,50 @@ object SignBoardLibrary : WagyumonModule {
                 val imageId = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(64)
                 if (imageId.isNotEmpty() && specs.none { it.id == imageId } && specs.size < 32) specs += Spec(id = imageId, image = name)
             }
-        val result = specs.mapNotNull { spec ->
-            try { rasterize(spec) } catch (e: Exception) {
-                Wagyumon.LOGGER.warn("간판 디자인 {} 제외: {}", spec.id, e.message); null
+        val result = specs.flatMap { spec ->
+            val base = try { rasterize(spec) } catch (e: Exception) {
+                Wagyumon.LOGGER.warn("간판 디자인 {} 제외: {}", spec.id, e.message); return@flatMap emptyList()
+            }
+            // Horizontal/vertical variants for blocks set to an orientation; skipped when identical to the base.
+            listOf(base) + listOf(true, false).mapNotNull { horizontal ->
+                val (variant, rotate) = oriented(spec, horizontal) ?: return@mapNotNull null
+                try { rasterize(variant, SignBoardEntity.variantId(spec.id, if (horizontal) "horizontal" else "vertical"), rotate) }
+                catch (e: Exception) { Wagyumon.LOGGER.warn("간판 디자인 {} {} 변형 제외: {}", spec.id, if (horizontal) "가로" else "세로", e.message); null }
             }
         }
         require(result.map { it.id }.distinct().size == result.size) { "간판 디자인 ID 중복" }
         return Loaded(signature, result)
     }
+    /** Base design ids (orientation variants excluded). */
+    fun designIds(): List<String> = designs.map { it.id }.filter { !it.contains('~') }
+
+    private fun codePoints(text: String) = text.codePoints().count()
+    /** True when the text reads top-to-bottom, one character per row. */
+    private fun verticalLayout(s: Spec): Boolean {
+        val lines = s.text.split('\n')
+        return (s.vertical && !s.text.contains('\n') && codePoints(s.text) > 1) || (lines.size > 1 && lines.all { codePoints(it) <= 1 })
+    }
+    /**
+     * The design re-shaped for a horizontal (wide) or vertical (tall) block. Text is laid out again in
+     * that direction; images are turned 90° (counter-clockwise for wide, so top-to-bottom text reads left-to-right).
+     * Returns null when the base design already has that orientation.
+     */
+    private fun oriented(s: Spec, horizontal: Boolean): Pair<Spec, Boolean>? {
+        val long = max(s.width, s.height); val short = min(s.width, s.height)
+        val w = if (horizontal) long else short; val h = if (horizontal) short else long
+        if (s.image.isNotEmpty()) {
+            val rotate = if (horizontal) s.width < s.height else s.width > s.height
+            return if (rotate) s.copy(width = w, height = h) to true else null
+        }
+        val vertical = verticalLayout(s)
+        if (horizontal && !vertical && s.width >= s.height) return null
+        if (!horizontal && vertical && s.width <= s.height) return null
+        val text = if (horizontal) {
+            if (vertical) s.text.replace("\n", "") else s.text
+        } else s.text.replace("\n", "")
+        return s.copy(width = w, height = h, vertical = !horizontal, text = text) to false
+    }
+
     private fun safeFile(folder: String, name: String): Path {
         val base = root.resolve(folder).toRealPath()
         val path = base.resolve(name).toRealPath()
@@ -137,7 +173,7 @@ object SignBoardLibrary : WagyumonModule {
         require(value.matches(Regex("#[a-fA-F0-9]{6}"))) { "색상은 #RRGGBB 형식" }
         return value.substring(1).toInt(16) or (0xFF shl 24)
     }
-    private fun rasterize(s: Spec): SignDesign {
+    private fun rasterize(s: Spec, id: String = s.id, rotate: Boolean = false): SignDesign {
         require(s.id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) { "ID는 문자/숫자/_/- 1~64자" }
         require(s.width in 0.25f..8f && s.height in 0.25f..8f && s.depth in 0.01f..0.5f) { "크기 0.25~8, 두께 0.01~0.5 블록" }
         val density = min(32f, 128f / max(s.width, s.height))
@@ -159,7 +195,10 @@ object SignBoardLibrary : WagyumonModule {
                             val source = reader.read(0)
                             try {
                                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-                                g.drawImage(source, 0, 0, width, height, null)
+                                if (rotate) {
+                                    g.translate(0.0, height.toDouble()); g.rotate(-PI / 2)
+                                    g.drawImage(source, 0, 0, height, width, null)
+                                } else g.drawImage(source, 0, 0, width, height, null)
                             } finally { source.flush() }
                         } finally { reader.dispose() }
                     }
@@ -201,22 +240,31 @@ object SignBoardLibrary : WagyumonModule {
             require(edges <= 8192) { "이미지 윤곽이 너무 복잡합니다. 투명한 점을 줄이거나 단순한 그림을 사용하세요." }
             val png = ByteArrayOutputStream().use { output -> check(ImageIO.write(raster, "PNG", output)); output.toByteArray() }
             require(png.size <= MAX_SIGN_BYTES)
-            return SignDesign(s.id, s.width, s.height, s.depth, s.board, color(s.boardColor), s.emissive, png)
+            return SignDesign(id, s.width, s.height, s.depth, s.board, color(s.boardColor), s.emissive, png)
         } finally { raster.flush() }
     }
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("signboard").requires { it.hasPermission(2) }
             .then(Commands.literal("list").executes { ctx ->
-                ctx.source.sendSuccess({ Component.literal("간판 디자인: " + designs.joinToString { it.id }) }, false); 1
+                ctx.source.sendSuccess({ Component.literal("간판 디자인: " + designIds().joinToString()) }, false); 1
             })
             .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                .then(Commands.literal("orientation").then(Commands.argument("orientation", StringArgumentType.word())
+                    .suggests { _, builder -> SharedSuggestionProvider.suggest(SignBoardEntity.ORIENTATIONS, builder) }
+                    .executes { ctx ->
+                        val value = StringArgumentType.getString(ctx, "orientation")
+                        val entity = ctx.source.level.getBlockEntity(BlockPosArgument.getLoadedBlockPos(ctx, "pos")) as? SignBoardEntity
+                        if (entity == null || value !in SignBoardEntity.ORIENTATIONS) {
+                            ctx.source.sendFailure(Component.literal("간판 블록 위치와 방향(auto/horizontal/vertical)을 확인하세요.")); 0
+                        } else { entity.setOrientation(value); ctx.source.sendSuccess({ Component.literal("간판 방향: $value") }, true); 1 }
+                    }))
                 .then(Commands.argument("design", StringArgumentType.string())
-                    .suggests { _, builder -> SharedSuggestionProvider.suggest(designs.map { it.id }, builder) }
+                    .suggests { _, builder -> SharedSuggestionProvider.suggest(designIds(), builder) }
                     .executes { ctx ->
                         val id = StringArgumentType.getString(ctx, "design")
                         val pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos")
                         val entity = ctx.source.level.getBlockEntity(pos) as? SignBoardEntity
-                        if (entity == null || designs.none { it.id == id }) {
+                        if (entity == null || id !in designIds()) {
                             ctx.source.sendFailure(Component.literal("간판 블록 위치와 디자인 ID를 확인하세요. /wm signboard list")); 0
                         } else {
                             entity.setDesign(id)

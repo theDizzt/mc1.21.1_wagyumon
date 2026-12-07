@@ -27,6 +27,7 @@ public final class PoleSignBlockEntity extends BlockEntity {
     public String number() { return number; }
     public int intervalSeconds() { return intervalSeconds; }
     public boolean usesFolderImages() { return folderImages; }
+    public List<ResourceLocation> banners() { return banners; }
     public ResourceLocation banner(long gameTime) {
         return banners.get((int) Math.floorMod(gameTime / (intervalSeconds * 20L), (long) banners.size()));
     }

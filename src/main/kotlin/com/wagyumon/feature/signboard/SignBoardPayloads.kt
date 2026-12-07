@@ -15,11 +15,11 @@ data class SignCatalogPayload(val generation: Int, val ids: List<String>) : Cust
         val TYPE = WagyumonNetwork.type<SignCatalogPayload>("sign_catalog")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, SignCatalogPayload> {
             override fun decode(buf: RegistryFriendlyByteBuf): SignCatalogPayload {
-                val generation = buf.readVarInt(); val count = buf.readVarInt(); require(count in 0..32)
-                return SignCatalogPayload(generation, List(count) { buf.readUtf(64) })
+                val generation = buf.readVarInt(); val count = buf.readVarInt(); require(count in 0..96)
+                return SignCatalogPayload(generation, List(count) { buf.readUtf(80) })
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: SignCatalogPayload) {
-                buf.writeVarInt(value.generation); buf.writeVarInt(value.ids.size); value.ids.forEach { buf.writeUtf(it, 64) }
+                buf.writeVarInt(value.generation); buf.writeVarInt(value.ids.size); value.ids.forEach { buf.writeUtf(it, 80) }
             }
         }
     }
@@ -31,14 +31,14 @@ data class SignDesignPayload(val generation: Int, val design: SignDesign) : Cust
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, SignDesignPayload> {
             override fun decode(buf: RegistryFriendlyByteBuf): SignDesignPayload {
                 val generation = buf.readVarInt()
-                val design = SignDesign(buf.readUtf(64), buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                val design = SignDesign(buf.readUtf(80), buf.readFloat(), buf.readFloat(), buf.readFloat(),
                     buf.readBoolean(), buf.readInt(), buf.readBoolean(), buf.readByteArray(MAX_SIGN_BYTES))
                 require(design.width in 0.25f..8f && design.height in 0.25f..8f && design.depth in 0.01f..0.5f)
                 return SignDesignPayload(generation, design)
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: SignDesignPayload) {
                 val d = value.design
-                buf.writeVarInt(value.generation); buf.writeUtf(d.id, 64); buf.writeFloat(d.width); buf.writeFloat(d.height)
+                buf.writeVarInt(value.generation); buf.writeUtf(d.id, 80); buf.writeFloat(d.width); buf.writeFloat(d.height)
                 buf.writeFloat(d.depth); buf.writeBoolean(d.board); buf.writeInt(d.boardColor); buf.writeBoolean(d.emissive); buf.writeByteArray(d.png)
             }
         }

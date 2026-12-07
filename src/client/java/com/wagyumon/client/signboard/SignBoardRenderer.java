@@ -15,7 +15,8 @@ public final class SignBoardRenderer implements BlockEntityRenderer<SignBoardEnt
     private static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath("wagyumon", "textures/signboard/white.png");
     public SignBoardRenderer(BlockEntityRendererProvider.Context context) {}
     @Override public void render(SignBoardEntity entity, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
-        var visual = ClientSignBoards.get(entity.design());
+        var visual = ClientSignBoards.get(entity.visualId());
+        if (visual == null) visual = ClientSignBoards.get(entity.design());
         if (visual == null) return;
         var d = visual.getDesign();
         pose.pushPose();

@@ -46,6 +46,7 @@ object WagyumonClient : ClientModInitializer {
         RegionTitleOverlay.register()
         com.wagyumon.client.weather.ClientWeather.register()
         com.wagyumon.client.editor.EditorClient.register()
+        com.wagyumon.client.editor.BlockFormScreen.register()
         com.wagyumon.client.userdata.UserDataClient.register()
         com.wagyumon.client.species.SpeciesClient.register()
         com.wagyumon.client.moves.MoveEditorScreen.register()
