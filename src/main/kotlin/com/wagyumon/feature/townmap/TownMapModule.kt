@@ -31,6 +31,8 @@ import java.util.UUID
 object TownMapModule : WagyumonModule {
     override val id = "town_map"
     private var config = TownMapConfig()
+    /** The townMap section as written in region.json, before regions are merged in (change detection). */
+    private var source = TownMapConfig()
     private var image = byteArrayOf()
     private var imageWidth = 0
     private var imageHeight = 0
@@ -74,7 +76,8 @@ object TownMapModule : WagyumonModule {
     private fun reload(): Boolean = try {
         val directory = ConfigManager.configDir.resolve("townmap")
         Files.createDirectories(directory)
-        val next = RegionModule.townMapConfig().also { it.validate() }
+        val written = RegionModule.townMapConfig().also { it.validate() }
+        val next = withRegionPlaces(written).also { it.validate() }
         val imageFile = directory.resolve("map.png")
         val bytes = if (Files.exists(imageFile)) {
             require(imageFile.toRealPath().parent == directory.toRealPath()) { "map.png는 townmap 폴더 안에 있어야 합니다." }
@@ -93,7 +96,7 @@ object TownMapModule : WagyumonModule {
             finally { decoded.flush() }
         }
         val nextHash = if (bytes.isEmpty()) "" else HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-        config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
+        source = written; config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
         pending.clear()
         TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
@@ -104,9 +107,40 @@ object TownMapModule : WagyumonModule {
         true
     } catch (e: Exception) { Wagyumon.LOGGER.error("타운맵 로드 실패: 이전 설정 유지", e); false }
 
+    /**
+     * Places written in region.json come first and keep their names/positions. Every other region in the
+     * map's dimension that is a real place (not a placeholder, and announced on entry - this leaves out the
+     * scattered road-gate pieces) is appended at the centre of its area. Shared names get the description.
+     */
+    private fun withRegionPlaces(map: TownMapConfig): TownMapConfig {
+        val listed = map.places.map { it.region }.toSet()
+        val candidates = RegionModule.allRegions().filter { region ->
+            region.id !in listed && region.dimension == map.dimension && region.announce &&
+                region.properties.get("placeholder")?.takeIf { it.isJsonPrimitive }?.asBoolean != true &&
+                region.id.matches(Regex("[a-z0-9_./-]{1,64}")) && region.shapes.isNotEmpty()
+        }
+        val nameCount = candidates.groupingBy { it.name }.eachCount()
+        val added = candidates.mapNotNull { region ->
+            var minX = Double.MAX_VALUE; var maxX = -Double.MAX_VALUE; var minZ = Double.MAX_VALUE; var maxZ = -Double.MAX_VALUE
+            region.shapes.forEach { shape ->
+                val xs = if (shape.type == "cuboid") listOf(shape.min[0], shape.max[0]) else shape.points.map { it[0] }
+                val zs = if (shape.type == "cuboid") listOf(shape.min[2], shape.max[2]) else shape.points.map { it[1] }
+                minX = minOf(minX, xs.min()); maxX = maxOf(maxX, xs.max()); minZ = minOf(minZ, zs.min()); maxZ = maxOf(maxZ, zs.max())
+            }
+            if (!minX.isFinite() || !minZ.isFinite()) return@mapNotNull null
+            val x = (((minX + maxX) / 2 - map.minX) / (map.maxX - map.minX)).coerceIn(0.0, 1.0)
+            val y = (((minZ + maxZ) / 2 - map.minZ) / (map.maxZ - map.minZ)).coerceIn(0.0, 1.0)
+            val label = region.name.ifBlank { region.id }.let { name ->
+                if ((nameCount[region.name] ?: 0) > 1 && region.description.isNotBlank()) "$name · ${region.description}" else name
+            }.take(80)
+            MapPlace(region.id, label, x, y)
+        }
+        return map.copy(places = (map.places + added).take(256))
+    }
+
     private fun open(player: ServerPlayer): Int {
         if (!ModuleManager.isEnabled(this)) { Messages.error(player.createCommandSourceStack(), "타운맵이 꺼져 있습니다."); return 0 }
-        if (config != RegionModule.townMapConfig() && !reload()) return 0
+        if (source != RegionModule.townMapConfig() && !reload()) return 0
         val tick = player.serverLevel().server.tickCount
         if (opened[player.uuid]?.let { tick - it < 20 } == true) return 0
         opened[player.uuid] = tick

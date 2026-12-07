@@ -24,7 +24,7 @@ import kotlin.math.sign
  * 값은 [Draft] 에 모았다가 [적용] 을 누르면 서버로 보낸다. 서버가 검사해 거절하면 입력한 값은 그대로 두고
  * 상태 줄에 이유를 보여 준다.
  */
-class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Component.literal("포켓몬 편집")) {
+class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Component.literal("포켓몬 편집")), com.wagyumon.client.editor.ThemedEditor {
     private var source = -1 // -1 = 파티, 0.. = PC 박스
     private var scroll = 0
     private var selected: UUID? = null
@@ -345,6 +345,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     }
 
     // ------------------------------------------------------------------ 그리기·입력
+
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+    }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)

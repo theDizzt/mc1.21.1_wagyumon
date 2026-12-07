@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 기술 스펙 편집")) {
+class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 기술 스펙 편집")), com.wagyumon.client.editor.ThemedEditor {
     private var state = initial
     private var selected = ""
     private var query = ""
@@ -164,9 +164,8 @@ class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 �
         else super.onClose()
     }
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.renderBackground(g, mouseX, mouseY, partialTick)
-        g.fill(3, 3, width - 3, height - 3, 0xEE142A36.toInt())
-        g.fill(right - 4, 52, width - 6, height - 53, 0xD0254655.toInt())
+        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+        com.wagyumon.client.editor.EditorTheme.inset(g, right - 4, 52, width - 6, height - 53)
     }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)

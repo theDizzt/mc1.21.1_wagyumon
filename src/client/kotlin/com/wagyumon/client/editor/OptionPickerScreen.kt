@@ -23,7 +23,7 @@ class OptionPickerScreen(
     private val preferred: Set<String> = emptySet(),
     private val preferredLabel: String = "추천만",
     private val onPick: (String) -> Unit,
-) : Screen(title) {
+) : Screen(title), com.wagyumon.client.editor.ThemedEditor {
     private lateinit var search: EditBox
     private lateinit var list: OptionList
     private var preferredOnly = preferred.isNotEmpty()
@@ -75,6 +75,10 @@ class OptionPickerScreen(
 
     override fun onClose() {
         minecraft!!.setScreen(parent)
+    }
+
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {

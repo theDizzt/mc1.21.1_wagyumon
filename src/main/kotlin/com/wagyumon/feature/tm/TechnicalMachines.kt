@@ -8,7 +8,6 @@ import com.wagyumon.Wagyumon
 import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.command.Permissions
 import com.wagyumon.core.network.WagyumonNetwork
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import com.mojang.brigadier.arguments.IntegerArgumentType
@@ -96,8 +95,13 @@ object TechnicalMachines {
         }
         ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> sessions.remove(handler.player.uuid) }
         ServerLifecycleEvents.SERVER_STOPPED.register { sessions.clear(); TmCatalog.clear() }
-        CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
-            dispatcher.register(Commands.literal("wm").then(Commands.literal("tm").requires(Permissions::isAdmin)
+    }
+    /**
+     * `/wagyumon tm` (and `/wm tm`). Must hang off the shared root: registering a separate "wm" literal
+     * merges with the alias node and drops its redirect, breaking every other `/wm` subcommand.
+     */
+    fun registerCommands(root: com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack>) {
+        root.then(Commands.literal("tm").requires(Permissions::isAdmin)
                 .executes { send(it.source.playerOrException, editorView()); 1 }
                 .then(Commands.literal("reload").executes {
                     try { TmCatalog.load(); sync(it.source.server); it.source.sendSuccess({ Component.literal("기술머신 설정을 불러왔습니다.") }, false); 1 }
@@ -107,8 +111,7 @@ object TechnicalMachines {
                     val number = IntegerArgumentType.getInteger(it, "number")
                     try { give(it.source.playerOrException, number); 1 }
                     catch (e: Exception) { it.source.sendFailure(Component.literal(e.message ?: "지급 실패")); 0 }
-                }))))
-        }
+                })))
     }
     private fun give(player: ServerPlayer, number: Int) {
         require(TmCatalog.entries.any { it.number == number }) { "미등록 기술머신 번호입니다." }

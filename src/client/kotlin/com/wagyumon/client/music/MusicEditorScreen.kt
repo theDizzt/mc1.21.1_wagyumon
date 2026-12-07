@@ -21,7 +21,7 @@ import kotlin.math.sign
  * 관리자용 음악 편집 화면. [곡] 곡 정보, [지역 음악] 지역마다 틀 곡, [배틀 음악] 야생 배틀·승리 곡.
  * 모든 탭의 수정을 모아 두었다가 [저장] 한 번에 서버로 보낸다. 서버가 검사 후 파일에 쓰고 바로 다시 불러온다.
  */
-class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Component.literal("음악 편집")) {
+class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Component.literal("음악 편집")), com.wagyumon.client.editor.ThemedEditor {
     private var draft = Draft(data)
     private var tab = 0
     private var selected: Int = if (data.tracks.isEmpty()) -1 else 0
@@ -285,6 +285,10 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
     }
 
     // ------------------------------------------------------------------ 그리기·입력
+
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+    }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)

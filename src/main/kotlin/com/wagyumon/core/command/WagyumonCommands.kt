@@ -117,6 +117,7 @@ object WagyumonCommands {
 
         com.wagyumon.feature.polesign.PoleSignCommands.register(root)
         com.wagyumon.feature.statue.StatueCommands.register(root)
+        com.wagyumon.feature.tm.TechnicalMachines.registerCommands(root)
         com.wagyumon.feature.userdata.UserDataEditor.registerCommands(root)
         com.wagyumon.feature.moves.MoveEditor.registerCommands(root)
         val node = dispatcher.register(root)

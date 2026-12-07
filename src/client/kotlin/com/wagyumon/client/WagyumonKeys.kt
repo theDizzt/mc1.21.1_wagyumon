@@ -19,7 +19,7 @@ object WagyumonKeys {
             while (stats.consumeClick()) openStats = true
             if (cooldown > 0) cooldown--
             if (client.player != null && client.level != null && client.screen == null && cooldown == 0) {
-                val command = if (openMap) "wm townmap" else if (openStats) "wm stats" else null
+                val command = if (openMap) "wagyumon townmap" else if (openStats) "wagyumon stats" else null
                 if (command != null) { client.connection?.sendCommand(command); cooldown = 10 }
             }
         }

@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기술머신 편집")) {
+class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기술머신 편집")), com.wagyumon.client.editor.ThemedEditor {
     private var original = 0
     private var values = linkedMapOf<String, String>()
     private var baseline = emptyMap<String, String>()
@@ -142,13 +142,14 @@ class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기�
     override fun isPauseScreen() = false
     override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.renderBackground(g, mx, my, delta)
-        g.fill(left, top, left + w, top + h, 0xF018202B.toInt())
+        com.wagyumon.client.editor.EditorTheme.frame(g, left - 4, top - 4, left + w + 4, top + h + 4)
+        // The CD type colour stays as a stripe under the title bar.
         val color = TmCatalog.types[values["type"]] ?: 0x53CF97
-        g.fill(left, top, left + 3, top + h, color or 0xFF000000.toInt())
+        g.fill(left, top + 18, left + w, top + 20, color or 0xFF000000.toInt())
     }
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.render(g, mx, my, delta)
-        g.drawString(font, "기술머신 편집 · 수치/설명은 참고용", left + 10, top + 10, 0xE4F3EC, false)
+        g.drawString(font, "기술머신 편집 · 수치/설명은 참고용", left + 8, top + 5, 0xFFFFFF, false)
         labels.forEach { (s, x, y) -> g.drawString(font, font.plainSubstrByWidth(s, w - sidebar - 24), x, y, 0xC2D1DF, false) }
         g.drawString(font, font.plainSubstrByWidth(message, w - 20), left + 10, top + h - 13, 0xE7C48C, false)
         if (my in top + h - 17..top + h && mx in left..left + w)

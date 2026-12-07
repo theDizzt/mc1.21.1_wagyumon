@@ -28,7 +28,7 @@ import kotlin.math.sign
  * 고친 값은 화면에만 모아 두었다가 [저장] 때 바뀐 항목만 서버로 보낸다.
  * 서버가 거절하면 입력한 값은 그대로 두고 상태 줄에 이유를 보여 준다.
  */
-class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.literal("유저 데이터")) {
+class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.literal("유저 데이터")), com.wagyumon.client.editor.ThemedEditor {
     /** 편집 중인 한 줄. original == null 이면 새로 추가한 항목. */
     private class Row(val key: String, val original: String?, var value: String) {
         var deleted = false
@@ -292,6 +292,10 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         }.bounds(x + 74, buttonY, 70, 20).build())
         addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }
             .bounds(x + 148, buttonY, 70, 20).build())
+    }
+
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {

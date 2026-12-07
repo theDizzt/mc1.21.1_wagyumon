@@ -131,6 +131,8 @@ object RegionModule : WagyumonModule {
     fun definitions(): List<RegionDefinition> = if (lookupActive) ordered else emptyList()
     var revision: Long = 0; private set
     fun townMapConfig() = config.townMap
+    /** All configured regions in file order (independent of the module being active). */
+    fun allRegions(): List<RegionDefinition> = config.regions
 
     /**
      * Regions containing a position, highest priority first, tested as if a player stood there

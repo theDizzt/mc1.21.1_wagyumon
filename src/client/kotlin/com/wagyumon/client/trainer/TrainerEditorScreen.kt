@@ -11,7 +11,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")) {
+class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")), com.wagyumon.client.editor.ThemedEditor {
     private val gson = TrainerEditorUi.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()
@@ -195,14 +195,15 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     override fun tick() { if (waiting && ++waitTicks > 200) { waiting = false; message = "응답 대기 시간 초과. 다시 불러와 저장 여부를 확인하세요."; rebuildWidgets() } }
     override fun onClose() { if (!waiting) discard { minecraft?.setScreen(null) } }
     override fun isPauseScreen() = false
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.renderBackground(g, mouseX, mouseY, partialTick)
+        com.wagyumon.client.editor.EditorTheme.frame(g, left - 4, top - 4, left + panelW + 4, top + panelH + 4)
+    }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        g.fill(0, 0, width, height, 0xB010151D.toInt())
-        g.fill(left, top, left + panelW, top + panelH, 0xF0202936.toInt())
-        g.fill(left, top, left + 3, top + panelH, 0xFF58C9A5.toInt())
-        g.drawString(font, "트레이너 편집 · ${view.originalId.ifEmpty { "새 트레이너" }}", left + 10, top + 10, 0xE4F3EC, false)
+        super.render(g, mouseX, mouseY, partialTick)
+        g.drawString(font, "트레이너 편집 · ${view.originalId.ifEmpty { "새 트레이너" }}", left + 8, top + 5, 0xFFFFFF, false)
         labels.forEach { (label, x, y) -> g.drawString(font, font.plainSubstrByWidth(label, panelW - 145), x, y, 0xBBD0DE, false) }
         g.drawString(font, font.plainSubstrByWidth(message, panelW - 154), left + 10, top + panelH - 21, 0xE7C48C, false)
-        super.render(g, mouseX, mouseY, partialTick)
         if (mouseY in top + panelH - 29..top + panelH - 8 && mouseX < left + panelW - 140)
             g.renderTooltip(font, font.split(Component.literal(message), minOf(360, width - 20)), mouseX, mouseY)
     }
