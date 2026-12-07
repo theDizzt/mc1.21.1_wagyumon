@@ -34,7 +34,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         right = fx + fw * 327 / 345; bottom = fy + fh * 195 / 207
         side = right - ((right - ix) / 3).coerceAtMost(150)
         val availableW = (side - ix - 8).coerceAtLeast(1)
-        val availableH = (bottom - iy - 49).coerceAtLeast(1)
+        val availableH = (bottom - iy - 70).coerceAtLeast(1)
         val aspect = if (data.imageSize > 0 && data.imageHeight > 0) data.imageWidth.toDouble() / data.imageHeight else 4.0 / 3
         mapWidth = availableW; mapHeight = (mapWidth / aspect).roundToInt().coerceAtLeast(1)
         if (mapHeight > availableH) { mapHeight = availableH; mapWidth = (mapHeight * aspect).roundToInt().coerceIn(1, availableW) }
@@ -133,6 +133,16 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
                 else -> "지역 안내 지도"
             }
             text(g, hint, left + 4, top + 5, mapWidth - 8, 0xD8FFFF)
+        }
+        val legend = listOf("마을·도시" to 0x829DEB, "산" to 0xB99B70, "숲" to 0x58AD70,
+            "도로·와일드 존" to 0xFFF0BC, "기타" to 0xB6A0D4)
+        legend.forEachIndexed { index, (label, color) ->
+            val columns = if (index < 3) 3 else 2
+            val cell = (side - ix - 8) / columns
+            val x = ix + 4 + (if (index < 3) index else index - 3) * cell
+            val y = bottom - 51 + (if (index < 3) 0 else 10)
+            g.fill(x, y + 1, x + 6, y + 7, color or 0xFF000000.toInt())
+            text(g, label, x + 8, y, cell - 10, 0x173F50)
         }
         var hover: Component? = null
         data.config.places.forEachIndexed { index, place ->

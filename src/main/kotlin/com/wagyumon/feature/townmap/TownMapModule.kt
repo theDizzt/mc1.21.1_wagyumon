@@ -33,6 +33,7 @@ object TownMapModule : WagyumonModule {
     private var config = TownMapConfig()
     /** The townMap section as written in region.json, before regions are merged in (change detection). */
     private var source = TownMapConfig()
+    private var regionRevision = -1L
     private var image = byteArrayOf()
     private var imageWidth = 0
     private var imageHeight = 0
@@ -79,7 +80,7 @@ object TownMapModule : WagyumonModule {
         val written = RegionModule.townMapConfig().also { it.validate() }
         val next = withRegionPlaces(written).also { it.validate() }
         val imageFile = directory.resolve("map.png")
-        val bytes = if (Files.exists(imageFile)) {
+        var bytes = if (Files.exists(imageFile)) {
             require(imageFile.toRealPath().parent == directory.toRealPath()) { "map.png는 townmap 폴더 안에 있어야 합니다." }
             require(Files.size(imageFile) in 33..MAP_IMAGE_LIMIT.toLong()) { "map.png 최대 4 MiB" }
             Files.readAllBytes(imageFile)
@@ -95,8 +96,12 @@ object TownMapModule : WagyumonModule {
             try { require(decoded.width == width && decoded.height == height) { "지도 이미지 크기 불일치" } }
             finally { decoded.flush() }
         }
-        val nextHash = if (bytes.isEmpty()) "" else HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        bytes = TownMapArtwork.render(next, RegionModule.allRegions(), bytes)
+        val renderedHeader = ByteBuffer.wrap(bytes)
+        width = renderedHeader.getInt(16); height = renderedHeader.getInt(20)
+        val nextHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         source = written; config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
+        regionRevision = RegionModule.revision
         pending.clear()
         TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
@@ -140,7 +145,7 @@ object TownMapModule : WagyumonModule {
 
     private fun open(player: ServerPlayer): Int {
         if (!ModuleManager.isEnabled(this)) { Messages.error(player.createCommandSourceStack(), "타운맵이 꺼져 있습니다."); return 0 }
-        if (source != RegionModule.townMapConfig() && !reload()) return 0
+        if ((source != RegionModule.townMapConfig() || regionRevision != RegionModule.revision) && !reload()) return 0
         val tick = player.serverLevel().server.tickCount
         if (opened[player.uuid]?.let { tick - it < 20 } == true) return 0
         opened[player.uuid] = tick
