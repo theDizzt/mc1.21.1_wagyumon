@@ -89,16 +89,24 @@ public final class WaterEffectBlock extends BaseEntityBlock implements SimpleWat
 
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new WaterEffectBlockEntity(pos, state); }
     @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return level.isClientSide ? createTickerHelper(type, WaterEffects.ENTITY, (l, pos, s, entity) -> emit(l, pos, s, l.getRandom())) : null;
+        return level.isClientSide ? createTickerHelper(type, WaterEffects.ENTITY, (l, pos, s, entity) -> emit(l, pos, s, entity)) : null;
     }
 
-    private void emit(Level level, BlockPos pos, BlockState state, RandomSource random) {
-        double y = FountainEmitter.originY(level, pos, state.getValue(WATERLOGGED), pos.getY() + switch (kind) {
-            case MIST -> 0.2;
-            case MULTI, MUSICAL -> 0.4;
-            default -> 0.47;
-        });
+    private void emit(Level level, BlockPos pos, BlockState state, WaterEffectBlockEntity entity) {
+        if (!FountainEmitter.nearViewer(pos)) return;
+        long time = level.getGameTime();
+        // The water-column scan is re-run once a second instead of every tick.
+        if (time - entity.originCheckedAt >= 20 || time < entity.originCheckedAt) {
+            entity.originCheckedAt = time;
+            entity.originY = FountainEmitter.originY(level, pos, state.getValue(WATERLOGGED), pos.getY() + switch (kind) {
+                case MIST -> 0.2;
+                case MULTI, MUSICAL -> 0.4;
+                default -> 0.47;
+            });
+        }
+        double y = entity.originY;
         if (Double.isNaN(y)) return;
+        RandomSource random = level.getRandom();
         double cx = pos.getX() + 0.5, cz = pos.getZ() + 0.5;
         int water = JetParticleOptions.WATER;
         switch (kind) {
@@ -109,14 +117,15 @@ public final class WaterEffectBlock extends BaseEntityBlock implements SimpleWat
                             (random.nextDouble() - 0.5) * 0.07, 0.025 + random.nextDouble() * 0.025, (random.nextDouble() - 0.5) * 0.07);
                 }
             }
-            // About five blocks high.
-            case VERTICAL -> FountainEmitter.aimed(level, random, cx, y, cz, 0, 90, 0.6, 4, water, 0.16F);
-            // A single parabola landing about six blocks in front of the nozzle.
-            case ARC -> FountainEmitter.aimed(level, random, cx, y, cz, state.getValue(FACING).toYRot(), 50, 0.46, 4, water, 0.15F);
+            // About four blocks high.
+            case VERTICAL -> FountainEmitter.aimed(level, random, cx, y, cz, 0, 90, 0.53, 2, water, 0.21F);
+            // A single parabola landing ~5.6 blocks in front, peaking ~3.4 blocks up so people can walk underneath.
+            case ARC -> FountainEmitter.aimed(level, random, cx, y, cz, state.getValue(FACING).toYRot(), 66.8F, 0.549, 2, water, 0.2F);
             case MULTI -> {
-                FountainEmitter.aimed(level, random, cx, y, cz, 0, 90, 0.52, 3, water, 0.16F);
-                for (int branch = 0; branch < 8; branch++) {
-                    FountainEmitter.aimed(level, random, cx, y, cz, branch * 45F, 66, 0.42, 1, water, 0.13F);
+                FountainEmitter.aimed(level, random, cx, y, cz, 0, 90, 0.46, 2, water, 0.2F);
+                // Half of the eight branches each tick: alternating keeps every branch continuous at half the particles.
+                for (int branch = (int) (time & 1); branch < 8; branch += 2) {
+                    FountainEmitter.aimed(level, random, cx, y, cz, branch * 45F, 70, 0.355, 1, water, 0.17F); // lands ~2.2 blocks out
                 }
             }
             case MUSICAL -> musical(level, random, cx, y, cz);
@@ -145,7 +154,7 @@ public final class WaterEffectBlock extends BaseEntityBlock implements SimpleWat
             float hue = ((time * 0.004F) + jet / 7F) % 1F;
             int color = Mth.hsvToRgb(hue, 0.45F, 1F);
             double speed = 0.25 + 0.45 * amplitude + (centre ? 0.08 : 0);
-            FountainEmitter.aimed(level, random, x, y, z, 0, 90, speed, 2, color, centre ? 0.17F : 0.14F);
+            FountainEmitter.aimed(level, random, x, y, z, 0, 90, speed, 1, color, centre ? 0.21F : 0.18F);
         }
     }
 }

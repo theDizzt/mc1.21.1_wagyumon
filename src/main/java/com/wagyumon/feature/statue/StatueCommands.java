@@ -87,7 +87,7 @@ public final class StatueCommands {
                     }))
                     .then(Commands.literal("offset").then(coordinate("x", 8).then(coordinate("y", 8).then(coordinate("z", 8).executes(ctx -> {
                         find(ctx).setOffset(FloatArgumentType.getFloat(ctx, "x"), FloatArgumentType.getFloat(ctx, "y"), FloatArgumentType.getFloat(ctx, "z"));
-                        return success(ctx, "위치 보정을 바꿨습니다.");
+                        return success(ctx, "위치 보정을 바꿨습니다. (x=오른쪽, y=위, z=앞)");
                     })))))
                     .then(Commands.literal("animated").then(Commands.argument("value", BoolArgumentType.bool()).executes(ctx -> {
                         boolean value = BoolArgumentType.getBool(ctx, "value");
@@ -101,6 +101,11 @@ public final class StatueCommands {
                         level.setBlock(statue.getBlockPos(), statue.getBlockState().setValue(StatueBlock.PEDESTAL, value), 3);
                         return success(ctx, value ? "받침대 표시" : "받침대 숨김");
                     })))
+                    .then(Commands.literal("ground").then(Commands.argument("value", BoolArgumentType.bool()).executes(ctx -> {
+                        boolean value = BoolArgumentType.getBool(ctx, "value");
+                        find(ctx).setAutoGround(value);
+                        return success(ctx, value ? "받침대에 자동으로 맞춤" : "자동 맞춤 끔 (모델 원점 기준)");
+                    })))
                     .then(Commands.literal("jet").then(Commands.argument("value", BoolArgumentType.bool()).executes(ctx -> {
                         boolean value = BoolArgumentType.getBool(ctx, "value");
                         find(ctx).setJet(value);
@@ -108,7 +113,7 @@ public final class StatueCommands {
                     })))
                     .then(Commands.literal("jetorigin").then(coordinate("x", 16).then(coordinate("y", 16).then(coordinate("z", 16).executes(ctx -> {
                         find(ctx).setJetOrigin(FloatArgumentType.getFloat(ctx, "x"), FloatArgumentType.getFloat(ctx, "y"), FloatArgumentType.getFloat(ctx, "z"));
-                        return success(ctx, "물줄기 시작점을 바꿨습니다. (x=오른쪽, y=위, z=앞)");
+                        return success(ctx, "물줄기 시작점 보정을 바꿨습니다. 입 위치 기준 (x=오른쪽, y=위, z=앞)");
                     })))))
                     .then(Commands.literal("jetaim").then(Commands.argument("pitch", FloatArgumentType.floatArg(-90F, 90F))
                         .then(Commands.argument("power", FloatArgumentType.floatArg(0F, 1.5F)).executes(ctx -> {

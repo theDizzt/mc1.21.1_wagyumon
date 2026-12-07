@@ -5,9 +5,21 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import java.util.function.Supplier;
 
 /** Client-only particle helpers shared by the nozzle blocks and the statue fountains. */
 public final class FountainEmitter {
+    /** Set by the client initializer; common code cannot reference the client camera directly. */
+    public static volatile Supplier<Vec3> camera = () -> null;
+    /** Vanilla discards particles spawned more than 32 blocks from the camera, so emitting further away is wasted work. */
+    private static final double EMIT_RANGE_SQR = 40 * 40;
+
+    public static boolean nearViewer(BlockPos pos) {
+        Vec3 eye = camera.get();
+        return eye != null && eye.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < EMIT_RANGE_SQR;
+    }
+
     /**
      * Where an effect starts: above the block in air, or at the water surface when submerged
      * (bounded scan of 12 blocks). NaN when the surface is too deep or covered.

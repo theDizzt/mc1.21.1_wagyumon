@@ -27,9 +27,15 @@ public final class StatueBlockEntity extends BlockEntity {
     private String material = "stone";
     private float scale = 1F, yaw, pitch, roll, offsetX, offsetY, offsetZ;
     private boolean animated;
+    private boolean autoGround = true;
     private boolean jet;
-    private float jetX, jetY = 1F, jetZ, jetPitch = 60F, jetPower = 0.45F;
+    /** Extra jet offset from the measured mouth, statue-relative (x = right, y = up, z = forward). */
+    private float jetX, jetY, jetZ, jetPitch = 60F, jetPower = 0.45F;
     private boolean initialized;
+    /** Version 2: offsets became statue-relative and jets start at the measured mouth. */
+    private static final int DATA_VERSION = 2;
+    /** Client-only: mouth position relative to the block corner, measured by the renderer (NaN = unknown). */
+    private float mouthX = Float.NaN, mouthY = Float.NaN, mouthZ = Float.NaN;
 
     public StatueBlockEntity(BlockPos pos, BlockState state) { super(Statues.ENTITY, pos, state); }
 
@@ -38,18 +44,27 @@ public final class StatueBlockEntity extends BlockEntity {
         if (initialized) return;
         initialized = true;
         yaw = placedYaw;
+        presetValues(preset);
+        sync();
+    }
+    /**
+     * Values checked offline against the real models: Magikarp stands on its tail fin (pitched up,
+     * shifted forward so the tail sits over the pedestal) and spouts upward; Rayquaza's coil rests on
+     * the pedestal and it spouts forward in an arc.
+     */
+    private void presetValues(StatueBlock.Preset preset) {
+        offsetX = offsetY = offsetZ = 0F; roll = 0F; jetX = jetY = jetZ = 0F; autoGround = true;
         switch (preset) {
             case STATUE -> { }
             case MAGIKARP -> {
-                species = "cobblemon:magikarp"; pose = "swim"; scale = 1.6F; pitch = 55F; offsetY = 0.35F;
-                jet = true; jetX = 0F; jetY = 1.7F; jetZ = 0.45F; jetPitch = 80F; jetPower = 0.55F;
+                species = "cobblemon:magikarp"; pose = "swim"; scale = 1.6F; pitch = 70F; offsetZ = 0.6F;
+                jet = true; jetPitch = 85F; jetPower = 0.42F;
             }
             case RAYQUAZA -> {
-                species = "cobblemon:rayquaza"; pose = "hover"; material = "jade"; scale = 0.45F;
-                jet = true; jetX = 0F; jetY = 3.2F; jetZ = 1.4F; jetPitch = 25F; jetPower = 0.5F;
+                species = "cobblemon:rayquaza"; pose = "stand"; material = "jade"; scale = 0.45F; pitch = 0F;
+                jet = true; jetPitch = 15F; jetPower = 0.4F;
             }
         }
-        sync();
     }
 
     public String species() { return species; }
@@ -64,6 +79,7 @@ public final class StatueBlockEntity extends BlockEntity {
     public float offsetY() { return offsetY; }
     public float offsetZ() { return offsetZ; }
     public boolean animated() { return animated; }
+    public boolean autoGround() { return autoGround; }
     public boolean jet() { return jet; }
     public float jetX() { return jetX; }
     public float jetY() { return jetY; }
@@ -87,6 +103,9 @@ public final class StatueBlockEntity extends BlockEntity {
     }
     public void setAnimated(boolean value) { animated = value; sync(); }
     public void setJet(boolean value) { jet = value; sync(); }
+    public void setAutoGround(boolean value) { autoGround = value; sync(); }
+    /** Called by the client renderer each frame; never saved or synced. */
+    public void setMouth(float x, float y, float z) { mouthX = x; mouthY = y; mouthZ = z; }
     public void setJetOrigin(float x, float y, float z) {
         jetX = Mth.clamp(x, -16F, 16F); jetY = Mth.clamp(y, -16F, 16F); jetZ = Mth.clamp(z, -16F, 16F); sync();
     }
@@ -97,22 +116,24 @@ public final class StatueBlockEntity extends BlockEntity {
         if (level != null && !level.isClientSide) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
 
-    /** Client tick: the mouth jet, positioned in the statue's rotated frame (x = right, z = forward). */
+    /** Client tick: the jet starts at the mouth the renderer measured (no jet until it has been drawn once). */
     static void clientTick(Level level, BlockPos pos, BlockState state, StatueBlockEntity statue) {
-        if (!statue.jet || statue.jetPower <= 0F) return;
+        if (!statue.jet || statue.jetPower <= 0F || Float.isNaN(statue.mouthY) || !FountainEmitter.nearViewer(pos)) return;
         float radians = statue.yaw * Mth.DEG_TO_RAD;
         double forwardX = -Mth.sin(radians), forwardZ = Mth.cos(radians);
         double rightX = -forwardZ, rightZ = forwardX;
-        double x = pos.getX() + 0.5 + statue.offsetX + rightX * statue.jetX + forwardX * statue.jetZ;
-        double y = pos.getY() + StatueBlock.modelBase(state) + statue.offsetY + statue.jetY;
-        double z = pos.getZ() + 0.5 + statue.offsetZ + rightZ * statue.jetX + forwardZ * statue.jetZ;
-        FountainEmitter.aimed(level, level.getRandom(), x, y, z, statue.yaw, statue.jetPitch, statue.jetPower, 4,
-                JetParticleOptions.WATER, 0.15F);
+        double x = pos.getX() + statue.mouthX + rightX * statue.jetX + forwardX * statue.jetZ;
+        double y = pos.getY() + statue.mouthY + statue.jetY;
+        double z = pos.getZ() + statue.mouthZ + rightZ * statue.jetX + forwardZ * statue.jetZ;
+        FountainEmitter.aimed(level, level.getRandom(), x, y, z, statue.yaw, statue.jetPitch, statue.jetPower, 2,
+                JetParticleOptions.WATER, 0.2F);
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.putBoolean("Initialized", initialized);
+        tag.putInt("Version", DATA_VERSION);
+        tag.putBoolean("AutoGround", autoGround);
         tag.putString("Species", species);
         tag.putString("Aspects", aspects);
         tag.putString("Pose", pose);
@@ -151,6 +172,16 @@ public final class StatueBlockEntity extends BlockEntity {
         jetZ = Mth.clamp(finite(tag.getFloat("JetZ"), 0F), -16F, 16F);
         jetPitch = Mth.clamp(finite(tag.getFloat("JetPitch"), 60F), -90F, 90F);
         jetPower = Mth.clamp(finite(tag.getFloat("JetPower"), 0.45F), 0F, 1.5F);
+        autoGround = !tag.contains("AutoGround") || tag.getBoolean("AutoGround");
+        if (tag.getInt("Version") < DATA_VERSION) {
+            // Old offsets were world-space guesses; fountains get the measured defaults, statues keep their pose.
+            if (getBlockState().getBlock() instanceof StatueBlock block && block.preset() != StatueBlock.Preset.STATUE) {
+                presetValues(block.preset());
+            } else {
+                offsetX = offsetY = offsetZ = 0F; jetX = jetY = jetZ = 0F;
+            }
+            setChanged();
+        }
     }
     private static float finite(float value, float fallback) { return Float.isFinite(value) ? value : fallback; }
 

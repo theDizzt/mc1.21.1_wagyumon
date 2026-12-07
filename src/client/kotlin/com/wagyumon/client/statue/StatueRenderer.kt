@@ -2,6 +2,7 @@ package com.wagyumon.client.statue
 
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState
+import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel
 import com.cobblemon.mod.common.client.render.models.blockbench.repository.RenderContext
 import com.cobblemon.mod.common.client.render.models.blockbench.repository.VaryingModelRepository
 import com.cobblemon.mod.common.entity.PoseType
@@ -10,20 +11,33 @@ import com.mojang.math.Axis
 import com.wagyumon.Wagyumon
 import com.wagyumon.feature.statue.StatueBlock
 import com.wagyumon.feature.statue.StatueBlockEntity
+import net.minecraft.client.model.geom.ModelPart
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.util.Mth
+import org.joml.Vector3f
 import java.util.WeakHashMap
+import kotlin.math.abs
 
 /**
- * Draws the Cobblemon model the same way the entity renderer does (flip, species scale, -1.501 lift),
- * with a static or animated pose. Non-natural materials swap the skin for a block texture.
+ * Draws the Cobblemon model the same way the entity renderer does (flip, species scale, -1.501 lift).
+ *
+ * Model origins don't match their visible bottom (idle animations lift Rayquaza's coil about a block),
+ * so the posed model is measured: the lowest point within the pedestal column is seated on the
+ * pedestal, and the front tip of the mouth cubes becomes the fountain jet origin.
+ * Verified offline against the real Magikarp/Rayquaza geometry and in-game screenshots.
  */
 class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererProvider.Context) : BlockEntityRenderer<StatueBlockEntity> {
-    private class Cache(val key: String, val state: FloatingState, val aspects: Set<String>)
+    private class Cache(val key: String, val state: FloatingState, val aspects: Set<String>) {
+        var measureKey = ""
+        var groundShift = 0F
+        var mouth: Vector3f? = null
+        var framesSinceMouth = 0
+    }
 
     private val caches = WeakHashMap<StatueBlockEntity, Cache>()
     private val failed = HashSet<String>()
@@ -62,15 +76,19 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
             val ageInTicks = if (statue.animated()) level.gameTime + partialTick else 0F
             model.applyAnimations(null, state, 0F, 0F, ageInTicks, 0F, 0F)
 
-            pose.translate(0.5 + statue.offsetX(), (StatueBlock.modelBase(statue.blockState) + statue.offsetY()).toDouble(), 0.5 + statue.offsetZ())
-            pose.mulPose(Axis.YP.rotationDegrees(180F - statue.yaw()))
-            pose.mulPose(Axis.XP.rotationDegrees(statue.pitch()))
-            pose.mulPose(Axis.ZP.rotationDegrees(statue.roll()))
-            pose.scale(-1F, -1F, 1F)
-            val scale = species.getForm(cache.aspects).baseScale * statue.scale()
-            pose.scale(scale, scale, scale)
-            pose.translate(0.0, -1.501, 0.0)
+            val modelScale = species.getForm(cache.aspects).baseScale * statue.scale()
+            val base = StatueBlock.modelBase(statue.blockState)
+            val measureKey = "${statue.scale()}|${statue.yaw()}|${statue.pitch()}|${statue.roll()}|$base|${statue.autoGround()}"
+            if (cache.measureKey != measureKey) {
+                cache.measureKey = measureKey
+                measure(model, statue, base, modelScale, cache, ground = true)
+            } else if (statue.animated() && ++cache.framesSinceMouth >= 5) {
+                // The ground stays fixed (no bobbing statue); only the moving mouth is followed.
+                measure(model, statue, base, modelScale, cache, ground = false)
+            }
+            publishMouth(statue, cache)
 
+            transform(pose, statue, base + cache.groundShift, modelScale, withOffset = true)
             val material = MATERIALS[statue.material()]
             val texture = material ?: VaryingModelRepository.getTexture(id, state)
             val buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(texture))
@@ -92,11 +110,77 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
         }
     }
 
+    /** Block-relative placement: offsets are statue-relative (x = right, y = up, z = forward). */
+    private fun transform(pose: PoseStack, statue: StatueBlockEntity, y: Float, modelScale: Float, withOffset: Boolean) {
+        val radians = statue.yaw() * Mth.DEG_TO_RAD
+        val forwardX = -Mth.sin(radians); val forwardZ = Mth.cos(radians)
+        val ox = if (withOffset) statue.offsetX() else 0F
+        val oy = if (withOffset) statue.offsetY() else 0F
+        val oz = if (withOffset) statue.offsetZ() else 0F
+        pose.translate(0.5 + (-forwardZ * ox + forwardX * oz), (y + oy).toDouble(), 0.5 + (forwardX * ox + forwardZ * oz))
+        pose.mulPose(Axis.YP.rotationDegrees(180F - statue.yaw()))
+        pose.mulPose(Axis.XP.rotationDegrees(statue.pitch()))
+        pose.mulPose(Axis.ZP.rotationDegrees(statue.roll()))
+        pose.scale(-1F, -1F, 1F)
+        pose.scale(modelScale, modelScale, modelScale)
+        pose.translate(0.0, -1.501, 0.0)
+    }
+
+    /** Walks every posed cube once (on settings change) to find the contact height and mouth tip. */
+    private fun measure(model: PosableModel, statue: StatueBlockEntity, base: Float, modelScale: Float, cache: Cache, ground: Boolean) {
+        cache.framesSinceMouth = 0
+        val root = model.rootPart as? ModelPart ?: run { cache.groundShift = 0F; cache.mouth = null; return }
+        val stack = PoseStack()
+        transform(stack, statue, base, modelScale, withOffset = false)
+        // Cobblemon models face -Z in model space.
+        val forward = stack.last().pose().transformDirection(Vector3f(0F, 0F, -1F)).normalize()
+        val points = ArrayList<Vector3f>(1024)
+        val mouthPoints = ArrayList<Vector3f>()
+        val headPoints = ArrayList<Vector3f>()
+        root.visit(stack) { posed, path, _, cube ->
+            val bone = path.lowercase()
+            val target = when {
+                MOUTH_KEYS.any { it in bone } -> mouthPoints
+                "head" in bone -> headPoints
+                else -> null
+            }
+            for (x in floatArrayOf(cube.minX, cube.maxX)) for (y in floatArrayOf(cube.minY, cube.maxY)) for (z in floatArrayOf(cube.minZ, cube.maxZ)) {
+                val point = posed.pose().transformPosition(Vector3f(x / 16F, y / 16F, z / 16F))
+                points += point
+                target?.add(point)
+            }
+        }
+        if (points.isEmpty()) return
+        if (ground) {
+            // Lowest point inside a 1.5-block column over the pedestal (a dragon's coil, not its far tail tip).
+            val column = points.filter { abs(it.x - 0.5F) <= 0.75F && abs(it.z - 0.5F) <= 0.75F }.ifEmpty { points }
+            cache.groundShift = if (statue.autoGround()) base - column.minOf { it.y } else 0F
+        }
+        val tipSource = mouthPoints.ifEmpty { headPoints }
+        cache.mouth = if (tipSource.isEmpty()) null else {
+            val front = tipSource.maxOf { it.dot(forward) }
+            val tip = tipSource.filter { it.dot(forward) > front - 0.15F }
+            Vector3f(tip.sumOf { it.x.toDouble() }.toFloat(), tip.sumOf { it.y.toDouble() }.toFloat(), tip.sumOf { it.z.toDouble() }.toFloat())
+                .div(tip.size.toFloat())
+        }
+    }
+
+    /** Hands the measured mouth (with ground shift and statue offset applied) to the jet emitter. */
+    private fun publishMouth(statue: StatueBlockEntity, cache: Cache) {
+        val mouth = cache.mouth ?: run { statue.setMouth(Float.NaN, Float.NaN, Float.NaN); return }
+        val radians = statue.yaw() * Mth.DEG_TO_RAD
+        val forwardX = -Mth.sin(radians); val forwardZ = Mth.cos(radians)
+        val ox = statue.offsetX(); val oz = statue.offsetZ()
+        statue.setMouth(mouth.x + (-forwardZ * ox + forwardX * oz), mouth.y + cache.groundShift + statue.offsetY(),
+            mouth.z + (forwardX * ox + forwardZ * oz))
+    }
+
     // Large models (Rayquaza) stick far out of the block, so don't frustum-cull by the block box.
     override fun shouldRenderOffScreen(statue: StatueBlockEntity) = true
-    override fun getViewDistance() = 96
+    override fun getViewDistance() = 64
 
     private companion object {
+        val MOUTH_KEYS = listOf("muzzle", "jaw", "mouth", "lip", "beak")
         val MATERIALS: Map<String, ResourceLocation> = mapOf(
             "stone" to "stone", "marble" to "quartz_block_side", "gold" to "gold_block",
             "bronze" to "copper_block", "jade" to "oxidized_copper", "obsidian" to "obsidian",

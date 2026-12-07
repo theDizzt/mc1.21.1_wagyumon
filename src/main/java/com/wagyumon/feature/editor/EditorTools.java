@@ -136,12 +136,13 @@ public final class EditorTools {
         option(player, "크기", c + "scale " + s.scale());
         option(player, "회전: 방향 앞뒤기울기 좌우기울기", c + "rotation " + s.yaw() + " " + s.pitch() + " " + s.roll());
         option(player, "나를 바라보게", c + "face");
-        option(player, "위치 보정 x y z", c + "offset " + s.offsetX() + " " + s.offsetY() + " " + s.offsetZ());
+        option(player, "위치 보정 오른쪽 위 앞", c + "offset " + s.offsetX() + " " + s.offsetY() + " " + s.offsetZ());
+        option(player, "받침대에 자동 맞춤 " + (s.autoGround() ? "켜짐" : "꺼짐"), c + "ground " + !s.autoGround());
         option(player, "움직임 " + (s.animated() ? "켜짐" : "꺼짐"), c + "animated " + !s.animated());
         boolean pedestal = player.serverLevel().getBlockState(pos).getValue(StatueBlock.PEDESTAL);
         option(player, "받침대 " + (pedestal ? "보임" : "숨김"), c + "pedestal " + !pedestal);
         option(player, "물줄기 " + (s.jet() ? "켜짐" : "꺼짐"), c + "jet " + !s.jet());
-        option(player, "물줄기 시작점 오른쪽 위 앞", c + "jetorigin " + s.jetX() + " " + s.jetY() + " " + s.jetZ());
+        option(player, "물줄기 시작점 보정 (입 기준) 오른쪽 위 앞", c + "jetorigin " + s.jetX() + " " + s.jetY() + " " + s.jetZ());
         option(player, "물줄기 각도 세기", c + "jetaim " + s.jetPitch() + " " + s.jetPower());
     }
     private static void trainerMenu(ServerPlayer player, String id) {

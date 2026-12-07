@@ -1,8 +1,10 @@
 package com.wagyumon.client.water;
 
+import com.wagyumon.feature.water.FountainEmitter;
 import com.wagyumon.feature.water.JetParticleOptions;
 import com.wagyumon.feature.water.WaterEffects;
 import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SpriteSet;
@@ -11,9 +13,14 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.block.state.BlockState;
 
 public final class WaterEffectParticles {
     public static void register() {
+        FountainEmitter.camera = () -> {
+            var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            return camera.isInitialized() ? camera.getPosition() : null;
+        };
         ParticleFactoryRegistry.getInstance().register(WaterEffects.JET, sprites ->
                 (options, level, x, y, z, dx, dy, dz) -> new WaterParticle(level, x, y, z, dx, dy, dz, sprites, options));
         ParticleFactoryRegistry.getInstance().register(WaterEffects.MIST, sprites ->
@@ -23,11 +30,12 @@ public final class WaterEffectParticles {
     private static final class WaterParticle extends TextureSheetParticle {
         private final boolean mist;
         private final float baseAlpha;
+        private long checkedPos = Long.MIN_VALUE;
         WaterParticle(ClientLevel level, double x, double y, double z, double dx, double dy, double dz, SpriteSet sprites, JetParticleOptions jet) {
             super(level, x, y, z);
             this.mist = jet == null;
             xd = dx; yd = dy; zd = dz;
-            lifetime = mist ? 35 + random.nextInt(20) : 45 + random.nextInt(10);
+            lifetime = mist ? 35 + random.nextInt(20) : 40 + random.nextInt(8);
             gravity = mist ? -0.015F : 0.8F;
             friction = mist ? 0.97F : 0.99F;
             if (mist) {
@@ -44,7 +52,9 @@ public final class WaterEffectParticles {
             }
             setAlpha(baseAlpha);
             setSize(0.05F, 0.05F);
-            hasPhysics = true;
+            // Vanilla particle physics sweeps block collision boxes every tick; hundreds of droplets
+            // per fountain made that the main cost. Droplets instead do a single block lookup while falling.
+            hasPhysics = false;
             pickSprite(sprites);
         }
         @Override public void tick() {
@@ -57,9 +67,16 @@ public final class WaterEffectParticles {
             // Only fade at the very end, so the jet stays solid along its whole flight.
             float remaining = (float) (lifetime - age) / 8F;
             setAlpha(baseAlpha * Math.min(1F, Math.max(0F, remaining)));
-            boolean landed = onGround || (age > 2 && level.getFluidState(BlockPos.containing(x, y, z)).is(FluidTags.WATER));
+            if (yd >= 0 || age <= 2) return;
+            BlockPos pos = BlockPos.containing(x, y, z);
+            long packed = pos.asLong();
+            if (packed == checkedPos) return; // still inside a block already found empty
+            checkedPos = packed;
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir()) return;
+            boolean landed = state.getFluidState().is(FluidTags.WATER) || !state.getCollisionShape(level, pos).isEmpty();
             if (landed) {
-                if (random.nextInt(4) == 0) level.addParticle(ParticleTypes.SPLASH, x, y + 0.05, z, 0, 0.05, 0);
+                if (random.nextInt(6) == 0) level.addParticle(ParticleTypes.SPLASH, x, Math.floor(y) + 1.0, z, 0, 0.05, 0);
                 remove();
             }
         }

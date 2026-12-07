@@ -52,6 +52,7 @@ public final class StatueBlock extends BaseEntityBlock implements SimpleWaterlog
         this.preset = preset;
         registerDefaultState(stateDefinition.any().setValue(PEDESTAL, true).setValue(WATERLOGGED, false));
     }
+    public Preset preset() { return preset; }
     @Override protected MapCodec<? extends BaseEntityBlock> codec() { return CODEC; }
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(PEDESTAL, WATERLOGGED); }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
