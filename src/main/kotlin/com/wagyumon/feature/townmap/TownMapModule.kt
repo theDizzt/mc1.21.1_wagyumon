@@ -148,7 +148,7 @@ object TownMapModule : WagyumonModule {
         val visited = config.places.map { it.region }.filter { PlayerDataStore[player].flags["townmap.visited.$it"] == "true" }.toSet()
         val token = UUID.randomUUID()
         val flyTargets = TownMapFlight.open(player, token, config)
-        if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player)))) {
+        if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player), TownMapFlight.badgeLocks(player, config)))) {
             Messages.error(player.createCommandSourceStack(), "타운맵을 표시하려면 클라이언트도 업데이트하세요."); return 0
         }
         if (image.isNotEmpty()) pending[player.uuid] = Transfer(token)

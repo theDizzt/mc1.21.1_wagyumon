@@ -3,6 +3,8 @@ package com.wagyumon.feature.townmap
 import com.cobblemon.mod.common.battles.BattleRegistry
 import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.data.PlayerDataStore
+import com.wagyumon.core.data.UserDatabase
+import com.wagyumon.feature.badges.Badges
 import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.core.network.WagyumonNetwork
 import com.wagyumon.feature.region.RegionModule
@@ -59,6 +61,16 @@ object TownMapFlight {
             (p.moveSet.getMoves().any { it.name == "fly" } || p.benchedMoves.any { it.moveTemplate.name == "fly" }) } -> "공중날기를 배운 기절하지 않은 파티 포켓몬이 필요합니다."
         else -> ""
     }
+    fun badgeLocks(player: ServerPlayer, config: TownMapConfig): Map<String, String> {
+        val owned = UserDatabase.badges(player.uuid).map { it.id }.toSet()
+        val places = config.places.map { it.region }.toSet()
+        return buildMap {
+            RegionModule.definitions().filter { it.id in places && it.fly?.enabled == true }.forEach { region ->
+                val reason = Badges.missingMessage(owned, config.requiredFlyBadges + requireNotNull(region.fly).requiredBadges)
+                if (reason.isNotEmpty()) put(region.id, reason)
+            }
+        }
+    }
     private fun fly(player: ServerPlayer, request: TownFlyRequest) {
         try {
             require(ModuleManager.isEnabled(TownMapModule) && ModuleManager.isEnabled(RegionModule)) { "타운맵 또는 영역 기능이 꺼져 있습니다." }
@@ -71,6 +83,8 @@ object TownMapFlight {
             val reason = unavailable(player); require(reason.isEmpty()) { reason }
             val region = requireNotNull(RegionModule.definitions().firstOrNull { it.id == request.region }) { "비활성 영역입니다." }
             val destination = requireNotNull(region.fly)
+            val badgeReason = Badges.missingMessage(player, RegionModule.townMapConfig().requiredFlyBadges + destination.requiredBadges)
+            require(badgeReason.isEmpty()) { badgeReason }
             require(destination.enabled && region.dimension == s.dimension && player.level().dimension().location().toString() == region.dimension) { "현재 차원에서는 이동할 수 없습니다." }
             val level = player.serverLevel()
             val pos = BlockPos.containing(destination.x, destination.y, destination.z)

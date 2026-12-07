@@ -39,7 +39,8 @@ object TrainerModule : WagyumonModule {
     override val id = "trainers"
     private const val TAG = "wagyumon.trainer."
     private data class Dialogue(val token: UUID, val npc: UUID, val dimension: ResourceLocation, val expires: Long, val pausesRoute: Boolean)
-    private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition)
+    private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition,
+        val badges: List<com.wagyumon.feature.badges.BadgeDefinition>)
     private var definitions = emptyMap<String, TrainerDefinition>()
     private val npcs = mutableMapOf<UUID, NPCEntity>()
     private val appliedSkins = mutableMapOf<UUID, String>()
@@ -187,7 +188,7 @@ object TrainerModule : WagyumonModule {
             val result = try { BattleBuilder.pvn(player, npc) } finally { authorizedStart = null }
             when (result) {
                 is SuccessfulBattleStart -> {
-                    matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t)
+                    matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t, com.wagyumon.feature.badges.BadgeCatalog.forTrainer(t.id))
                     com.wagyumon.feature.music.TrainerBattleMusic.start(player, result.battle.battleId, t.battleMusic)
                     dialogues.entries.removeIf { it.value.npc == npc.uuid }
                 }
@@ -209,6 +210,7 @@ object TrainerModule : WagyumonModule {
         val won = event.winners.any { match.player in it.getPlayerUUIDs() } &&
             event.losers.filterIsInstance<NPCBattleActor>().any { it.npc.uuid == match.npc }
         if (!won) { tell(player, "${t.name}: ${t.loseMessage}"); return }
+        com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
         val data = PlayerDataStore[player]
         val giveReward = !t.rewardOnce || data.flags["trainer.${t.id}.rewarded"] != "true"
         PlayerDataStore.edit(player) {

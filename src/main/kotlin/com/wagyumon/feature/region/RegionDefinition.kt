@@ -25,10 +25,13 @@ data class RegionDefinition(
 
 /** Coordinates are the player's feet, in this region's dimension. Omission disables flight. */
 data class FlyDestination(val enabled: Boolean = false, val x: Double = 0.0, val y: Double = 64.0,
-    val z: Double = 0.0, val yaw: Float = 0f, val pitch: Float = 0f) {
+    val z: Double = 0.0, val yaw: Float = 0f, val pitch: Float = 0f,
+    val requiredBadges: List<String> = emptyList()) {
     fun validate() {
         require(listOf(x, y, z).all { it.isFinite() } && x in -29999984.0..29999984.0 && z in -29999984.0..29999984.0) { "공중날기 좌표가 올바르지 않습니다." }
         require(y in -2048.0..2048.0 && yaw.isFinite() && pitch.isFinite() && pitch in -90f..90f) { "공중날기 높이 또는 방향이 올바르지 않습니다." }
+        require(requiredBadges.size <= 32 && requiredBadges.distinct().size == requiredBadges.size &&
+            requiredBadges.all { it.matches(Regex("[a-z0-9_-]{1,48}")) }) { "공중날기 필수 배지 ID를 확인하세요." }
     }
 }
 

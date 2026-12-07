@@ -39,6 +39,7 @@ object Wagyumon : ModInitializer {
         com.wagyumon.feature.statue.Statues.register()
         com.wagyumon.feature.editor.EditorTools.register()
         com.wagyumon.feature.tm.TechnicalMachines.register()
+        com.wagyumon.feature.badges.Badges.register()
 
         // ── 기능 모듈 등록 ── 새 모듈은 여기에 추가
         ModuleManager.register(
@@ -106,6 +107,7 @@ object Wagyumon : ModInitializer {
             }
         }
         ModuleManager.forEachEnabled("reload") { it.onReload() }
+        com.wagyumon.feature.badges.BadgeCatalog.reload()
         server?.let { com.wagyumon.feature.species.GenderlessGenders.reload(it) }
         LOGGER.info("설정 리로드 완료 (활성 모듈: {})", ModuleManager.enabled.joinToString { it.id })
     }

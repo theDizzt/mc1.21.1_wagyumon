@@ -120,6 +120,7 @@ object WagyumonCommands {
         com.wagyumon.feature.tm.TechnicalMachines.registerCommands(root)
         com.wagyumon.feature.userdata.UserDataEditor.registerCommands(root)
         com.wagyumon.feature.moves.MoveEditor.registerCommands(root)
+        com.wagyumon.feature.badges.Badges.registerCommands(root)
         val node = dispatcher.register(root)
         dispatcher.register(Commands.literal("wm").redirect(node))
     }

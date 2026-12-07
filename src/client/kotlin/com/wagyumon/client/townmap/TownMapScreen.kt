@@ -56,6 +56,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             place == null -> "이동할 장소를 선택하세요."
             place.region !in data.flyTargets -> "공중날기 도착 지점이 없는 장소입니다."
             place.region !in data.visited -> "먼저 직접 방문해야 합니다."
+            place.region in data.flyLocks -> data.flyLocks.getValue(place.region)
             else -> data.flyReason
         }
         addRenderableWidget(TealButton(if (flying) "이동 중" else "공중날기", right - 111, bottom - 23, 62) {

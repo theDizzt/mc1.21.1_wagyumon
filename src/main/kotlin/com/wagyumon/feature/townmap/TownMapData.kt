@@ -16,12 +16,15 @@ data class TownMapConfig(
     val minX: Double = -2048.0, val maxX: Double = 2048.0,
     val minZ: Double = -2048.0, val maxZ: Double = 2048.0,
     val places: List<MapPlace> = emptyList(),
+    val requiredFlyBadges: List<String> = emptyList(),
 ) {
     fun validate() {
         require(title.isNotBlank() && title.length <= 80 && ResourceLocation.tryParse(dimension) != null)
         require(listOf(minX, maxX, minZ, maxZ).all { it.isFinite() && it in -30000000.0..30000000.0 })
         require(minX < maxX && minZ < maxZ)
         require(places.size <= 256 && places.map { it.region }.distinct().size == places.size)
+        require(requiredFlyBadges.size <= 32 && requiredFlyBadges.distinct().size == requiredFlyBadges.size &&
+            requiredFlyBadges.all { it.matches(Regex("[a-z0-9_-]{1,48}")) }) { "공중날기 공통 필수 배지 ID를 확인하세요." }
         require(places.all { it.region.matches(Regex("[a-z0-9_./-]{1,64}")) && it.name.length <= 80 &&
             it.x.isFinite() && it.y.isFinite() && it.x in 0.0..1.0 && it.y in 0.0..1.0 })
     }
@@ -29,7 +32,8 @@ data class TownMapConfig(
 
 data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visited: Set<String>,
                           val imageSize: Int, val imageWidth: Int, val imageHeight: Int, val hash: String,
-                          val flyTargets: Set<String> = emptySet(), val flyReason: String = "") : CustomPacketPayload {
+                          val flyTargets: Set<String> = emptySet(), val flyReason: String = "",
+                          val flyLocks: Map<String, String> = emptyMap()) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
         val TYPE = WagyumonNetwork.type<TownMapPayload>("town_map")
@@ -46,13 +50,17 @@ data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visite
                     width in 1..2048 && height in 1..2048 && hash.matches(Regex("[a-f0-9]{64}")))
                 val flyCount = buf.readVarInt(); require(flyCount in 0..256)
                 val targets = List(flyCount) { buf.readUtf(64) }.toSet()
-                return TownMapPayload(token, config, visited, size, width, height, hash, targets, buf.readUtf(512))
+                val reason = buf.readUtf(512)
+                val lockCount = buf.readVarInt(); require(lockCount in 0..256)
+                val locks = buildMap { repeat(lockCount) { put(buf.readUtf(64), buf.readUtf(512)) } }
+                return TownMapPayload(token, config, visited, size, width, height, hash, targets, reason, locks)
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapPayload) {
                 buf.writeUUID(value.token); buf.writeUtf(gson.toJson(value.config), 262144)
                 buf.writeVarInt(value.visited.size); value.visited.forEach { buf.writeUtf(it, 64) }
                 buf.writeVarInt(value.imageSize); buf.writeVarInt(value.imageWidth); buf.writeVarInt(value.imageHeight); buf.writeUtf(value.hash, 64)
                 buf.writeVarInt(value.flyTargets.size); value.flyTargets.forEach { buf.writeUtf(it, 64) }; buf.writeUtf(value.flyReason, 512)
+                buf.writeVarInt(value.flyLocks.size); value.flyLocks.forEach { (id, reason) -> buf.writeUtf(id, 64); buf.writeUtf(reason, 512) }
             }
         }
     }

@@ -20,6 +20,8 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 
 실제 배틀의 기술 위력·명중률·PP는 관리자 명령 `/wm moves`에서 별도로 편집합니다. 저장·반영·기본값 복원·변경 내역과 서버 설정 파일은 [기술 스펙 편집 안내](docs/MOVE_SPECS.md)를 참고하세요.
 
+배지 케이스는 `/wm badges` 또는 `wagyumon:badge_case` 우클릭으로 엽니다. 지정 트레이너 승리·DB 획득 기록·공개 전시·공중날기 해금 조건은 [배지 안내](docs/BADGES.md)를 참고하세요.
+
 ## 빌드 / 실행
 
 JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).

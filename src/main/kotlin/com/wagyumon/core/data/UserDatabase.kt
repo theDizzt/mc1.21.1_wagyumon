@@ -27,6 +27,7 @@ object UserDatabase {
                 s.execute("CREATE UNIQUE INDEX IF NOT EXISTS nickname_identity ON nicknames(name, tag) WHERE name <> ''")
                 s.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
                 s.execute("CREATE TABLE IF NOT EXISTS tm_case (uuid TEXT NOT NULL, number INTEGER NOT NULL CHECK(number BETWEEN 1 AND 9999), count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 9999), PRIMARY KEY(uuid,number))")
+                s.execute("CREATE TABLE IF NOT EXISTS badges (uuid TEXT NOT NULL, badge TEXT NOT NULL, earned_at INTEGER NOT NULL, source TEXT NOT NULL, PRIMARY KEY(uuid,badge))")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -66,6 +67,24 @@ object UserDatabase {
         }
     }
     data class PlayerRow(val uuid: UUID, val name: String, val lastSeen: Long)
+    data class BadgeRecord(val id: String, val earnedAt: Long, val source: String)
+    fun badges(uuid: UUID): List<BadgeRecord> = db.prepareStatement("SELECT badge,earned_at,source FROM badges WHERE uuid=? ORDER BY earned_at,badge").use { s ->
+        s.setString(1, uuid.toString())
+        s.executeQuery().use { rows -> buildList {
+            while (rows.next()) add(BadgeRecord(rows.getString(1), rows.getLong(2), rows.getString(3)))
+        } }
+    }
+    /** Immediate SQL persistence, idempotent: repeat wins never replace the first acquisition. */
+    fun grantBadge(uuid: UUID, id: String, earnedAt: Long, source: String): Boolean {
+        require(id.matches(Regex("[a-z0-9_-]{1,48}")) && source.length <= 128 && earnedAt > 0)
+        return db.prepareStatement("INSERT INTO badges(uuid,badge,earned_at,source) VALUES (?,?,?,?) ON CONFLICT(uuid,badge) DO NOTHING").use {
+            it.setString(1, uuid.toString()); it.setString(2, id); it.setLong(3, earnedAt); it.setString(4, source)
+            it.executeUpdate() == 1
+        }
+    }
+    fun revokeBadge(uuid: UUID, id: String): Boolean = db.prepareStatement("DELETE FROM badges WHERE uuid=? AND badge=?").use {
+        it.setString(1, uuid.toString()); it.setString(2, id); it.executeUpdate() == 1
+    }
     /** 관리자 유저 목록용: 기록 전체를 풀지 않고 이름·최근 접속만 읽는다. */
     fun playerRows(): List<PlayerRow> = db.createStatement().use { s ->
         s.executeQuery("SELECT uuid, json_extract(payload, '$.lastKnownName'), json_extract(payload, '$.lastSeen') FROM players").use { r -> buildList {
