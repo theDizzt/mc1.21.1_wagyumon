@@ -38,8 +38,8 @@ object TowerSettings {
             require(text.length <= 2048)
             val props = PokemonProperties.parse(text)
             require(props.species?.let { PokemonSpecies.getByName(it) } != null) { "없는 포켓몬: $text" }
-            val pokemon = PokemonProperties.parse("$text level=${c.level}").create()
-            pokemon.level = c.level
+            props.level = c.level
+            val pokemon = props.create()
             require(pokemon.moveSet.getMoves().isNotEmpty()) { "사용할 기술이 없는 포켓몬: $text" }
         }
         require(c.rewards.size <= 64 && c.rewards.map { it.wins }.distinct().size == c.rewards.size)

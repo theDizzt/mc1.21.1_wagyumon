@@ -51,6 +51,7 @@ object WagyumonClient : ClientModInitializer {
         com.wagyumon.client.species.SpeciesClient.register()
         com.wagyumon.client.moves.MoveEditorScreen.register()
         com.wagyumon.client.badges.BadgeCaseScreen.register()
+        com.wagyumon.client.tower.TowerScreen.register()
         com.wagyumon.client.evpoints.EvPointsClient.register()
         com.wagyumon.client.music.MusicEditorClient.register()
 

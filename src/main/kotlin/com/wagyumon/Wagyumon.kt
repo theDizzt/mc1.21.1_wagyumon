@@ -47,6 +47,7 @@ object Wagyumon : ModInitializer {
             StatsModule,
             com.wagyumon.feature.nickname.NicknameModule,
             com.wagyumon.feature.trainer.TrainerModule,
+            com.wagyumon.feature.tower.TowerModule,
             com.wagyumon.feature.polesign.PoleImageLibrary,
             com.wagyumon.feature.signboard.SignBoardLibrary,
             NoDrowningModule,
