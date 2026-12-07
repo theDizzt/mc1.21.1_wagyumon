@@ -14,14 +14,18 @@ const val MAP_CHUNK = 16 * 1024
 enum class MapKind(val id: String, val label: String, val color: Int) {
     TOWN("town", "마을·도시", 0x4C74E0), MOUNTAIN("mountain", "산", 0xA86B3C),
     FOREST("forest", "숲", 0x3E9A3E), ROUTE("route", "도로·와일드 존", 0xF3CF5B),
-    LANDMARK("landmark", "기타", 0xB596DE);
+    BEACH("beach", "해변", 0xF6EBC4), SEA("sea", "수로·바다", 0x4FA6DA),
+    ISLAND("island", "섬", 0x8FD35C), LANDMARK("landmark", "기타", 0xB596DE);
     companion object {
         fun of(id: String): MapKind? = entries.firstOrNull { it.id == id }
         /** Same keyword rules the region classifier uses when `mapType` is not given. */
         fun guess(name: String): MapKind {
             val n = name.lowercase()
             return when {
+                listOf("해변", "beach").any { it in n } -> BEACH
+                listOf("수로", "해협", "바다", "sea").any { it in n } -> SEA
                 listOf("와일드", "도로", "게이트", "route", "wild").any { it in n } -> ROUTE
+                listOf("섬", "제도", "island").any { it in n } -> ISLAND
                 listOf("마을", "시티", "도시", "town", "city").any { it in n } -> TOWN
                 listOf("숲", "수림", "forest", "woods").any { it in n } -> FOREST
                 listOf("산", "봉우리", "고개", "mountain", "mount").any { it in n } -> MOUNTAIN
@@ -49,7 +53,8 @@ data class TownMapConfig(
             requiredFlyBadges.all { it.matches(Regex("[a-z0-9_-]{1,48}")) }) { "공중날기 공통 필수 배지 ID를 확인하세요." }
         require(places.all { it.region.matches(Regex("[a-z0-9_./-]{1,64}")) && it.name.length <= 80 &&
             it.x.isFinite() && it.y.isFinite() && it.x in 0.0..1.0 && it.y in 0.0..1.0 &&
-            (it.kind.isEmpty() || MapKind.of(it.kind) != null) })
+            // Unknown kinds from a newer server fall back to the name on the client.
+            it.kind.matches(Regex("[a-z]{0,16}")) })
     }
 }
 

@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceLocation
 import kotlin.math.roundToInt
 
 private const val LABEL_SCALE = 0.7f
+private val WILD_NUMBER = Regex("와일드\\s*존\\s*(\\d+)")
 
 class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal(data.config.title)) {
     private val device = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/gui/pokedex/pokedex_base_black.png")
@@ -122,7 +123,8 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private fun kindOf(place: MapPlace) = MapKind.of(place.kind) ?: MapKind.guess(place.name)
     private fun markerX(place: MapPlace) = left + (place.x * (mapWidth - 1)).roundToInt()
     private fun markerY(place: MapPlace) = top + (place.y * (mapHeight - 1)).roundToInt()
-    private val labelRank = listOf(MapKind.TOWN, MapKind.LANDMARK, MapKind.MOUNTAIN, MapKind.FOREST, MapKind.ROUTE)
+    private val labelRank = listOf(MapKind.TOWN, MapKind.ISLAND, MapKind.LANDMARK, MapKind.MOUNTAIN, MapKind.FOREST,
+        MapKind.ROUTE, MapKind.BEACH, MapKind.SEA)
 
     /**
      * Towns get their names first, then landmarks, then routes. A name that would still cover another
@@ -135,9 +137,9 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         val order = places.indices.sortedWith(compareBy({ it != selected }, { labelRank.indexOf(kindOf(places[it])) }))
         order.forEach { index ->
             val place = places[index]
-            // Auto-added places may include a description after the name; keep route numbers visible.
-            val name = place.name.ifBlank { place.region }.substringBefore(" · ")
-            val label = font.plainSubstrByWidth(name, ((mapWidth - 4).coerceAtLeast(1) / LABEL_SCALE).toInt())
+            // Only wild zones are named on the map, by number alone; other names are in the list and tooltips.
+            val number = WILD_NUMBER.find(place.name)?.groupValues?.get(1) ?: return@forEach
+            val label = number
             val w = (font.width(label) * LABEL_SCALE).roundToInt() + 3
             val h = (font.lineHeight * LABEL_SCALE).roundToInt() + 1
             val x = markerX(place); val y = markerY(place)
@@ -165,14 +167,20 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             g.fill(x - 6, y - 6, x + 7, y + 7, ring)
         }
         when (kind) {
-            MapKind.TOWN -> {
+            MapKind.TOWN, MapKind.ISLAND -> {
                 g.fill(x - 4, y - 4, x + 5, y + 5, 0xFF1D3A4A.toInt())
                 g.fill(x - 3, y - 3, x + 4, y + 4, 0xFFFFFFFF.toInt())
-                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) 0xFFE8473C.toInt() else dim)
+                val core = if (kind == MapKind.TOWN) 0xFFE8473C.toInt() else 0xFF3E9A3E.toInt()
+                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) core else dim)
             }
-            MapKind.ROUTE -> {
-                g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF8A5A1E.toInt())
-                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) 0xFFF29B4B.toInt() else dim)
+            MapKind.ROUTE, MapKind.BEACH, MapKind.SEA -> {
+                val (rim, core) = when (kind) {
+                    MapKind.SEA -> 0xFF1F5E8C to 0xFF4FA6DA
+                    MapKind.BEACH -> 0xFF8A5A1E to 0xFFF2D27A
+                    else -> 0xFF8A5A1E to 0xFFF29B4B
+                }
+                g.fill(x - 3, y - 3, x + 4, y + 4, rim.toInt())
+                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) core.toInt() else dim)
             }
             else -> {
                 g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF1D3A4A.toInt())
@@ -206,10 +214,9 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             text(g, hint, left + 4, top + 5, mapWidth - 8, 0x1D3A4A)
         }
         MapKind.entries.forEachIndexed { index, kind ->
-            val columns = if (index < 3) 3 else 2
-            val cell = (side - ix - 8) / columns
-            val x = ix + 4 + (if (index < 3) index else index - 3) * cell
-            val y = bottom - 51 + (if (index < 3) 0 else 10)
+            val cell = (side - ix - 8) / 4
+            val x = ix + 4 + index % 4 * cell
+            val y = bottom - 51 + index / 4 * 10
             g.fill(x - 1, y, x + 7, y + 8, 0xFF1D3A4A.toInt())
             g.fill(x, y + 1, x + 6, y + 7, kind.color or 0xFF000000.toInt())
             text(g, kind.label, x + 9, y, cell - 11, 0x173F50)

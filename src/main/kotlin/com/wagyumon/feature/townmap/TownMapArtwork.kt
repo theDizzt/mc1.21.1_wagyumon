@@ -6,6 +6,9 @@ import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Graphics2D
 import java.awt.RenderingHints
+import java.awt.Shape
+import java.awt.geom.Area
+import java.awt.geom.Rectangle2D
 import java.awt.geom.Path2D
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -18,6 +21,8 @@ object TownMapArtwork {
     private const val OCEAN = 0x7CC6E6
     private const val COAST = 0x5DAE45
     private const val GRASS = 0x8FD35C
+    private const val SHALLOW = 0x9BD6EE
+    private const val WAVE = 0xB8E4F5
     /** Final pixels per map cell: the map is drawn on a coarse grid and scaled up for the pixel-art look. */
     private const val CELL = 6
     private const val COLUMNS = 128
@@ -30,6 +35,10 @@ object TownMapArtwork {
             "forest" -> MapKind.FOREST
             "route", "wild" -> MapKind.ROUTE
             "landmark" -> MapKind.LANDMARK
+            "beach" -> MapKind.BEACH
+            "sea", "water" -> MapKind.SEA
+            "island" -> MapKind.ISLAND
+            "gate" -> MapKind.ROUTE
             else -> error("${region.id}: 알 수 없는 mapType: $explicit")
         }
         return MapKind.guess(region.name)
@@ -105,32 +114,115 @@ object TownMapArtwork {
         return canvas
     }
 
-    /** Town-map style: sea with a tile grid, an island grown around the regions, terrain and yellow roads. */
+
+    /** World-space footprints that meet or overlap (within two blocks). */
+    private fun touches(a: RegionDefinition, b: RegionDefinition): Boolean {
+        fun box(r: RegionDefinition): DoubleArray {
+            val pts = r.shapes.flatMap { corners(it) }
+            return doubleArrayOf(pts.minOf { it[0] }, pts.maxOf { it[0] }, pts.minOf { it[1] }, pts.maxOf { it[1] })
+        }
+        val x = box(a); val y = box(b)
+        return x[0] <= y[1] + 2 && y[0] <= x[1] + 2 && x[2] <= y[3] + 2 && y[2] <= x[3] + 2
+    }
+
+    /** One region split into the part drawn as land and the part drawn as water. */
+    private class Parts(val land: Area, val water: Area)
+
+    /**
+     * `mapType: sea` makes the whole area water. `properties.mapWaterHalf` (`north`/`south`/`west`/`east`)
+     * makes only that half of the area water, for zones that are half shore and half sea.
+     */
+    private fun parts(region: RegionDefinition, kind: MapKind, paths: List<Path2D>): Parts {
+        val whole = Area().apply { paths.forEach { add(Area(it)) } }
+        if (kind == MapKind.SEA) return Parts(Area(), whole)
+        val half = region.properties.get("mapWaterHalf")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: return Parts(whole, Area())
+        val b = whole.bounds2D
+        val rect = when (half) {
+            "north" -> Rectangle2D.Double(b.x, b.y, b.width, b.height / 2)
+            "south" -> Rectangle2D.Double(b.x, b.centerY, b.width, b.height / 2)
+            "west" -> Rectangle2D.Double(b.x, b.y, b.width / 2, b.height)
+            "east" -> Rectangle2D.Double(b.centerX, b.y, b.width / 2, b.height)
+            else -> error("${region.id}: 알 수 없는 mapWaterHalf: $half")
+        }
+        val water = Area(rect).apply { intersect(whole) }
+        return Parts(Area(whole).apply { subtract(water) }, water)
+    }
+
+    /** The shape plus a band of [width]/2 cells around it. */
+    private fun grown(shape: Area, width: Float) = Area(shape).apply {
+        if (!shape.isEmpty) add(Area(BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND).createStrokedShape(shape)))
+    }
+
+    /**
+     * Town-map style: sea with a tile grid, land grown around the regions with a coast ring, water zones
+     * cut out of it, islands set apart by a strait, then terrain and yellow roads.
+     */
     private fun pixelMap(map: TownMapConfig, regions: List<RegionDefinition>): BufferedImage {
         val cols = COLUMNS
         val rows = (cols * (map.maxZ - map.minZ) / (map.maxX - map.minX)).roundToInt().coerceIn(8, 2048 / CELL)
+        val all = drawn(map, regions)
+        val gates = all.filter { isGate(it) }
+        val shown = all - gates.toSet()
+        val kinds = shown.associateWith { kind(it) }
+        val paths = shown.associateWith { r -> r.shapes.map { path(map, corners(it), cols.toDouble(), rows.toDouble()) } }
+        val parts = shown.associateWith { parts(it, kinds.getValue(it), paths.getValue(it)) }
+
+        // An island takes the beaches that touch it with it; a strait keeps the group apart from the mainland.
+        val islands = shown.filter { kinds[it] == MapKind.ISLAND }
+        val group = islands + shown.filter { r -> kinds[r] == MapKind.BEACH && islands.any { touches(it, r) } }
+        val groupLand = Area().apply { group.forEach { add(parts.getValue(it).land) } }
+        val mainExact = Area().apply { shown.filter { it !in group }.forEach { add(parts.getValue(it).land) } }
+        val water = Area().apply { parts.values.forEach { add(it.water) } }
+        val land = Area()
+        shown.filter { it !in group }.forEach { land.add(grown(parts.getValue(it).land, 6f)) }
+        land.subtract(grown(groupLand, 14f))
+        land.subtract(water)
+        land.add(mainExact)
+        // Both sides give way by two cells where the island group meets the mainland.
+        land.subtract(grown(groupLand, 4f))
+        land.add(grown(groupLand, 6f).apply { subtract(water); subtract(grown(mainExact, 4f)); add(groupLand) })
+        val links = links(map, cols.toDouble(), rows.toDouble(), shown, gates, kinds, parts)
+        // A gate across the strait (or any water) is a bridge: its stretch of road stays land.
+        links.forEach { link -> link.gate?.let { gate ->
+            land.add(Area(BasicStroke(3f).createStrokedShape(link.path)).apply { intersect(grown(gate, 10f)) })
+        } }
+        val seaRoute = water
+
         val low = BufferedImage(cols, rows, BufferedImage.TYPE_INT_ARGB)
-        val shown = drawn(map, regions)
         val g = low.createGraphics()
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF)
-            g.color = Color(OCEAN); g.fillRect(0, 0, cols, rows)
-            val paths = shown.associateWith { r -> r.shapes.map { path(map, corners(it), cols.toDouble(), rows.toDouble()) } }
-            // The island: every region grown by a few cells, with a darker coast ring.
-            fun grow(width: Float, color: Int) {
-                g.color = Color(color); g.stroke = BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
-                paths.values.flatten().forEach { g.fill(it); g.draw(it) }
+            // Land mask first, then colour every cell from it: coast where land meets water, shallows beside it.
+            g.color = Color.BLACK; g.fillRect(0, 0, cols, rows)
+            g.color = Color.WHITE; g.fill(land)
+            val isLand = Array(cols) { x -> BooleanArray(rows) { y -> low.getRGB(x, y) and 0xFFFFFF != 0 } }
+            g.color = Color.WHITE; g.fillRect(0, 0, cols, rows)
+            g.color = Color.BLACK; g.fill(seaRoute)
+            val isRoute = Array(cols) { x -> BooleanArray(rows) { y -> low.getRGB(x, y) and 0xFFFFFF == 0 } }
+            fun landAt(x: Int, y: Int) = x in 0 until cols && y in 0 until rows && isLand[x][y]
+            for (x in 0 until cols) for (y in 0 until rows) {
+                val color = if (isLand[x][y]) {
+                    if (!landAt(x - 1, y) || !landAt(x + 1, y) || !landAt(x, y - 1) || !landAt(x, y + 1)) COAST else GRASS
+                } else {
+                    val shore = (-1..1).any { dx -> (-1..1).any { dy -> landAt(x + dx, y + dy) } }
+                    when {
+                        shore -> SHALLOW
+                        isRoute[x][y] && y % 3 == 0 && (x + y / 3 * 2) % 5 < 2 -> WAVE
+                        else -> OCEAN
+                    }
+                }
+                low.setRGB(x, y, color or 0xFF000000.toInt())
             }
-            grow(9f, COAST); grow(6f, GRASS)
-            val order = listOf(MapKind.ROUTE, MapKind.LANDMARK, MapKind.FOREST, MapKind.MOUNTAIN, MapKind.TOWN)
-            shown.sortedWith(compareBy({ it.priority }, { order.indexOf(kind(it)) })).forEach { region ->
-                val kind = kind(region)
-                paths.getValue(region).forEach { p -> terrain(g, kind, p) }
-            }
-            roads(g, shown, paths)
+            g.clip = land
+            val order = listOf(MapKind.ISLAND, MapKind.ROUTE, MapKind.BEACH, MapKind.LANDMARK, MapKind.FOREST, MapKind.MOUNTAIN, MapKind.TOWN)
+            shown.filter { kinds.getValue(it) in order }
+                .sortedWith(compareBy({ it.priority }, { order.indexOf(kinds.getValue(it)) }))
+                .forEach { region -> terrain(g, kinds.getValue(region), parts.getValue(region).land) }
+            roads(g, links, land)
             // Towns sit on top of the roads that lead into them.
-            shown.filter { kind(it) == MapKind.TOWN }.sortedBy { it.priority }
-                .forEach { region -> paths.getValue(region).forEach { p -> terrain(g, MapKind.TOWN, p) } }
+            shown.filter { kinds[it] == MapKind.TOWN }.sortedBy { it.priority }
+                .forEach { region -> terrain(g, MapKind.TOWN, parts.getValue(region).land) }
         } finally { g.dispose() }
         val canvas = BufferedImage(cols * CELL, rows * CELL, BufferedImage.TYPE_INT_ARGB)
         val out = canvas.createGraphics()
@@ -146,78 +238,109 @@ object TownMapArtwork {
         return canvas
     }
 
+    /** A road between two regions: [gate] is set when it runs through a 도로게이트 piece. */
+    private class Link(val path: Path2D, val clip: Area, val gate: Area?)
+
+    /** Road-gate pieces only join the regions on either side; they are not places of their own. */
+    private fun isGate(region: RegionDefinition): Boolean {
+        val type = region.properties.get("mapType")?.takeIf { it.isJsonPrimitive }?.asString
+        return type == "gate" || "게이트" in region.name || "gate" in region.name.lowercase()
+    }
+
+    private fun worldBox(points: List<List<Double>>) =
+        doubleArrayOf(points.minOf { it[0] }, points.maxOf { it[0] }, points.minOf { it[1] }, points.maxOf { it[1] })
+
+    private fun meets(a: DoubleArray, b: DoubleArray, slack: Double = 2.0) =
+        a[0] <= b[1] + slack && b[0] <= a[1] + slack && a[2] <= b[3] + slack && b[2] <= a[3] + slack
+
     /**
-     * Yellow roads between touching areas, drawn only inside the two areas they join: an L from one centre
-     * to the other. Wild zones link to their neighbours, and towns link to towns.
+     * The real connections: two regions touching the same road-gate piece are joined through that gate,
+     * and regions whose footprints touch each other are joined directly. Water zones get no road.
      */
-    private fun roads(g: Graphics2D, shown: List<RegionDefinition>, paths: Map<RegionDefinition, List<Path2D>>) {
-        val boxes = shown.associateWith { r -> paths.getValue(r).map { it.bounds2D }.reduce { a, b -> a.createUnion(b) } }
-        val candidates = mutableListOf<Pair<RegionDefinition, RegionDefinition>>()
-        shown.forEachIndexed { i, a ->
-            shown.drop(i + 1).forEach { b ->
-                val ka = kind(a); val kb = kind(b)
-                val linked = ka == MapKind.ROUTE || kb == MapKind.ROUTE || (ka == MapKind.TOWN && kb == MapKind.TOWN)
-                val near = boxes.getValue(a).bounds.apply { grow(2, 2) }.intersects(boxes.getValue(b))
-                if (linked && near) candidates += a to b
-            }
+    private fun links(map: TownMapConfig, width: Double, height: Double, shown: List<RegionDefinition>,
+                      gates: List<RegionDefinition>, kinds: Map<RegionDefinition, MapKind>,
+                      parts: Map<RegionDefinition, Parts>): List<Link> {
+        val roadable = shown.filter { kinds[it] != MapKind.SEA && !parts.getValue(it).land.isEmpty }
+        val boxes = roadable.associateWith { r -> r.shapes.map { worldBox(corners(it)) } }
+        val centres = roadable.associateWith { parts.getValue(it).land.bounds2D }
+        fun cell(x: Double, z: Double) = (x - map.minX) / (map.maxX - map.minX) * width to (z - map.minZ) / (map.maxZ - map.minZ) * height
+        fun area(r: RegionDefinition) = parts.getValue(r).land
+        // Layers of one zone stacked at the same spot (e.g. a cave under a peak) are not a road.
+        fun sameSpot(a: RegionDefinition, b: RegionDefinition) = boxes.getValue(a).map { it.toList() } == boxes.getValue(b).map { it.toList() }
+        val result = mutableListOf<Link>()
+        val joined = mutableSetOf<Pair<RegionDefinition, RegionDefinition>>()
+        gates.flatMap { it.shapes }.forEach { shape ->
+            val box = worldBox(corners(shape))
+            val ends = roadable.filter { r -> boxes.getValue(r).any { meets(it, box) } }
+            val (gx, gy) = cell((box[0] + box[1]) / 2, (box[2] + box[3]) / 2)
+            val alongZ = box[3] - box[2] >= box[1] - box[0]
+            val gateArea = Area(path(map, corners(shape), width, height).bounds2D)
+            ends.forEachIndexed { i, a -> ends.drop(i + 1).forEach { b ->
+                if (sameSpot(a, b)) return@forEach
+                val ca = centres.getValue(a); val cb = centres.getValue(b)
+                // Leave each region along the gate's crossing direction, so the road goes straight through it.
+                val road = Path2D.Double().apply {
+                    moveTo(ca.centerX, ca.centerY)
+                    if (alongZ) { lineTo(gx, ca.centerY); lineTo(gx, cb.centerY) } else { lineTo(ca.centerX, gy); lineTo(cb.centerX, gy) }
+                    lineTo(cb.centerX, cb.centerY)
+                }
+                val clip = grown(Area(area(a)).apply { add(area(b)) }, 8f).apply { add(grown(gateArea, 10f)) }
+                result += Link(road, clip, gateArea)
+                joined += a to b; joined += b to a
+            } }
         }
-        // Shortest links first, skipping any that would close a loop: a tree of roads instead of a tangle.
-        val group = shown.associateWith { it }.toMutableMap()
-        fun root(r: RegionDefinition): RegionDefinition { var c = r; while (group.getValue(c) !== c) c = group.getValue(c); return c }
-        val links = candidates.sortedBy { (a, b) ->
-            val ca = boxes.getValue(a); val cb = boxes.getValue(b)
-            kotlin.math.abs(ca.centerX - cb.centerX) + kotlin.math.abs(ca.centerY - cb.centerY)
-        }.filter { (a, b) -> val ra = root(a); val rb = root(b); if (ra === rb) false else { group[ra] = rb; true } }
+        roadable.forEachIndexed { i, a -> roadable.drop(i + 1).forEach { b ->
+            if ((a to b) in joined || sameSpot(a, b)) return@forEach
+            if (boxes.getValue(a).none { x -> boxes.getValue(b).any { y -> meets(x, y) } }) return@forEach
+            val ca = centres.getValue(a); val cb = centres.getValue(b)
+            val road = Path2D.Double().apply {
+                moveTo(ca.centerX, ca.centerY); lineTo(cb.centerX, ca.centerY); lineTo(cb.centerX, cb.centerY)
+            }
+            result += Link(road, grown(Area(area(a)).apply { add(area(b)) }, 8f), null)
+        } }
+        return result
+    }
+
+    /** Yellow roads along the links, kept on land and inside the regions (and gate) each one joins. */
+    private fun roads(g: Graphics2D, links: List<Link>, land: Area) {
         val saved = g.clip
         for ((width, color) in listOf(5f to 0xC9952E, 3f to MapKind.ROUTE.color)) {
             g.color = Color(color)
             g.stroke = BasicStroke(width, BasicStroke.CAP_SQUARE, BasicStroke.JOIN_MITER)
-            links.forEach { (a, b) ->
-                val ca = boxes.getValue(a); val cb = boxes.getValue(b)
-                val area = java.awt.geom.Area()
-                (paths.getValue(a) + paths.getValue(b)).forEach { p ->
-                    val grown = BasicStroke(4f).createStrokedShape(p)
-                    area.add(java.awt.geom.Area(p)); area.add(java.awt.geom.Area(grown))
-                }
-                g.clip = area
-                val road = Path2D.Double().apply {
-                    moveTo(ca.centerX, ca.centerY); lineTo(cb.centerX, ca.centerY); lineTo(cb.centerX, cb.centerY)
-                }
-                g.draw(road)
+            links.forEach { link ->
+                g.clip = Area(link.clip).apply { intersect(land) }
+                g.draw(link.path)
                 g.clip = saved
             }
         }
     }
 
-    private fun terrain(g: Graphics2D, kind: MapKind, p: Path2D) {
+    private fun dots(g: Graphics2D, p: Shape, color: Int, step: Int) {
+        val saved = g.clip
+        g.clip(p)
+        g.color = Color(color)
+        val b = p.bounds
+        for (y in b.y..b.y + b.height step step) for (x in b.x + (y / step % 2)..b.x + b.width step step) g.fillRect(x, y, 1, 1)
+        g.clip = saved
+    }
+
+    private fun terrain(g: Graphics2D, kind: MapKind, p: Area) {
+        if (p.isEmpty) return
+        fun rimmed(rim: Int, fill: Int, width: Float = 1f) {
+            g.color = Color(rim); g.stroke = BasicStroke(width); g.fill(p); g.draw(p)
+            g.color = Color(fill); g.fill(p)
+        }
         when (kind) {
-            MapKind.ROUTE -> {
-                // Wild zones are tall grass; the yellow roads run through them.
-                g.color = Color(0x66B044); g.stroke = BasicStroke(1f); g.fill(p); g.draw(p)
-                g.color = Color(0x7CC653); g.fill(p)
-                val saved = g.clip
-                g.clip(p)
-                g.color = Color(0x6BB548)
-                val b = p.bounds
-                for (y in b.y..b.y + b.height step 2) for (x in b.x + (y / 2 % 2)..b.x + b.width step 2) g.fillRect(x, y, 1, 1)
-                g.clip = saved
-            }
-            MapKind.MOUNTAIN -> {
-                g.color = Color(0x7A4A26); g.stroke = BasicStroke(2f); g.fill(p); g.draw(p)
-                g.color = Color(kind.color); g.fill(p)
-            }
-            MapKind.FOREST -> {
-                g.color = Color(0x2F7A30); g.stroke = BasicStroke(2f); g.fill(p); g.draw(p)
-                g.color = Color(kind.color); g.fill(p)
-            }
-            MapKind.TOWN -> {
-                g.color = Color(0xB9A777); g.stroke = BasicStroke(1f); g.fill(p); g.draw(p)
-                g.color = Color(0xEDE3BF); g.fill(p)
-            }
-            MapKind.LANDMARK -> {
-                g.color = Color(0x78C24A); g.stroke = BasicStroke(1f); g.fill(p); g.draw(p)
-                g.color = Color(0xA6DD72); g.fill(p)
-            }
+            // Wild zones are tall grass; the yellow roads run through them.
+            MapKind.ROUTE -> { rimmed(0x66B044, 0x7CC653); dots(g, p, 0x6BB548, 2) }
+            MapKind.BEACH -> { rimmed(0xDCC690, 0xF6EBC4); dots(g, p, 0xE5D29C, 3) }
+            // Island grass is the land itself (its coast stays visible); only a light texture marks it.
+            MapKind.ISLAND -> dots(g, p, 0x7EC551, 3)
+            MapKind.MOUNTAIN -> rimmed(0x7A4A26, kind.color, 2f)
+            MapKind.FOREST -> rimmed(0x2F7A30, kind.color, 2f)
+            MapKind.TOWN -> rimmed(0xB9A777, 0xEDE3BF)
+            MapKind.LANDMARK -> rimmed(0x78C24A, 0xA6DD72)
+            MapKind.SEA -> Unit
         }
     }
 }
