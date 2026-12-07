@@ -20,10 +20,15 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.util.Mth
 import java.util.Locale
 
-/** One field of a block edit form. type: text | number | toggle | choice | species. options: value to label. */
+/**
+ * One field of a block edit form. type: text | number | toggle | choice | species | header (a section title,
+ * no value). options: value to label. refresh: picking a value asks the server for a new form at once.
+ * maxLength: text limit (0 = default).
+ */
 data class FormField(
     val key: String, val label: String, val type: String, val value: String,
     val options: List<List<String>> = emptyList(), val hint: String = "",
+    val refresh: Boolean = false, val maxLength: Int = 0,
 )
 /** Server → client: the edit form for the block at x/y/z. */
 data class BlockForm(
@@ -99,10 +104,32 @@ object BlockForms {
             is SignBoardEntity -> {
                 val ids = SignBoardLibrary.designIds().ifEmpty { listOf(entity.design()) }
                 val designs = (if (entity.design() in ids) ids else listOf(entity.design()) + ids).map { listOf(it, it) }
+                val spec = SignBoardLibrary.spec(entity.design()) ?: SignBoardLibrary.Spec(id = entity.design())
+                fun n(v: Float) = if (v % 1f == 0f) v.toInt().toString() else v.toString()
+                fun files(list: List<String>, current: String, none: String? = null) =
+                    (listOfNotNull(none?.let { listOf("", it) }) +
+                        (if (current.isEmpty() || current in list) list else listOf(current) + list).map { listOf(it, it) })
                 form("signboard", "입체 간판 편집", listOf(
-                    FormField("design", "디자인", "choice", entity.design(), designs),
+                    FormField("", "이 간판", "header", ""),
+                    FormField("design", "디자인 (고르면 아래 설정을 불러옴)", "choice", entity.design(), designs, refresh = true),
                     FormField("orientation", "방향", "choice", entity.orientation(), listOf(
                         listOf("auto", "디자인 그대로"), listOf("horizontal", "가로형"), listOf("vertical", "세로형"))),
+                    FormField("", "디자인 설정 · 같은 디자인을 쓰는 모든 간판에 적용", "header", ""),
+                    FormField("id", "디자인 ID (바꾸면 새 디자인으로 저장)", "text", spec.id, hint = "영문/한글/숫자/_/-", maxLength = 64),
+                    FormField("text", "문구 (줄바꿈은 \\n)", "text", spec.text.replace("\n", "\\n"), hint = "예: 와규\\n마트", maxLength = 600),
+                    FormField("font", "폰트", "choice", spec.font, files(SignBoardLibrary.fonts(), spec.font)),
+                    FormField("color", "글자 색", "text", spec.color, hint = "#RRGGBB", maxLength = 7),
+                    FormField("vertical", "세로쓰기 (줄바꿈 없는 문구)", "toggle", spec.vertical.toString()),
+                    FormField("emissive", "발광 (어두운 곳에서도 밝게)", "toggle", spec.emissive.toString()),
+                    FormField("", "크기", "header", ""),
+                    FormField("width", "가로 (0.25~8 블록)", "number", n(spec.width)),
+                    FormField("height", "세로 (0.25~8 블록)", "number", n(spec.height)),
+                    FormField("depth", "두께 (0.01~0.5 블록)", "number", n(spec.depth)),
+                    FormField("", "배경 · 이미지", "header", ""),
+                    FormField("board", "배경판", "toggle", spec.board.toString()),
+                    FormField("boardColor", "배경판 색", "text", spec.boardColor, hint = "#RRGGBB", maxLength = 7),
+                    FormField("image", "이미지 (고르면 문구 대신 표시)", "choice", spec.image, files(SignBoardLibrary.images(), spec.image, "없음 (문구 사용)")),
+                    FormField("keyColor", "투명하게 뺄 색 (비우면 없음)", "text", spec.keyColor, hint = "#RRGGBB", maxLength = 7),
                 ))
             }
             is StatueBlockEntity -> {
@@ -136,6 +163,37 @@ object BlockForms {
         }
     }
 
+    /** Sign design settings from the form, with the quick checks; the full check is rendering it. */
+    private fun signSpec(v: Map<String, String>): SignBoardLibrary.Spec {
+        fun text(key: String) = v[key]?.trim() ?: throw Invalid("$key 값이 없습니다.")
+        fun size(key: String, label: String, min: Float, max: Float): Float {
+            val value = text(key).toFloatOrNull()?.takeIf { it.isFinite() } ?: throw Invalid("$label: 숫자를 입력하세요.")
+            if (value < min || value > max) throw Invalid("$label: ${min}~${max} 사이로 입력하세요.")
+            return value
+        }
+        fun color(key: String, label: String, optional: Boolean = false): String {
+            val value = text(key).let { if (it.isNotEmpty() && !it.startsWith("#")) "#$it" else it }.uppercase(Locale.ROOT)
+            if (optional && value.isEmpty()) return ""
+            if (!value.matches(Regex("#[0-9A-F]{6}"))) throw Invalid("$label: #RRGGBB 형식으로 입력하세요. 예: #FFF4DC")
+            return value
+        }
+        val id = text("id")
+        if (!id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) throw Invalid("디자인 ID는 문자/숫자/_/- 1~64자입니다.")
+        val image = text("image")
+        val words = (v["text"] ?: "").replace("\\n", "\n").trim('\n')
+        if (image.isEmpty() && (words.isBlank() || words.length > 256)) throw Invalid("문구를 1~256자로 입력하세요.")
+        if (words.split('\n').size > 32) throw Invalid("문구는 최대 32줄입니다.")
+        val font = text("font")
+        if (image.isEmpty() && font !in SignBoardLibrary.fonts()) throw Invalid("폰트 파일이 없습니다: $font")
+        if (image.isNotEmpty() && image !in SignBoardLibrary.images()) throw Invalid("이미지 파일이 없습니다: $image")
+        return SignBoardLibrary.Spec(
+            id = id, text = words.ifEmpty { "-" }, font = font, image = image,
+            width = size("width", "가로", 0.25f, 8f), height = size("height", "세로", 0.25f, 8f), depth = size("depth", "두께", 0.01f, 0.5f),
+            board = text("board") == "true", boardColor = color("boardColor", "배경판 색"), color = color("color", "글자 색"),
+            emissive = text("emissive") == "true", vertical = text("vertical") == "true", keyColor = color("keyColor", "투명 색", true),
+        )
+    }
+
     private fun submit(player: ServerPlayer, json: String) {
         if (!admin(player)) return
         val request = runCatching { gson.fromJson(json, BlockFormSubmit::class.java) }.getOrNull() ?: return
@@ -144,18 +202,25 @@ object BlockForms {
         val pos = BlockPos(request.x, request.y, request.z)
         if (!level.isLoaded(pos) || player.blockPosition().distSqr(pos) > 128.0 * 128.0) return
         val message = try {
-            apply(player, pos, request)
+            apply(player, pos, request) ?: return // answered later (sign design being rendered)
         } catch (e: Invalid) {
-            val form = build(player, pos, e.message ?: "입력값을 확인하세요.", false) ?: return
-            // Keep what the admin typed so a single mistake does not wipe the whole form.
-            val kept = form.copy(fields = form.fields.map { f -> request.values[f.key]?.let { f.copy(value = it) } ?: f })
-            WagyumonNetwork.send(player, BlockFormPayload(gson.toJson(kept)))
-            return
+            reply(player, pos, e.message ?: "입력값을 확인하세요.", false, request.values); return
         }
-        build(player, pos, message, true)?.let { WagyumonNetwork.send(player, BlockFormPayload(gson.toJson(it))) }
+        reply(player, pos, message, true, null)
     }
 
-    private fun apply(player: ServerPlayer, pos: BlockPos, r: BlockFormSubmit): String {
+    /** Sends the refreshed form; on an error [kept] puts back what the admin typed so one mistake does not wipe it. */
+    private fun reply(player: ServerPlayer, pos: BlockPos, message: String, ok: Boolean, kept: Map<String, String>?) {
+        if (player.hasDisconnected()) return
+        val form = build(player, pos, message, ok) ?: return
+        val shown = if (kept == null) form else form.copy(fields = form.fields.map { f ->
+            if (f.type == "header") f else kept[f.key]?.let { f.copy(value = it) } ?: f
+        })
+        WagyumonNetwork.send(player, BlockFormPayload(gson.toJson(shown)))
+    }
+
+    /** Applies the submit and returns the message, or null when the answer is sent later. */
+    private fun apply(player: ServerPlayer, pos: BlockPos, r: BlockFormSubmit): String? {
         val level = player.serverLevel()
         val v = r.values
         fun text(key: String) = v[key]?.trim() ?: throw Invalid("$key 값이 없습니다.")
@@ -187,9 +252,35 @@ object BlockForms {
                 val design = text("design"); val orientation = text("orientation")
                 if (design != entity.design() && design !in SignBoardLibrary.designIds()) throw Invalid("없는 디자인입니다: $design")
                 if (orientation !in SignBoardEntity.ORIENTATIONS) throw Invalid("방향을 고르세요.")
-                if (design != entity.design()) entity.setDesign(design)
                 entity.setOrientation(orientation)
-                "간판을 저장했습니다."
+                if (design != entity.design()) {
+                    // A different design was picked: switch to it and show its settings, ignoring the old ones.
+                    entity.setDesign(design)
+                    return "디자인을 $design(으)로 바꿨습니다. 아래는 이 디자인의 설정입니다."
+                }
+                val spec = signSpec(v)
+                val known = SignBoardLibrary.spec(entity.design())
+                if (spec == known) return "간판을 저장했습니다."
+                // The form showed placeholder values: saving them would overwrite the real design.
+                if (known == null && spec.id == design) throw Invalid("디자인 설정을 아직 불러오지 못했습니다. 잠시 후 다시 여세요.")
+                if (spec.id != design && SignBoardLibrary.spec(spec.id) != null)
+                    throw Invalid("이미 있는 디자인 ID입니다: ${spec.id}. 그 디자인을 고친다면 위에서 먼저 고르세요.")
+                val server = player.server
+                SignBoardLibrary.saveDesign(spec).whenComplete { _, error ->
+                    server.execute {
+                        if (error != null) {
+                            val reason = (error.cause ?: error).message ?: "디자인을 저장하지 못했습니다."
+                            reply(player, pos, "저장 실패: $reason", false, v)
+                            return@execute
+                        }
+                        SignBoardLibrary.saved(spec)
+                        val copy = spec.id != design
+                        (player.serverLevel().getBlockEntity(pos) as? SignBoardEntity)?.takeIf { copy }?.setDesign(spec.id)
+                        reply(player, pos, if (copy) "새 디자인 ${spec.id}을(를) 만들어 이 간판에 적용했습니다. 잠시 후 모양이 바뀝니다."
+                            else "디자인 ${spec.id}을(를) 저장했습니다. 잠시 후 모든 간판에 반영됩니다.", true, null)
+                    }
+                }
+                null
             }
             is StatueBlockEntity -> {
                 if (r.kind != "statue") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")

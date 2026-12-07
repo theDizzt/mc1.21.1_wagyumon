@@ -38,7 +38,7 @@ object SignBoardLibrary : WagyumonModule {
         var emissive: Boolean = true, var vertical: Boolean = true, var keyColor: String = "",
     )
     data class Settings(var designs: List<Spec> = listOf(Spec()))
-    private data class Loaded(val fingerprint: String, val designs: List<SignDesign>)
+    private data class Loaded(val fingerprint: String, val designs: List<SignDesign>, val specs: List<Spec>)
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "wagyumon-sign-boards").apply { isDaemon = true } }
     private var loading: CompletableFuture<Loaded?>? = null
@@ -46,6 +46,8 @@ object SignBoardLibrary : WagyumonModule {
     private var forceReload = true
     private var generation = 0
     private var designs = emptyList<SignDesign>()
+    /** Settings of each base design as last loaded or saved from the GUI (server thread). */
+    private var specs = linkedMapOf<String, Spec>()
     private val pending = linkedMapOf<UUID, Int>()
     private val root get() = ConfigManager.configDir.resolve("signboards")
     private val bundledFonts = linkedMapOf("a로케트.ttf" to "rocket.ttf", "GFCRedSpirit-Black.ttf" to "red_spirit.ttf",
@@ -67,7 +69,7 @@ object SignBoardLibrary : WagyumonModule {
         Wagyumon.server?.let { WagyumonNetwork.broadcast(it, SignCatalogPayload(generation, emptyList())) }
     }
     private fun clear() {
-        loading?.cancel(true); loading = null; designs = emptyList(); pending.clear(); fingerprint = ""; forceReload = true
+        loading?.cancel(true); loading = null; designs = emptyList(); specs = linkedMapOf(); pending.clear(); fingerprint = ""; forceReload = true
     }
     private fun send(player: ServerPlayer) {
         if (WagyumonNetwork.send(player, SignCatalogPayload(generation, designs.map { it.id })) && designs.isNotEmpty()) pending[player.uuid] = 0
@@ -78,6 +80,7 @@ object SignBoardLibrary : WagyumonModule {
             runCatching { future.join() }.onSuccess { loaded ->
                 if (loaded != null) {
                     fingerprint = loaded.fingerprint; designs = loaded.designs; generation++; pending.clear()
+                    specs = LinkedHashMap(loaded.specs.associateBy { it.id })
                     server.playerList.players.forEach(::send)
                     Wagyumon.LOGGER.info("입체 간판 디자인 {}개 로드", designs.size)
                 }
@@ -131,8 +134,42 @@ object SignBoardLibrary : WagyumonModule {
             }
         }
         require(result.map { it.id }.distinct().size == result.size) { "간판 디자인 ID 중복" }
-        return Loaded(signature, result)
+        return Loaded(signature, result, specs.map { it.copy() })
     }
+    /** A copy of the settings of a base design, or null when it is unknown. */
+    fun spec(id: String): Spec? = specs[id]?.copy()
+    private fun files(folder: String, extensions: Set<String>): List<String> = runCatching {
+        Files.list(root.resolve(folder)).use { stream ->
+            stream.filter { Files.isRegularFile(it) && it.fileName.toString().substringAfterLast('.').lowercase() in extensions }
+                .map { it.fileName.toString() }.sorted().limit(256).toList()
+        }
+    }.getOrDefault(emptyList())
+    fun fonts() = files("fonts", setOf("ttf", "otf"))
+    fun images() = files("images", setOf("png", "jpg", "jpeg"))
+
+    /**
+     * Saves one design from the edit GUI. It is rendered first on the loader thread (the same checks as a
+     * reload, so a design that would be dropped is refused), then written into designs.json: replacing the
+     * entry with the same id, or added as a new one. The previous file is kept as designs.json.prev.
+     * The future completes on the loader thread; callers hop back to the server thread themselves.
+     */
+    fun saveDesign(spec: Spec): CompletableFuture<Unit> = CompletableFuture.supplyAsync({
+        rasterize(spec)
+        val config = root.resolve("designs.json")
+        val settings = if (Files.exists(config)) Files.newBufferedReader(config).use { gson.fromJson(it, Settings::class.java) } ?: Settings() else Settings()
+        val list = settings.designs.toMutableList()
+        val index = list.indexOfFirst { it.id == spec.id }
+        if (index >= 0) list[index] = spec else { require(list.size < 32) { "디자인은 최대 32개입니다." }; list += spec }
+        if (Files.exists(config)) Files.copy(config, root.resolve("designs.json.prev"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        val temp = root.resolve("designs.json.tmp")
+        Files.newBufferedWriter(temp).use { gson.toJson(Settings(list), it) }
+        Files.move(temp, config, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        Unit
+    }, worker)
+
+    /** Server thread, after [saveDesign]: remember the new settings now and pick the file up on the next load. */
+    fun saved(spec: Spec) { specs[spec.id] = spec.copy(); forceReload = true }
+
     /** Base design ids (orientation variants excluded). */
     fun designIds(): List<String> = designs.map { it.id }.filter { !it.contains('~') }
 
