@@ -49,6 +49,9 @@ object NicknameModule : WagyumonModule {
             val legacy = PlayerDataStore[player].flags["nickname"]
             if (legacy != null && NicknameRegistry.valid(NicknameRegistry.normalize(legacy))) NicknameRegistry.assign(player.uuid, legacy)
         }
+        // 기능 도입 전에 이미 닉네임을 정한 유저: 정확한 시각을 모르므로 첫 접속 시각으로 채운다.
+        if (!NicknameRegistry.get(player.uuid)?.name.isNullOrEmpty() && PlayerDataStore[player].journeyStart <= 0L &&
+            !PlayerDataStore.isReadOnly(player.uuid)) PlayerDataStore.edit(player) { it.journeyStart = it.firstJoin }
         refresh(player)
         if (NicknameRegistry.get(player.uuid)?.name.isNullOrEmpty()) pending[player.uuid] = player.serverLevel().server.tickCount + 40
     }
@@ -118,7 +121,10 @@ object NicknameModule : WagyumonModule {
             NicknameRegistry.load(player.serverLevel().server)
             val entry = NicknameRegistry.assign(player.uuid, name)
             pending.remove(player.uuid)
-            PlayerDataStore.edit(player) { it.flags.remove("nickname") }
+            PlayerDataStore.edit(player) {
+                it.flags.remove("nickname")
+                if (it.journeyStart <= 0L) it.journeyStart = System.currentTimeMillis() // 처음 닉네임을 정한 때 = 여행 시작
+            }
             refresh(player)
             Messages.success(player.createCommandSourceStack(), "닉네임: ${entry.display()}")
             if (screen) WagyumonNetwork.send(player, NicknameScreenPayload(entry.name, entry.display(), true))

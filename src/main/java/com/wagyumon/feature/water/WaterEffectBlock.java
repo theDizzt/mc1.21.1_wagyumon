@@ -92,6 +92,23 @@ public final class WaterEffectBlock extends BaseEntityBlock implements SimpleWat
         return level.isClientSide ? createTickerHelper(type, WaterEffects.ENTITY, (l, pos, s, entity) -> emit(l, pos, s, entity)) : null;
     }
 
+    /**
+     * Nozzles placed before the block entity existed (u57-59) load without one, so nothing ticks them.
+     * Level.getBlockEntity creates a missing one on the owning thread; animateTick reaches every
+     * nearby block within a few seconds, which revives old fountains without re-placing them.
+     */
+    @Override public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
+        level.getBlockEntity(pos);
+    }
+    /** Also persist the missing block entity on the server, so the fix survives chunk reloads. */
+    @Override protected boolean isRandomlyTicking(BlockState state) { return true; }
+    @Override protected void randomTick(BlockState state, net.minecraft.server.level.ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.getChunkAt(pos).getBlockEntity(pos, net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.CHECK) == null) {
+            level.getBlockEntity(pos);
+            level.getChunkAt(pos).setUnsaved(true);
+        }
+    }
+
     private void emit(Level level, BlockPos pos, BlockState state, WaterEffectBlockEntity entity) {
         if (!FountainEmitter.nearViewer(pos)) return;
         long time = level.getGameTime();

@@ -16,6 +16,8 @@ import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -41,6 +43,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     private var flags = mutableListOf<Row>()
     private var nickname = ""
     private var tag = ""
+    private var journey = ""
     private var flagTab = false
     private var search = ""
     private var keyFilter = ""
@@ -80,6 +83,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         flags = payload.flags.sortedBy { it.first }.map { Row(it.first, it.second, it.second) }.toMutableList()
         nickname = payload.nickname
         tag = if (payload.tag == 0) "" else payload.tag.toString()
+        journey = journeyText(payload.journeyStart)
     }
 
     private fun select(uuid: UUID, force: Boolean = false) {
@@ -111,7 +115,17 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         return nickname != d.nickname || tag != originalTag
     }
 
-    private fun hasChanges() = detail != null && (nicknameChanged() || stats.any { it.changed } || flags.any { it.changed })
+    private fun journeyChanged() = detail?.let { journey.trim() != journeyText(it.journeyStart) } == true
+    /** 빈칸 = 0(시작 전), 파싱 실패 = null */
+    private fun journeyMillis(): Long? {
+        val text = journey.trim()
+        if (text.isEmpty()) return 0L
+        return runCatching { LocalDateTime.parse(text, EDIT_FORMAT) }
+            .recoverCatching { LocalDate.parse(text, DATE_FORMAT).atStartOfDay() }
+            .getOrNull()?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+    }
+
+    private fun hasChanges() = detail != null && (nicknameChanged() || journeyChanged() || stats.any { it.changed } || flags.any { it.changed })
 
     private fun invalid(row: Row) = !flagTab && !row.deleted && row.value.toLongOrNull() == null
     private fun tagInvalid() = tag.isNotEmpty() && tag.toIntOrNull()?.let { it in 1..9999 } != true
@@ -121,6 +135,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         stats.any { !it.deleted && it.value.toLongOrNull() == null } -> "통계 값은 정수여야 합니다."
         tagInvalid() -> "태그는 비우거나(자동) 1~9999 사이 숫자여야 합니다."
         tag.isNotEmpty() && nickname.isEmpty() -> "닉네임 없이 태그만 지정할 수 없습니다."
+        journeyChanged() && journeyMillis() == null -> "여행 시작은 yyyy-MM-dd HH:mm 또는 yyyy-MM-dd 형식입니다. 비우면 시작 전."
         else -> null
     }
 
@@ -143,7 +158,8 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
             status = "한 번에 ${UserDataLimits.MAX_OPS}개까지만 저장할 수 있습니다."; statusOk = false; return
         }
         val payload = UserDataApplyPayload(d.uuid, statOps, flagOps,
-            if (nicknameChanged()) nickname.trim() else null, tag.toIntOrNull() ?: 0)
+            if (nicknameChanged()) nickname.trim() else null, tag.toIntOrNull() ?: 0,
+            if (journeyChanged()) journeyMillis() else null)
         if (WagyumonClientNetwork.send(payload)) { status = "저장하는 중..."; statusOk = true }
         else { status = "서버에 보낼 수 없습니다."; statusOk = false }
     }
@@ -242,6 +258,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         val tagBox = box("tag", x + 196, 40, 48, tag, 4, "자동") { tag = it }
         tagBox.setFilter { it.all(Char::isDigit) }
         tagBox.active = editable
+        box("journey", x + 306, 40, 104, journey, 16, "시작 전") { journey = it }.active = editable
 
         addRenderableWidget(Button.builder(Component.literal((if (!flagTab) "§e" else "") + "통계 (${stats.count { !it.deleted }})")) {
             flagTab = false; rowScroll = 0; rebuildWidgets()
@@ -316,7 +333,8 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         g.drawString(font, font.plainSubstrByWidth("§7${d.uuid} · 첫 접속 ${time(d.firstJoin)} · 여행 시작 ${time(d.journeyStart)} · 최근 ${time(d.lastSeen)}", rightWidth), x, 22, 0xFFFFFF)
         g.drawString(font, (if (nickname != d.nickname) "§6" else "§f") + "닉네임", x, 45, 0xFFFFFF)
         g.drawString(font, "#", x + 186, 45, 0xA0A0A0)
-        g.drawString(font, (if (tagInvalid()) "§c" else "§7") + "비우면 자동 배정", x + 250, 45, 0xFFFFFF)
+        g.drawString(font, (if (tagInvalid()) "§c" else "§7") + "(빈칸=자동)", x + 248, 38, 0xFFFFFF)
+        g.drawString(font, (if (journeyChanged()) "§6" else "§f") + "여행 시작", x + 252, 49, 0xFFFFFF)
 
         val keyWidth = (rightWidth * 0.42).toInt().coerceIn(90, 240)
         visibleRows.forEach { (row, y) ->
@@ -363,6 +381,9 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     companion object {
         private val FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
         private fun time(millis: Long) = if (millis <= 0) "-" else FORMAT.format(Instant.ofEpochMilli(millis))
+        private val EDIT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        private val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+        private fun journeyText(millis: Long) = if (millis <= 0) "" else FORMAT.format(Instant.ofEpochMilli(millis))
 
         private val STAT_LABELS = mapOf(
             "captures" to "포획", "shiny_captures" to "이로치 포획", "battles_won" to "배틀 승리",

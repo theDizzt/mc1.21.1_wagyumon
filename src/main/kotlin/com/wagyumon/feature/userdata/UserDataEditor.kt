@@ -148,6 +148,11 @@ object UserDataEditor {
             .firstOrNull { !KEY_PATTERN.matches(it) }
         if (badKey != null) { fail("새 키 '$badKey' 는 영문·숫자·_ . : / - 만 쓸 수 있습니다."); return }
 
+        val journey = payload.journeyStart
+        if (journey != null && journey != 0L && journey !in JOURNEY_MIN..System.currentTimeMillis() + 86_400_000L) {
+            fail("여행 시작 날짜가 올바르지 않습니다. (2020년 이후, 미래 불가)"); return
+        }
+
         // 닉네임 먼저: 실패하면 통계·플래그도 바꾸지 않는다.
         var nicknameNote = ""
         if (payload.nickname != null) {
@@ -160,6 +165,7 @@ object UserDataEditor {
                     val entry = if (payload.tag == 0) NicknameRegistry.assign(uuid, payload.nickname)
                     else NicknameRegistry.set(uuid, payload.nickname, payload.tag)
                     if (entry != current) nicknameNote = " 닉네임: ${entry.display()}."
+                    if (journey == null && data.journeyStart <= 0L) { data.journeyStart = System.currentTimeMillis(); PlayerDataStore.markDirty(uuid) }
                 }
                 online?.let(NicknameModule::refresh)
             } catch (e: IllegalArgumentException) {
@@ -172,17 +178,21 @@ object UserDataEditor {
 
         payload.stats.forEach { op -> if (op.value == null) data.stats.remove(op.key) else data.stats[op.key] = op.value }
         payload.flags.forEach { op -> if (op.value == null) data.flags.remove(op.key) else data.flags[op.key] = op.value }
-        val changed = payload.stats.size + payload.flags.size
+        if (journey != null) data.journeyStart = journey
+        val changed = payload.stats.size + payload.flags.size + (if (journey != null) 1 else 0)
         if (changed > 0) PlayerDataStore.markDirty(uuid)
         // 오프라인이면 저장 후 캐시에서 내린다. 실패하면 캐시에 남아 주기 저장 때 다시 시도된다.
         val saved = PlayerDataStore.flush(uuid, evict = online == null)
 
         Wagyumon.LOGGER.info("[유저 데이터] {} 가 {}({}) 의 기록을 수정: 통계 [{}] 플래그 [{}]{}", admin.gameProfile.name,
             data.lastKnownName, uuid, payload.stats.joinToString { "${it.key}=${it.value ?: "삭제"}" },
-            payload.flags.joinToString { "${it.key}=${it.value ?: "삭제"}" }, nicknameNote)
+            payload.flags.joinToString { "${it.key}=${it.value ?: "삭제"}" }, nicknameNote + (journey?.let { " 여행 시작=$it" } ?: ""))
         // 목록(닉네임 표시)을 먼저 갱신하고, 그다음 상세를 보낸다.
         if (nicknameNote.isNotEmpty()) WagyumonNetwork.send(admin, UserDataOpenPayload(players(server), uuid))
         if (saved) sendDetail(admin, uuid, "저장했습니다. (항목 ${changed}개)$nicknameNote", false)
         else fail("DB 저장에 실패했습니다. 잠시 후 자동으로 다시 저장합니다.")
     }
+
+    /** 2020-01-01T00:00Z */
+    private const val JOURNEY_MIN = 1_577_836_800_000L
 }

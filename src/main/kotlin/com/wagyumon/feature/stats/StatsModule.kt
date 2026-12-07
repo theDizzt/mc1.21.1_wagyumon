@@ -7,7 +7,6 @@ import com.wagyumon.Wagyumon
 import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent
 import com.cobblemon.mod.common.api.events.pokemon.evolution.EvolutionCompleteEvent
-import com.cobblemon.mod.common.api.events.starter.StarterChosenEvent
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.core.Messages
@@ -39,20 +38,6 @@ object StatsModule : WagyumonModule {
     }
     override fun onPlayerLeave(player: ServerPlayer) { playTicks.remove(player.uuid) }
 
-    /** 스타팅 포켓몬을 고른 순간을 여행 시작일로 한 번만 기록한다. */
-    override fun onStarterChosen(event: StarterChosenEvent) {
-        PlayerDataStore.edit(event.player) { if (it.journeyStart <= 0L) it.journeyStart = System.currentTimeMillis() }
-    }
-
-    /** 기능 도입 전에 이미 스타팅을 고른 유저는 첫 접속 시각으로 채운다. */
-    override fun onPlayerJoin(player: ServerPlayer) {
-        if (PlayerDataStore[player].journeyStart > 0L) return
-        val started = runCatching { Cobblemon.playerDataManager.getGenericData(player).starterSelected }
-            .onFailure { Wagyumon.LOGGER.warn("스타팅 선택 여부 조회 실패: {}", player.uuid, it) }.getOrDefault(false)
-        if (started) PlayerDataStore.edit(player) { it.journeyStart = it.firstJoin }
-    }
-    override fun onDisabled() { playTicks.clear() }
-    override fun onServerStopping(server: MinecraftServer) { playTicks.clear() }
 
     override fun onPokemonCaptured(event: PokemonCapturedEvent) {
         PlayerDataStore.edit(event.player) {

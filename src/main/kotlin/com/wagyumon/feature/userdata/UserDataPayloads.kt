@@ -118,6 +118,8 @@ data class UserDataApplyPayload(
     val flags: List<UserDataFlagOp>,
     val nickname: String?,
     val tag: Int,
+    /** null = 그대로, 0 = 지움(시작 전), 그 외 = epoch 밀리초 */
+    val journeyStart: Long? = null,
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -130,7 +132,8 @@ data class UserDataApplyPayload(
                 val flagCount = buf.readVarInt(); require(flagCount in 0..UserDataLimits.MAX_OPS)
                 val flags = List(flagCount) { UserDataFlagOp(buf.readUtf(UserDataLimits.KEY), if (buf.readBoolean()) buf.readUtf(UserDataLimits.VALUE) else null) }
                 val nickname = if (buf.readBoolean()) buf.readUtf(UserDataLimits.NAME) else null
-                return UserDataApplyPayload(uuid, stats, flags, nickname, buf.readVarInt())
+                val tag = buf.readVarInt()
+                return UserDataApplyPayload(uuid, stats, flags, nickname, tag, if (buf.readBoolean()) buf.readLong() else null)
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: UserDataApplyPayload) {
                 buf.writeUUID(value.uuid)
@@ -141,6 +144,8 @@ data class UserDataApplyPayload(
                 buf.writeBoolean(value.nickname != null)
                 value.nickname?.let { buf.writeUtf(it, UserDataLimits.NAME) }
                 buf.writeVarInt(value.tag)
+                buf.writeBoolean(value.journeyStart != null)
+                value.journeyStart?.let(buf::writeLong)
             }
         }
     }
