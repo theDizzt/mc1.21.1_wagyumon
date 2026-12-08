@@ -60,6 +60,13 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         button("<", left + 8, top + panelH - 66, 30) { listPage--; rebuildWidgets() }.active = listPage > 0 && !waiting
         button(">", left + sidebar - 30, top + panelH - 66, 30) { listPage++; rebuildWidgets() }.active = listPage < listPages - 1 && !waiting
         val fields = fields()
+        if (tab == 0 || tab == 3) {
+            val id = draft.get("battleMusic")?.asString.orEmpty()
+            val name = view.music.firstOrNull { it.id == id }?.title ?: id.ifEmpty { "공통 곡" }
+            button(font.plainSubstrByWidth("배틀 BGM 선택: $name", contentW - 8), x, top + 55, contentW) {
+                flushLists(); minecraft!!.setScreen(MusicPicker())
+            }.active = !waiting
+        }
         val collection = when (tab) { 1 -> "dialogue"; 2 -> "party"; 4 -> "points"; 5 -> "rewards"; else -> null }
         if (collection != null) {
             val owner = if (tab == 4) draft.getAsJsonObject("patrol") else draft
@@ -117,7 +124,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             0 -> {
                 field("ID (저장 후 변경 불가)", "id", limit = 48, editable = view.originalId.isEmpty())
                 field("이름", "name", limit = 64); field("스킨 플레이어 이름 (빈칸: 기본)", "skinPlayer", limit = 16)
-                field("NPC 클래스", "npcClass", limit = 128); field("배틀 음악 ID (빈칸: 공통 곡)", "battleMusic", limit = 64)
+                field("NPC 클래스", "npcClass", limit = 128)
             }
             1, 2 -> {
                 val key = if (tab == 1) "dialogue" else "party"
@@ -153,6 +160,59 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     }
 
     private val adapters = mutableListOf<Pair<JsonArray, JsonObject>>()
+    private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.ThemedEditor {
+        private var query = ""
+        private var musicPage = 0
+        override fun init() {
+            val w = minOf(width - 24, 440)
+            val x = (width - w) / 2
+            val search = addRenderableWidget(EditBox(font, x, 30, w, 20, Component.literal("곡명 / ID 검색")))
+            search.setMaxLength(64); search.value = query
+            search.setHint(Component.literal("곡명 / ID 검색"))
+            // Refresh only results so typing retains focus and cursor position.
+            search.setResponder { query = it; musicPage = 0; results() }
+            results()
+        }
+        private val resultButtons = mutableListOf<Button>()
+        private fun results() {
+            resultButtons.forEach { removeWidget(it) }; resultButtons.clear()
+            val w = minOf(width - 24, 440); val x = (width - w) / 2
+            fun choice(label: String, y: Int, action: () -> Unit): Button {
+                val b = addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(label, w - 12))) { action() }.bounds(x, y, w, 20).build())
+                b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(label))
+                resultButtons.add(b); return b
+            }
+            val defaultName = view.music.firstOrNull { it.id == view.defaultMusic }?.title ?: view.defaultMusic.ifEmpty { "미지정" }
+            choice("공통 배틀 곡 사용: $defaultName", 55) { select("") }
+            val matches = view.music.filter { it.id.contains(query, true) || it.title.contains(query, true) }
+            val rows = ((height - 154) / 23).coerceAtLeast(1)
+            val pages = ((matches.size + rows - 1) / rows).coerceAtLeast(1)
+            musicPage = musicPage.coerceIn(0, pages - 1)
+            matches.drop(musicPage * rows).take(rows).forEachIndexed { i, track ->
+                choice("${if (draft["battleMusic"].asString == track.id) "✓ " else ""}${track.title} · ${track.id}", 80 + i * 23) { select(track.id) }
+            }
+            choice("이전 페이지 (${musicPage + 1}/$pages)", height - 68) { musicPage--; results() }.active = musicPage > 0
+            choice("다음 페이지", height - 45) { musicPage++; results() }.active = musicPage + 1 < pages
+            choice("취소 · 돌아가기", height - 22) { onClose() }
+        }
+        private fun select(id: String) {
+            draft.addProperty("battleMusic", id)
+            message = "배틀 음악을 선택했습니다. 저장을 눌러 반영하세요."
+            minecraft!!.setScreen(this@TrainerEditorScreen)
+        }
+        override fun onClose() { minecraft!!.setScreen(this@TrainerEditorScreen) }
+        override fun isPauseScreen() = false
+        override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.renderBackground(g, mx, my, delta)
+            val w = minOf(width - 24, 440)
+            com.wagyumon.client.editor.EditorTheme.frame(g, (width - w) / 2 - 6, 4, (width + w) / 2 + 6, height - 1)
+        }
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            g.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF)
+            if (view.music.isEmpty()) g.drawCenteredString(font, "등록된 곡이 없습니다. 음악 설정을 먼저 등록·리로드하세요.", width / 2, 85, 0xFFDD99)
+        }
+    }
     private fun listAdapter(list: JsonArray): JsonObject = JsonObject().also { obj ->
         list.forEachIndexed { index, element -> obj.add("$index", element) }; adapters += list to obj
     }

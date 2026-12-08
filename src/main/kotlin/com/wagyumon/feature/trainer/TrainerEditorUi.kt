@@ -14,16 +14,18 @@ import java.security.MessageDigest
 import java.util.HexFormat
 
 data class TrainerSummary(val id: String, val name: String)
+data class TrainerMusicChoice(val id: String, val title: String)
 data class TrainerEditorView(val trainers: List<TrainerSummary>, val originalId: String, val revision: String,
-    val draft: TrainerDefinition, val message: String = "", val result: String = "open")
+    val draft: TrainerDefinition, val message: String = "", val result: String = "open",
+    val music: List<TrainerMusicChoice> = emptyList(), val defaultMusic: String = "")
 
 data class TrainerEditorViewPayload(val json: String) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
         val TYPE = WagyumonNetwork.type<TrainerEditorViewPayload>("trainer_editor_view")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, TrainerEditorViewPayload> {
-            override fun decode(buf: RegistryFriendlyByteBuf) = TrainerEditorViewPayload(buf.readUtf(131072))
-            override fun encode(buf: RegistryFriendlyByteBuf, value: TrainerEditorViewPayload) { buf.writeUtf(value.json, 131072) }
+            override fun decode(buf: RegistryFriendlyByteBuf) = TrainerEditorViewPayload(buf.readUtf(524288))
+            override fun encode(buf: RegistryFriendlyByteBuf, value: TrainerEditorViewPayload) { buf.writeUtf(value.json, 524288) }
         }
     }
 }
@@ -42,6 +44,8 @@ data class TrainerEditorRequest(val id: String, val revision: String = "", val j
 }
 
 object TrainerEditorUi {
+    private fun musicChoices() = com.wagyumon.feature.region.RegionModule.musicTracks()
+        .sortedBy { it.id }.map { TrainerMusicChoice(it.id, it.title.ifEmpty { it.id }.take(48)) }
     val gson = GsonBuilder().disableHtmlEscaping().create()
     private fun revision(bytes: ByteArray) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
@@ -58,7 +62,8 @@ object TrainerEditorUi {
             val definitions = TrainerConfig.load()
             val draft = if (id.isEmpty()) TrainerDefinition(id = "", name = "새 트레이너") else requireNotNull(definitions[id]) { "트레이너가 없습니다: $id" }
             val view = TrainerEditorView(definitions.values.map { TrainerSummary(it.id, it.name) }, id,
-                revision(Files.readAllBytes(TrainerConfig.file)), draft)
+                revision(Files.readAllBytes(TrainerConfig.file)), draft,
+                music = musicChoices(), defaultMusic = com.wagyumon.feature.region.RegionModule.defaultTrainerMusic())
             if (!WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(view)))) Messages.error(admin.createCommandSourceStack(), "클라이언트를 업데이트해야 편집 화면을 열 수 있습니다.")
         } catch (e: Exception) {
             val message = "트레이너 편집기 열기 실패: ${e.message}"
@@ -79,6 +84,11 @@ object TrainerEditorUi {
             val existing = list.firstOrNull { it.asJsonObject.get("id")?.asString == draft.id }?.asJsonObject
             if (request.id.isEmpty()) require(existing == null) { "이미 사용 중인 ID입니다." }
             else require(existing != null) { "트레이너가 삭제되었습니다. 다시 불러오세요." }
+            if (draft.battleMusic.isNotEmpty() && draft.battleMusic != existing?.get("battleMusic")?.asString) {
+                require(com.wagyumon.feature.region.RegionModule.musicTracks().any { it.id == draft.battleMusic }) {
+                    "등록되지 않은 배틀 음악입니다. 음악 설정을 리로드하고 다시 선택하세요."
+                }
+            }
             val updated = gson.toJsonTree(draft).asJsonObject
             if (existing == null) list.add(updated) else merge(existing, updated)
             edited = draft
@@ -88,7 +98,8 @@ object TrainerEditorUi {
             val draft = checkNotNull(edited)
             val definitions = TrainerConfig.load()
             val view = TrainerEditorView(definitions.values.map { TrainerSummary(it.id, it.name) }, draft.id,
-                revision(Files.readAllBytes(TrainerConfig.file)), draft, "저장했습니다. 같은 ID의 모든 NPC에 반영됩니다.", "saved")
+                revision(Files.readAllBytes(TrainerConfig.file)), draft, "저장했습니다. 같은 ID의 모든 NPC에 반영됩니다.", "saved",
+                musicChoices(), com.wagyumon.feature.region.RegionModule.defaultTrainerMusic())
             WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(view)))
         } else {
             val view = TrainerEditorView(emptyList(), request.id, request.revision, TrainerDefinition(), problem.take(500), "error")

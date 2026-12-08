@@ -48,6 +48,7 @@ object RegionModule : WagyumonModule {
     fun battleMusicEnabled(): Boolean = ModuleManager.isEnabled(this) && config.enabled && config.musicEnabled
     fun battleTrack(id: String): MusicTrack? = if (battleMusicEnabled()) tracks[id] else null
     fun defaultTrainerMusic(): String = config.battleMusic.trainer
+    fun musicTracks(): List<MusicTrack> = tracks.values.toList()
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
