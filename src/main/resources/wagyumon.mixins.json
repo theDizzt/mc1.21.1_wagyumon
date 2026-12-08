@@ -16,6 +16,7 @@
     "ModPackOrderMixin",
     "SpeciesGenderAccessor",
     "SpawningConditionWeatherMixin",
+    "RegionSpawnChoiceMixin",
     "TrainerPatrolMixin"
   ],
   "injectors": {

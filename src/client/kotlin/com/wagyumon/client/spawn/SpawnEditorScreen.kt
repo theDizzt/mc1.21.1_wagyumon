@@ -48,13 +48,14 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         val action = { request("get", region, slot) }
         if (dirty) confirm("저장하지 않은 입력을 버리고 불러올까요?", action) else action()
     }
-    private fun request(action: String, region: String = state["region"].asString, slot: Int = state["slot"].asInt, value: Boolean = false, airRange: IntRange? = null) {
+    private fun request(action: String, region: String = state["region"].asString, slot: Int = state["slot"].asInt, value: Boolean = false, airRange: IntRange? = null, extra: JsonObject? = null) {
         if (waiting) return
         try {
             val p = JsonObject().apply {
                 addProperty("action", action); addProperty("region", region); addProperty("slot", slot)
                 addProperty("revision", state["revision"].asString); addProperty("value", value)
                 if (airRange != null) { addProperty("min", airRange.first); addProperty("max", airRange.last) }
+                extra?.entrySet()?.forEach { (key, v) -> add(key, v) }
                 if (action == "save") {
                     val lo = min.toInt(); val hi = max.toInt(); val odds = weight.toDouble()
                     require(pokemon.isNotBlank()) { "포켓몬 ID를 입력하세요." }
@@ -78,9 +79,9 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         })
     }
     override fun init() {
-        button("공중 높이", x + w - 88, 7, 80) {
-            val open = { minecraft!!.setScreen(AirHeightScreen(state["airMin"].asInt, state["airMax"].asInt)) }
-            if (dirty) confirm("높이를 저장하면 현재 미저장 항목 입력을 다시 불러옵니다. 계속할까요?", open) else open()
+        button("추가 설정", x + w - 88, 7, 80) {
+            val open = { minecraft!!.setScreen(OptionsScreen()) }
+            if (dirty) confirm("추가 설정을 저장하면 현재 미저장 항목 입력을 다시 불러옵니다. 계속할까요?", open) else open()
         }
         button("◀", x + 8, 28, 22) { navigate(state["previous"].asString, 0) }
         button("▶", x + w - 30, 28, 22) { navigate(state["next"].asString, 0) }
@@ -99,9 +100,10 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             habitat = habitats[(habitats.indexOf(habitat) + 1) % habitats.size]; dirty = true; rebuildWidgets()
         }
         val buckets = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
-        button("희귀도: $bucket", x + 16 + half, 142, half) {
+        val chanceLabel = state.getAsJsonObject("bucketChances")[bucket]?.asString?.let { " $it%" } ?: ""
+        button("희귀도: $bucket$chanceLabel", x + 16 + half, 142, half) {
             bucket = buckets[(buckets.indexOf(bucket) + 1) % buckets.size]; dirty = true; rebuildWidgets()
-        }
+        }.tooltip = Tooltip.create(Component.literal("등급 확률은 추가 설정에서 편집합니다. 같은 등급 안에서는 상대 가중치로 포켓몬을 고릅니다."))
         val policyWidth = (w - 24) / 3
         button("영역 스폰: " + if (state["enabled"].asBoolean) "ON" else "OFF", x + 8, 166, policyWidth) {
             confirm("전체 영역 스폰 활성 상태를 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("enabled", value = !state["enabled"].asBoolean) }
@@ -130,6 +132,135 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         if (waiting && ++ticks > 200) { waiting = false; message = "응답 지연. 새로고침으로 저장 여부를 확인하세요." }
     }
     override fun isPauseScreen() = false
+    private inner class OptionsScreen : Screen(Component.literal("스폰 추가 설정")) {
+        override fun init() {
+            fun option(label: String, y: Int, action: () -> Unit) {
+                addRenderableWidget(Button.builder(Component.literal(label)) { action() }.bounds(width / 2 - 110, y, 220, 20).build())
+            }
+            option("영역 희귀 등급 확률 (%)", 52) { minecraft!!.setScreen(AdvancedScreen(true)) }
+            option("현재 포켓몬 시간대 / 날씨", 80) { minecraft!!.setScreen(AdvancedScreen(false)) }
+            option("영역 공중 높이", 108) { minecraft!!.setScreen(AirHeightScreen(state["airMin"].asInt, state["airMax"].asInt)) }
+            option("영역 밀도 / 현황 / 야생 정리", 136) { minecraft!!.setScreen(DensityScreen()) }
+            option("돌아가기", 172) { onClose() }
+        }
+        override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
+        override fun isPauseScreen() = false
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            g.drawCenteredString(font, title, width / 2, 24, 0xFFFFFF)
+        }
+    }
+    private inner class DensityScreen : Screen(Component.literal("영역 스폰 밀도·관리")) {
+        private var limit = state["maxWild"].asString
+        private var interval = state["interval"].asString
+        private var error = ""
+        override fun init() {
+            val left = width / 2 - 130
+            fun field(value: String, y: Int, label: String, change: (String) -> Unit) {
+                addRenderableWidget(EditBox(font, left + 120, y, 140, 18, Component.literal(label)).apply {
+                    setMaxLength(6); this.value = value; setResponder(change)
+                })
+            }
+            field(limit, 48, "최대 개체 수 (-1: 무제한, 0: 생성 차단)") { limit = it }
+            field(interval, 76, "성공한 생성 간격 (초)") { interval = it }
+            addRenderableWidget(Button.builder(Component.literal("야생 정리 (배틀·사용 중 제외)")) {
+                confirm("${state["region"].asString} 영역에서 실행 시점에 로드된 야생 포켓몬을 정리합니다. 조회 시 ${state["population"].asInt}마리입니다. 되돌릴 수 없습니다. 진행할까요?") {
+                    request("clearWild", extra = JsonObject().apply { addProperty("clearToken", state["clearToken"].asString) })
+                }
+            }.bounds(left, 150, 260, 20).build())
+            addRenderableWidget(Button.builder(Component.literal("저장")) {
+                val max = limit.toIntOrNull(); val seconds = interval.toIntOrNull()
+                if (max == null || seconds == null || max !in -1..10000 || seconds !in 0..86400) error = "개체 수 -1~10000, 간격 0~86400초"
+                else {
+                    minecraft!!.setScreen(this@SpawnEditorScreen)
+                    request("density", extra = JsonObject().apply { addProperty("maxWild", max); addProperty("interval", seconds) })
+                }
+            }.bounds(left, height - 28, 125, 20).build())
+            addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }.bounds(left + 135, height - 28, 125, 20).build())
+        }
+        override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
+        override fun isPauseScreen() = false
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            val left = width / 2 - 130
+            g.drawCenteredString(font, title, width / 2, 16, 0xFFFFFF)
+            g.drawString(font, "최대 수 (-1: 무제한)", left, 53, 0xFFFFFF, false)
+            g.drawString(font, "생성 간격 (초)", left, 81, 0xFFFFFF, false)
+            val status = state["populationStatus"].asString
+            g.drawString(font, font.plainSubstrByWidth(status, 260), left, 108, 0xCCDDFF, false)
+            g.drawString(font, "조회 시점 현황 · 갱신은 본 화면의 새로고침", left, 126, 0xCCDDFF, false)
+            if (my in 104..121) g.renderTooltip(font, font.split(Component.literal(status), 260), mx, my)
+            g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
+        }
+    }
+    private inner class AdvancedScreen(private val odds: Boolean) : Screen(Component.literal(if (odds) "영역 등급 확률 (%)" else "현재 항목의 시간대·날씨")) {
+        private val buckets = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
+        private val defaults = listOf("94", "5", "0.5", "0.2", "0.3")
+        private val values = buckets.mapIndexed { i, key -> state.getAsJsonObject("bucketChances")[key]?.asString ?: defaults[i] }.toMutableList()
+        private var timeChoice = 0
+        private var weatherText = state["weather"].asString
+        private var error = ""
+        override fun init() {
+            val left = width / 2 - 130
+            fun button(text: String, y: Int, action: () -> Unit) {
+                addRenderableWidget(Button.builder(Component.literal(text)) { action() }.bounds(left, y, 260, 18).build())
+            }
+            if (odds) {
+                buckets.forEachIndexed { i, key ->
+                    addRenderableWidget(EditBox(font, left + 115, 40 + i * 22, 145, 18, Component.literal("$key %")).apply {
+                        setMaxLength(16); value = values[i]; setResponder { values[i] = it }
+                    })
+                }
+                button("기존 Cobblemon 등급 확률 사용", 157) {
+                    minecraft!!.setScreen(this@SpawnEditorScreen); request("odds", value = true)
+                }
+            } else {
+                val labels = listOf("시간대: 기존 값 유지", "시간대: 제한 없음", "시간대: 낮", "시간대: 밤")
+                button(labels[timeChoice], 65) { timeChoice = (timeChoice + 1) % labels.size; rebuildWidgets() }
+                addRenderableWidget(EditBox(font, left, 112, 260, 18, Component.literal("날씨 ID, 쉼표 구분 / 빈칸은 제한 없음")).apply {
+                    setMaxLength(128); value = weatherText; setResponder { weatherText = it }
+                    setTooltip(Tooltip.create(Component.literal("clear,rain,thunder,snow,sandstorm,fog · 빈칸: 제한 없음")))
+                })
+            }
+            addRenderableWidget(Button.builder(Component.literal("저장")) {
+                try {
+                    val extra = JsonObject()
+                    if (odds) {
+                        val chances = JsonObject()
+                        val numbers = values.map { it.toDouble() }
+                        require(numbers.all { it.isFinite() && it in 0.0..100.0 } && kotlin.math.abs(numbers.sum() - 100.0) < 0.000001) { "각 값 0~100, 합계 100%로 입력하세요." }
+                        buckets.forEachIndexed { i, key -> chances.addProperty(key, numbers[i]) }
+                        extra.add("bucketChances", chances)
+                    } else {
+                        require(state["slot"].asInt < state["count"].asInt) { "포켓몬 항목을 먼저 저장하세요." }
+                        if (timeChoice > 0) extra.addProperty("time", listOf("", "", "day", "night")[timeChoice])
+                        if (weatherText != state["weather"].asString) extra.addProperty("weather", weatherText)
+                    }
+                    minecraft!!.setScreen(this@SpawnEditorScreen)
+                    request(if (odds) "odds" else "conditions", extra = extra)
+                } catch (e: Exception) { error = e.message ?: "입력 확인" }
+            }.bounds(left, height - 28, 125, 20).build())
+            addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(left + 135, height - 28, 125, 20).build())
+        }
+        override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
+        override fun isPauseScreen() = false
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            g.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF)
+            val left = width / 2 - 130
+            if (odds) {
+                buckets.forEachIndexed { i, key -> g.drawString(font, "$key %", left, 45 + i * 22, 0xFFFFFF, false) }
+                val sum = values.mapNotNull { it.toDoubleOrNull() }.sum()
+                g.drawString(font, "합계: $sum% · 등급 내에서는 항목 가중치 적용", left, 181, 0xCCDDFF, false)
+            } else {
+                g.drawString(font, font.plainSubstrByWidth("기존 시간대: ${state["time"].asString}", 260), left, 42, 0xFFFFFF, false)
+                g.drawString(font, "날씨 ID (쉼표 구분 / 빈칸: 제한 없음)", left, 96, 0xFFFFFF, false)
+                g.drawString(font, "clear,rain,thunder,snow,sandstorm,fog", left, 140, 0xCCDDFF, false)
+                g.drawString(font, "다른 조건·제외 조건은 그대로 유지됩니다.", left, 161, 0xCCDDFF, false)
+            }
+            g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
+        }
+    }
     private inner class AirHeightScreen(low: Int, high: Int) : Screen(Component.literal("영역 공중 높이")) {
         private var lowText = low.toString()
         private var highText = high.toString()

@@ -31,7 +31,20 @@ object RegionSpawnFormat {
 
     /** [weather] 가 비어 있으면 날씨와 무관. */
     data class Entry(val json: JsonObject, val weather: Set<WeatherType>, val air: Boolean = false)
-    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>, val airMinHeight: Int = 4, val airMaxHeight: Int = 12)
+    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>, val airMinHeight: Int = 4, val airMaxHeight: Int = 12, val bucketChances: Map<String, Double>? = null, val maxWild: Int = -1, val spawnIntervalSeconds: Int = 0)
+    val BUCKETS = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
+    fun bucketChances(value: com.google.gson.JsonElement?): Map<String, Double>? {
+        if (value == null) return null
+        require(value.isJsonObject) { "bucketChances는 객체여야 합니다." }
+        require(value.asJsonObject.keySet() == BUCKETS.toSet()) { "희귀도 5개 등급의 확률을 모두 입력하세요." }
+        val chances = BUCKETS.associateWith { key ->
+            val number = value.asJsonObject[key]
+            require(number.isJsonPrimitive && number.asJsonPrimitive.isNumber) { "$key 확률은 숫자여야 합니다." }
+            number.asDouble.also { require(it.isFinite() && it in 0.0..100.0) { "$key 확률은 0~100입니다." } }
+        }
+        require(kotlin.math.abs(chances.values.sum() - 100.0) < 0.000001) { "등급 확률의 합계는 100%여야 합니다." }
+        return chances
+    }
     data class Parsed(val enabled: Boolean, val tables: List<Table>, val blockDefaultSpawns: Boolean = true)
 
     /** 파일 전체를 검사한다. 잘못된 곳이 있으면 위치를 담은 [IllegalArgumentException]. */
@@ -61,7 +74,12 @@ object RegionSpawnFormat {
                 Entry(toCobblemon(regionId, index, entry), weatherOf("$regionId.spawns[$index]", entry), entry.get("habitat")?.asString?.lowercase() == "air")
             }
             total += converted.size
-            Table(regionId, table.get("replaceDefault")?.asBoolean ?: true, converted, airMin, airMax)
+            val chances = bucketChances(table.get("bucketChances"))
+            if (chances != null) require(converted.all { it.json["bucket"].asString in BUCKETS }) { "$regionId: 확률 편집은 기본 5개 희귀도만 지원합니다." }
+            val maxWild = table.get("maxWild")?.asString?.toIntOrNull() ?: if (table.has("maxWild")) error("maxWild는 정수여야 합니다") else -1
+            val interval = table.get("spawnIntervalSeconds")?.asString?.toIntOrNull() ?: if (table.has("spawnIntervalSeconds")) error("spawnIntervalSeconds는 정수여야 합니다") else 0
+            require(maxWild in -1..10000 && interval in 0..86400) { "$regionId: 최대 개체 수 -1~10000, 간격 0~86400초" }
+            Table(regionId, table.get("replaceDefault")?.asBoolean ?: true, converted, airMin, airMax, chances, maxWild, interval)
         }
         require(total <= MAX_SPAWNS) { "스폰 항목이 너무 많습니다 ($total > $MAX_SPAWNS)" }
         require(tables.flatMap { t -> t.spawns.map { it.json.get("id").asString } }.let { it.size == it.toSet().size }) {

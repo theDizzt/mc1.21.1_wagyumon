@@ -40,7 +40,7 @@ import java.util.IdentityHashMap
 object RegionSpawnModule : WagyumonModule {
     override val id = "region_spawns"
 
-    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange)
+    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int)
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true)
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
@@ -48,10 +48,16 @@ object RegionSpawnModule : WagyumonModule {
     @Volatile private var spawnRegions: Pair<List<RegionDefinition>, List<RegionDefinition>> = emptyList<RegionDefinition>() to emptyList()
 
     val path get() = ConfigManager.configDir.resolve("region_spawns.json")
+    internal fun populationStatus(id: String): String {
+        val table = snapshot.tables[id]
+        val active = snapshot.enabled && RegionModule.definitions().any { it.id == id }
+        return "${if (active && table != null) "활성" else "미적용/비활성"} · " + SpawnPopulation.status(id, table?.maxWild ?: -1, table?.interval ?: 0)
+    }
 
     override fun onInitialize() {
         SpawnEditorGui.register()
         AirSpawns.register()
+        SpawnPopulation.register()
         // Builders run when a player's spawner is created (on join), so register once at startup.
         PlayerSpawnerFactory.influenceBuilders.add { _ -> Influence }
     }
@@ -116,7 +122,7 @@ object RegionSpawnModule : WagyumonModule {
             val weather = IdentityHashMap<SpawnDetail, Set<WeatherType>>()
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             val air = details.filterIndexed { index, _ -> raw.spawns[index].air }.toSet()
-            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight)
+            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds)
         }
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns)
     }
@@ -150,19 +156,23 @@ object RegionSpawnModule : WagyumonModule {
     private object Influence : SpawningInfluence {
         override fun affectAction(action: com.cobblemon.mod.common.api.spawning.detail.SpawnAction<*>) {
             AirSpawns.clear(action.spawnablePosition)
+            SpawnPopulation.prepare(action.spawnablePosition, null)
             val table = tableAt(action.spawnablePosition) ?: return
+            if (action.detail in table.details) SpawnPopulation.prepare(action.spawnablePosition, table.regionId, table.maxWild, table.interval)
             if (action.detail in table.air) AirSpawns.prepare(action.spawnablePosition, table.regionId, table.airHeights)
         }
         override fun injectSpawns(bucket: String, spawnablePosition: SpawnablePosition): List<SpawnDetail> {
             val table = tableAt(spawnablePosition) ?: return emptyList()
             // Cobblemon does not re-check injected details, so apply type/condition checks here.
             val weather by lazy { currentWeather(spawnablePosition) }
-            return table.details.filter {
-                it.bucket == bucket &&
+            val candidates = table.details.filter {
+                (table.bucketChances != null || it.bucket == bucket) &&
                     it.spawnablePositionType.clazz.isInstance(spawnablePosition) &&
                     (table.weather[it]?.contains(weather) ?: true) &&
                     it.isSatisfiedBy(spawnablePosition)
             }
+            if (candidates.isEmpty()) SpawnPopulation.note(table.regionId, "$bucket 후보 없음 (서식지·시간·날씨·목록 확인)")
+            return candidates
         }
 
         override fun affectSpawnable(detail: SpawnDetail, spawnablePosition: SpawnablePosition): Boolean {
@@ -176,9 +186,38 @@ object RegionSpawnModule : WagyumonModule {
         }
     }
 
+    // Native selection first chooses a position. Re-roll only our configured regional entries there,
+    // so a player standing across a region boundary cannot lend their region's odds to this position.
+    private val choosingRegional = ThreadLocal.withInitial { false }
+    @JvmStatic fun usesRegionalOdds(detail: SpawnDetail, position: SpawnablePosition): Boolean =
+        !choosingRegional.get() && detail in snapshot.ours && tableAt(position)?.bucketChances != null
+
+    @JvmStatic fun chooseRegional(position: SpawnablePosition, data: com.cobblemon.mod.common.api.spawning.selection.SpawnSelectionData): com.cobblemon.mod.common.api.spawning.detail.SpawnAction<*>? {
+        val table = tableAt(position) ?: return null
+        val chances = table.bucketChances ?: return null
+        var roll = position.world.random.nextDouble() * chances.values.sum()
+        val bucket = chances.entries.firstOrNull { roll -= it.value; roll < 0.0 }?.key ?: return null
+        val weather = currentWeather(position)
+        val eligible = table.details.filter {
+            it.bucket == bucket && it.spawnablePositionType.clazz.isInstance(position) &&
+                (table.weather[it]?.contains(weather) ?: true) && it.isSatisfiedBy(position) &&
+                position.preFilter(it) && position.postFilter(it)
+        }.map { it to position.getWeight(it).toDouble() }.filter { it.second.isFinite() && it.second > 0.0 }
+        if (eligible.isEmpty()) { SpawnPopulation.note(table.regionId, "$bucket 등급의 서식지·시간·날씨·가중치 후보 없음"); return null }
+        var pick = position.world.random.nextDouble() * eligible.sumOf { it.second }
+        val selected = eligible.firstOrNull { pick -= it.second; pick < 0.0 }?.first ?: eligible.last().first
+        choosingRegional.set(true)
+        return try { selected.choose(position, bucket, data) } finally { choosingRegional.remove() }
+    }
+
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("spawn").requires(Permissions::isAdmin)
             .then(RegionSpawnEditor.commands())
+            .then(Commands.literal("status").then(Commands.argument("region", com.mojang.brigadier.arguments.StringArgumentType.string()).executes { ctx ->
+                val id = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "region")
+                if (RegionModule.allRegions().none { it.id == id }) { Messages.error(ctx.source, "없는 영역입니다."); 0 }
+                else { Messages.success(ctx.source, populationStatus(id)); 1 }
+            }))
             .then(Commands.literal("reload").executes { ctx ->
                 val error = reload(ctx.source.server)
                 if (error == null) {
@@ -209,6 +248,7 @@ object RegionSpawnModule : WagyumonModule {
                         "이곳에는 영역 스폰 설정이 없습니다. 야생 자연 스폰이 차단됩니다."
                         else "이곳에는 적용 중인 영역 스폰 설정이 없습니다. Cobblemon 기본 스폰을 따릅니다.")
                 } else {
+                    Messages.success(ctx.source, populationStatus(table.regionId))
                     Messages.success(ctx.source, "${region.name} (${table.regionId})${if (current.enabled) "" else " [비활성]"}: " +
                         if (!current.enabled) "Cobblemon 기본 스폰을 따릅니다." else if (current.blockDefaultSpawns || table.replaceDefault) "이 영역 목록만 스폰" else "기본 스폰 + 이 영역 목록")
                     table.details.forEach { detail ->

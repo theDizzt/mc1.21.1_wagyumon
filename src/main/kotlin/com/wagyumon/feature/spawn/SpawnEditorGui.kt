@@ -34,10 +34,14 @@ data class SpawnEditView(val json: String) : CustomPacketPayload {
 }
 
 object SpawnEditorGui {
+    private data class ClearPermit(val region: String, val token: java.util.UUID, val expires: Int)
+    private val clearPermits = mutableMapOf<java.util.UUID, ClearPermit>()
     private fun revision(root: JsonObject) = MessageDigest.getInstance("SHA-256")
         .digest(root.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     fun register() {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register { clearPermits.clear() }
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> clearPermits.remove(handler.player.uuid) }
         WagyumonNetwork.s2c(SpawnEditView.TYPE, SpawnEditView.CODEC)
         WagyumonNetwork.c2s(SpawnEditRequest.TYPE, SpawnEditRequest.CODEC) { packet, player ->
             if (!Permissions.isAdmin(player.createCommandSourceStack())) return@c2s
@@ -48,8 +52,15 @@ object SpawnEditorGui {
                 require(region.length <= 64 && slot in 0..4096)
                 val action = p["action"].asString
                 if (action == "get") open(player, region, slot)
+                else if (action == "clearWild") {
+                    val permit = clearPermits.remove(player.uuid)
+                    require(permit != null && permit.region == region && permit.token.toString() == p["clearToken"].asString && player.server.tickCount <= permit.expires) { "정리 확인이 만료되었습니다. 새로고침하세요." }
+                    val (removed, skipped) = SpawnPopulation.clear(region)
+                    com.wagyumon.Wagyumon.LOGGER.info("[영역 야생 정리] {} 영역={} 삭제={} 보호={}", player.uuid, region, removed, skipped)
+                    open(player, region, slot, "야생 ${removed}마리 정리, 사용 중 ${skipped}마리 보호")
+                }
                 else {
-                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault", "airHeight"))
+                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault", "airHeight", "odds", "conditions", "density"))
                     val result = RegionSpawnEditor.save(player.createCommandSourceStack()) { root ->
                         require(p["revision"].asString == revision(root)) { "다른 편집으로 파일이 변경되었습니다. 새로고침 후 다시 편집하세요." }
                         if (action == "enabled") root.addProperty("enabled", p["value"].asBoolean)
@@ -58,6 +69,36 @@ object SpawnEditorGui {
                             val table = RegionSpawnEditor.table(root, region)
                             val entries = RegionSpawnEditor.entries(table)
                             when (action) {
+                                "density" -> {
+                                    val max = p["maxWild"].asString.toInt(); val seconds = p["interval"].asString.toInt()
+                                    require(max in -1..10000 && seconds in 0..86400) { "최대 개체 수 -1~10000, 간격 0~86400초" }
+                                    table.addProperty("maxWild", max); table.addProperty("spawnIntervalSeconds", seconds)
+                                }
+                                "odds" -> {
+                                    if (p["value"].asBoolean) table.remove("bucketChances")
+                                    else {
+                                        RegionSpawnFormat.bucketChances(p["bucketChances"])
+                                        require(p.has("bucketChances"))
+                                        table.add("bucketChances", p["bucketChances"].deepCopy())
+                                    }
+                                }
+                                "conditions" -> {
+                                    require(slot < entries.size()) { "먼저 포켓몬 항목을 저장하세요." }
+                                    val entry = entries[slot].asJsonObject
+                                    if (p.has("time")) {
+                                        val time = p["time"].asString
+                                        require(time in listOf("", "day", "night"))
+                                        val condition = entry.getAsJsonObject("condition") ?: JsonObject()
+                                        if (time.isEmpty()) condition.remove("timeRange") else condition.addProperty("timeRange", time)
+                                        if (condition.size() == 0) entry.remove("condition") else entry.add("condition", condition)
+                                    }
+                                    if (p.has("weather")) {
+                                        val weather = p["weather"].asString.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                                        require(weather.size <= 6 && weather.all { com.wagyumon.feature.weather.WeatherType.byId(it) != null }) { "날씨: clear,rain,thunder,snow,sandstorm,fog" }
+                                        if (weather.isEmpty()) entry.remove("weather")
+                                        else entry.add("weather", com.google.gson.JsonArray().also { a -> weather.forEach(a::add) })
+                                    }
+                                }
                                 "airHeight" -> {
                                     val min = p["min"].asInt; val max = p["max"].asInt
                                     require(min in 2..128 && max in min..128) { "공중 높이는 2~128, 최소 ≤ 최대여야 합니다." }
@@ -114,7 +155,14 @@ object SpawnEditorGui {
         val count = entries?.size() ?: 0
         val slot = requestedSlot.coerceIn(0, count)
         val entry = if (slot < count) entries!![slot].asJsonObject else JsonObject()
+        val permit = ClearPermit(region, java.util.UUID.randomUUID(), player.server.tickCount + 1200)
+        clearPermits[player.uuid] = permit
         val view = JsonObject().apply {
+            addProperty("clearToken", permit.token.toString())
+            addProperty("maxWild", table?.get("maxWild")?.asInt ?: -1)
+            addProperty("interval", table?.get("spawnIntervalSeconds")?.asInt ?: 0)
+            addProperty("population", SpawnPopulation.count(region))
+            addProperty("populationStatus", RegionSpawnModule.populationStatus(region))
             val index = regions.indexOfFirst { it.id == region }.coerceAtLeast(0)
             addProperty("previous", regions.getOrNull(index - 1)?.id ?: region)
             addProperty("next", regions.getOrNull(index + 1)?.id ?: region)
@@ -124,6 +172,14 @@ object SpawnEditorGui {
             addProperty("blockDefault", root["blockDefaultSpawns"]?.asBoolean ?: true)
             addProperty("airMin", table?.get("airMinHeight")?.asInt ?: 4)
             addProperty("airMax", table?.get("airMaxHeight")?.asInt ?: 12)
+            add("bucketChances", table?.get("bucketChances")?.deepCopy() ?: JsonObject())
+            addProperty("time", entry.getAsJsonObject("condition")?.get("timeRange")?.toString() ?: "미설정")
+            val weather = entry["weather"]
+            addProperty("weather", when {
+                weather == null -> ""
+                weather.isJsonArray -> weather.asJsonArray.joinToString(",") { it.asString }
+                else -> weather.asString
+            })
             addProperty("replace", table?.get("replaceDefault")?.asBoolean ?: (table != null))
             addProperty("pokemon", entry["pokemon"]?.asString ?: "")
             addProperty("level", entry["level"]?.asString ?: "5-10")
