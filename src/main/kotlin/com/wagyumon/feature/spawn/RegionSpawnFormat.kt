@@ -9,8 +9,7 @@ import com.wagyumon.feature.weather.WeatherType
  *
  * 각 스폰 항목은 Cobblemon 의 spawn_pool_world 항목과 같은 형식이고, 다음만 더 받는다.
  * - `habitat`: land(육상) / water(수중) / surface(수면) / seafloor(해저) / lava(용암 바닥) / air(공중).
- *   Cobblemon 의 `spawnablePositionType` 으로 바뀐다. air 는 Cobblemon 에 공중 위치가 없어서
- *   하늘이 보이는 지면(grounded + canSeeSky)에 스폰되고, 날 수 있는 포켓몬은 스스로 날아오른다.
+ *   air도 grounded 후보로 조건을 평가하지만, AirSpawns가 월드 삽입 전에 공중 위치를 검사·지정한다.
  * - `weather`: 이 날씨일 때만 스폰 (예: ["sandstorm"]). 영역 날씨(region_weather.json) 기준이고,
  *   영역 날씨가 없는 곳에서는 월드 날씨(맑음/비/뇌우)로 판정한다.
  * - 생략 시 기본값: type=pokemon, bucket=common, id=wagyumon-<영역>-<번호>.
@@ -31,8 +30,8 @@ object RegionSpawnFormat {
     private const val MAX_SPAWNS = 4096
 
     /** [weather] 가 비어 있으면 날씨와 무관. */
-    data class Entry(val json: JsonObject, val weather: Set<WeatherType>)
-    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>)
+    data class Entry(val json: JsonObject, val weather: Set<WeatherType>, val air: Boolean = false)
+    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>, val airMinHeight: Int = 4, val airMaxHeight: Int = 12)
     data class Parsed(val enabled: Boolean, val tables: List<Table>, val blockDefaultSpawns: Boolean = true)
 
     /** 파일 전체를 검사한다. 잘못된 곳이 있으면 위치를 담은 [IllegalArgumentException]. */
@@ -51,15 +50,18 @@ object RegionSpawnFormat {
             require(REGION_ID.matches(regionId)) { "잘못된 영역 id: $regionId" }
             require(value.isJsonObject) { "$regionId: 객체여야 합니다" }
             val table = value.asJsonObject
+            val airMin = table.get("airMinHeight")?.let { height(it.asString) } ?: 4
+            val airMax = table.get("airMaxHeight")?.let { height(it.asString) } ?: 12
+            require(airMin <= airMax) { "$regionId: 공중 최소 높이는 최대 높이 이하여야 합니다" }
             val spawns = table.get("spawns") ?: JsonArray()
             require(spawns.isJsonArray) { "$regionId.spawns 는 배열이어야 합니다" }
             val converted = spawns.asJsonArray.mapIndexed { index, element ->
                 require(element.isJsonObject) { "$regionId.spawns[$index]: 객체여야 합니다" }
                 val entry = element.asJsonObject
-                Entry(toCobblemon(regionId, index, entry), weatherOf("$regionId.spawns[$index]", entry))
+                Entry(toCobblemon(regionId, index, entry), weatherOf("$regionId.spawns[$index]", entry), entry.get("habitat")?.asString?.lowercase() == "air")
             }
             total += converted.size
-            Table(regionId, table.get("replaceDefault")?.asBoolean ?: true, converted)
+            Table(regionId, table.get("replaceDefault")?.asBoolean ?: true, converted, airMin, airMax)
         }
         require(total <= MAX_SPAWNS) { "스폰 항목이 너무 많습니다 ($total > $MAX_SPAWNS)" }
         require(tables.flatMap { t -> t.spawns.map { it.json.get("id").asString } }.let { it.size == it.toSet().size }) {
@@ -67,6 +69,10 @@ object RegionSpawnFormat {
         }
         return Parsed(enabled, tables, block)
     }
+
+    private fun height(value: String): Int = value.toIntOrNull()?.also {
+        require(it in 2..128) { "공중 높이는 2~128 정수여야 합니다" }
+    } ?: throw IllegalArgumentException("공중 높이는 정수여야 합니다")
 
     private fun weatherOf(where: String, entry: JsonObject): Set<WeatherType> {
         val value = entry.get("weather") ?: return emptySet()

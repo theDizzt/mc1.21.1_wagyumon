@@ -48,12 +48,13 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         val action = { request("get", region, slot) }
         if (dirty) confirm("저장하지 않은 입력을 버리고 불러올까요?", action) else action()
     }
-    private fun request(action: String, region: String = state["region"].asString, slot: Int = state["slot"].asInt, value: Boolean = false) {
+    private fun request(action: String, region: String = state["region"].asString, slot: Int = state["slot"].asInt, value: Boolean = false, airRange: IntRange? = null) {
         if (waiting) return
         try {
             val p = JsonObject().apply {
                 addProperty("action", action); addProperty("region", region); addProperty("slot", slot)
                 addProperty("revision", state["revision"].asString); addProperty("value", value)
+                if (airRange != null) { addProperty("min", airRange.first); addProperty("max", airRange.last) }
                 if (action == "save") {
                     val lo = min.toInt(); val hi = max.toInt(); val odds = weight.toDouble()
                     require(pokemon.isNotBlank()) { "포켓몬 ID를 입력하세요." }
@@ -77,6 +78,10 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         })
     }
     override fun init() {
+        button("공중 높이", x + w - 88, 7, 80) {
+            val open = { minecraft!!.setScreen(AirHeightScreen(state["airMin"].asInt, state["airMax"].asInt)) }
+            if (dirty) confirm("높이를 저장하면 현재 미저장 항목 입력을 다시 불러옵니다. 계속할까요?", open) else open()
+        }
         button("◀", x + 8, 28, 22) { navigate(state["previous"].asString, 0) }
         button("▶", x + w - 30, 28, 22) { navigate(state["next"].asString, 0) }
         val region = state["region"].asString
@@ -89,7 +94,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         field("최대 레벨", max, x + 10 + half / 2, 118, half / 2 - 2, 3) { max = it }
         field("상대 가중치 (퍼센트 아님)", weight, x + 16 + half, 118, half, 20) { weight = it }
         val habitats = listOf("land", "water", "air", "surface", "seafloor", "lava")
-        val names = listOf("육상", "수중", "공중(지면 생성)", "수면", "물 바닥", "용암 바닥")
+        val names = listOf("육상", "수중", "공중", "수면", "물 바닥", "용암 바닥")
         button(names.getOrNull(habitats.indexOf(habitat)) ?: habitat, x + 8, 142, half) {
             habitat = habitats[(habitats.indexOf(habitat) + 1) % habitats.size]; dirty = true; rebuildWidgets()
         }
@@ -125,6 +130,35 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         if (waiting && ++ticks > 200) { waiting = false; message = "응답 지연. 새로고침으로 저장 여부를 확인하세요." }
     }
     override fun isPauseScreen() = false
+    private inner class AirHeightScreen(low: Int, high: Int) : Screen(Component.literal("영역 공중 높이")) {
+        private var lowText = low.toString()
+        private var highText = high.toString()
+        private var error = ""
+        override fun init() {
+            val left = width / 2 - 100
+            fun input(label: String, value: String, offset: Int, change: (String) -> Unit) {
+                addRenderableWidget(EditBox(font, left + offset, 65, 95, 20, Component.literal(label)).apply {
+                    setMaxLength(3); this.value = value; setResponder(change)
+                })
+            }
+            input("최소 높이", lowText, 0) { lowText = it }
+            input("최대 높이", highText, 105) { highText = it }
+            addRenderableWidget(Button.builder(Component.literal("저장")) {
+                val lo = lowText.toIntOrNull(); val hi = highText.toIntOrNull()
+                if (lo == null || hi == null || lo !in 2..128 || hi !in lo..128) error = "2~128, 최소 ≤ 최대로 입력하세요."
+                else { minecraft!!.setScreen(this@SpawnEditorScreen); request("airHeight", airRange = lo..hi) }
+            }.bounds(left, 100, 95, 20).build())
+            addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(left + 105, 100, 95, 20).build())
+        }
+        override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
+        override fun isPauseScreen() = false
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            g.drawCenteredString(font, title, width / 2, 20, 0xFFFFFF)
+            g.drawCenteredString(font, "지면 기준 높이 · 최소 / 최대 (블록)", width / 2, 46, 0xFFFFFF)
+            g.drawCenteredString(font, error, width / 2, 132, 0xFFAAAA)
+        }
+    }
     override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.renderBackground(g, mx, my, delta)
         g.fill(x, 4, x + w, height - 4, 0xF0203440.toInt())

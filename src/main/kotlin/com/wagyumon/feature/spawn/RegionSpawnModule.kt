@@ -40,7 +40,7 @@ import java.util.IdentityHashMap
 object RegionSpawnModule : WagyumonModule {
     override val id = "region_spawns"
 
-    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>)
+    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange)
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true)
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
@@ -51,6 +51,7 @@ object RegionSpawnModule : WagyumonModule {
 
     override fun onInitialize() {
         SpawnEditorGui.register()
+        AirSpawns.register()
         // Builders run when a player's spawner is created (on join), so register once at startup.
         PlayerSpawnerFactory.influenceBuilders.add { _ -> Influence }
     }
@@ -114,7 +115,8 @@ object RegionSpawnModule : WagyumonModule {
             ours += details
             val weather = IdentityHashMap<SpawnDetail, Set<WeatherType>>()
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
-            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather)
+            val air = details.filterIndexed { index, _ -> raw.spawns[index].air }.toSet()
+            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight)
         }
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns)
     }
@@ -146,6 +148,11 @@ object RegionSpawnModule : WagyumonModule {
         }
 
     private object Influence : SpawningInfluence {
+        override fun affectAction(action: com.cobblemon.mod.common.api.spawning.detail.SpawnAction<*>) {
+            AirSpawns.clear(action.spawnablePosition)
+            val table = tableAt(action.spawnablePosition) ?: return
+            if (action.detail in table.air) AirSpawns.prepare(action.spawnablePosition, table.regionId, table.airHeights)
+        }
         override fun injectSpawns(bucket: String, spawnablePosition: SpawnablePosition): List<SpawnDetail> {
             val table = tableAt(spawnablePosition) ?: return emptyList()
             // Cobblemon does not re-check injected details, so apply type/condition checks here.

@@ -49,7 +49,7 @@ object SpawnEditorGui {
                 val action = p["action"].asString
                 if (action == "get") open(player, region, slot)
                 else {
-                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault"))
+                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault", "airHeight"))
                     val result = RegionSpawnEditor.save(player.createCommandSourceStack()) { root ->
                         require(p["revision"].asString == revision(root)) { "다른 편집으로 파일이 변경되었습니다. 새로고침 후 다시 편집하세요." }
                         if (action == "enabled") root.addProperty("enabled", p["value"].asBoolean)
@@ -58,6 +58,11 @@ object SpawnEditorGui {
                             val table = RegionSpawnEditor.table(root, region)
                             val entries = RegionSpawnEditor.entries(table)
                             when (action) {
+                                "airHeight" -> {
+                                    val min = p["min"].asInt; val max = p["max"].asInt
+                                    require(min in 2..128 && max in min..128) { "공중 높이는 2~128, 최소 ≤ 최대여야 합니다." }
+                                    table.addProperty("airMinHeight", min); table.addProperty("airMaxHeight", max)
+                                }
                                 "replace" -> table.addProperty("replaceDefault", p["value"].asBoolean)
                                 "delete" -> { require(slot < entries.size()); entries.remove(slot) }
                                 "save" -> {
@@ -117,6 +122,8 @@ object SpawnEditorGui {
             addProperty("revision", revision(root)); addProperty("message", message)
             addProperty("enabled", root["enabled"]?.asBoolean ?: true)
             addProperty("blockDefault", root["blockDefaultSpawns"]?.asBoolean ?: true)
+            addProperty("airMin", table?.get("airMinHeight")?.asInt ?: 4)
+            addProperty("airMax", table?.get("airMaxHeight")?.asInt ?: 12)
             addProperty("replace", table?.get("replaceDefault")?.asBoolean ?: (table != null))
             addProperty("pokemon", entry["pokemon"]?.asString ?: "")
             addProperty("level", entry["level"]?.asString ?: "5-10")
