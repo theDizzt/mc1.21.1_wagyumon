@@ -176,6 +176,7 @@ public final class EditorTools {
                 String[] labels = {"이름", "설명", "우선순위", "음악", "진입 연출 색상"};
                 for (int i = 0; i < fields.length; i++) option(player, labels[i] + ": ID와 값 입력", "/wm region edit " + fields[i] + " ");
                 option(player, "영역 목록", "/wm region list");
+                option(player, "포켓몬 스폰 편집 GUI 열기", "/wm spawn edit");
                 option(player, "스폰 설정: 영역ID set 번호 서식지 최소레벨 최대레벨 가중치 포켓몬", "/wm spawn edit ");
                 option(player, "스폰 삭제: 영역ID remove 번호", "/wm spawn edit ");
                 option(player, "스폰 번호 목록: 영역ID show", "/wm spawn edit ");

@@ -22,6 +22,10 @@ object RegionSpawnEditor {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
     fun commands() = Commands.literal("edit").requires(Permissions::isAdmin).apply {
+        executes { ctx ->
+            try { SpawnEditorGui.open(ctx.source.playerOrException); 1 }
+            catch (e: Exception) { Messages.error(ctx.source, "스폰 GUI 열기 실패: ${e.message}"); 0 }
+        }
         then(Commands.literal("enabled").then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
             save(ctx.source) { it.addProperty("enabled", BoolArgumentType.getBool(ctx, "value")) }
         }))
@@ -79,7 +83,7 @@ object RegionSpawnEditor {
         })
     }
 
-    private fun table(root: JsonObject, id: String): JsonObject {
+    internal fun table(root: JsonObject, id: String): JsonObject {
         require(RegionConfigFile.read().regions.any { it.id == id }) { "region.json에 없는 영역입니다: $id" }
         val regions = root.getAsJsonObject("regions") ?: JsonObject().also { root.add("regions", it) }
         // New tables add to vanilla spawning until an administrator explicitly enables replacement.
@@ -89,7 +93,7 @@ object RegionSpawnEditor {
         }
     }
 
-    private fun entries(table: JsonObject): JsonArray = table.getAsJsonArray("spawns")
+    internal fun entries(table: JsonObject): JsonArray = table.getAsJsonArray("spawns")
         ?: JsonArray().also { table.add("spawns", it) }
 
     private fun replace(path: Path, bytes: ByteArray) {
@@ -100,7 +104,7 @@ object RegionSpawnEditor {
         } finally { Files.deleteIfExists(temp) }
     }
 
-    private fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int {
+    internal fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int {
         val path = RegionSpawnModule.path
         var before: ByteArray? = null
         var saved = false

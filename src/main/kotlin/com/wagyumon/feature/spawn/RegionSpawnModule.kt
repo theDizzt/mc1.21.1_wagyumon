@@ -50,6 +50,7 @@ object RegionSpawnModule : WagyumonModule {
     val path get() = ConfigManager.configDir.resolve("region_spawns.json")
 
     override fun onInitialize() {
+        SpawnEditorGui.register()
         // Builders run when a player's spawner is created (on join), so register once at startup.
         PlayerSpawnerFactory.influenceBuilders.add { _ -> Influence }
     }
