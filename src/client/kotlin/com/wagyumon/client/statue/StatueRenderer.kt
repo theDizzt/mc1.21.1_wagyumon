@@ -27,7 +27,7 @@ import kotlin.math.abs
  * Draws the Cobblemon model the same way the entity renderer does (flip, species scale, -1.501 lift).
  *
  * Model origins don't match their visible bottom (idle animations lift Rayquaza's coil about a block),
- * so the posed model is measured: the lowest point within the pedestal column is seated on the
+ * so the posed model is measured: the lowest solid point (fin planes ignored) within the pedestal column is seated on the
  * pedestal, and the front tip of the mouth cubes becomes the fountain jet origin.
  * Verified offline against the real Magikarp/Rayquaza geometry and in-game screenshots.
  */
@@ -135,6 +135,7 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
         // Cobblemon models face -Z in model space.
         val forward = stack.last().pose().transformDirection(Vector3f(0F, 0F, -1F)).normalize()
         val points = ArrayList<Vector3f>(1024)
+        val solidPoints = ArrayList<Vector3f>(1024)
         val mouthPoints = ArrayList<Vector3f>()
         val headPoints = ArrayList<Vector3f>()
         root.visit(stack) { posed, path, _, cube ->
@@ -144,16 +145,19 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
                 "head" in bone -> headPoints
                 else -> null
             }
+            // Zero-thickness planes (fins, whiskers) are thin decorations; resting on one leaves the body floating.
+            val solid = cube.maxX - cube.minX > 0.01F && cube.maxY - cube.minY > 0.01F && cube.maxZ - cube.minZ > 0.01F
             for (x in floatArrayOf(cube.minX, cube.maxX)) for (y in floatArrayOf(cube.minY, cube.maxY)) for (z in floatArrayOf(cube.minZ, cube.maxZ)) {
                 val point = posed.pose().transformPosition(Vector3f(x / 16F, y / 16F, z / 16F))
                 points += point
+                if (solid) solidPoints += point
                 target?.add(point)
             }
         }
         if (points.isEmpty()) return
         if (ground) {
             // Lowest point inside a 1.5-block column over the pedestal (a dragon's coil, not its far tail tip).
-            val column = points.filter { abs(it.x - 0.5F) <= 0.75F && abs(it.z - 0.5F) <= 0.75F }.ifEmpty { points }
+            val column = solidPoints.ifEmpty { points }.filter { abs(it.x - 0.5F) <= 0.75F && abs(it.z - 0.5F) <= 0.75F }.ifEmpty { solidPoints.ifEmpty { points } }
             cache.groundShift = if (statue.autoGround()) base - column.minOf { it.y } else 0F
         }
         val tipSource = mouthPoints.ifEmpty { headPoints }
