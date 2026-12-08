@@ -174,6 +174,20 @@ object PokemonEditor {
 
     private fun id(text: String): ResourceLocation? = ResourceLocation.tryParse(text)
 
+    /** Materialize a reusable sample without touching a player's party, PC or world entities. */
+    fun createFromSpec(spec: PokemonSpec): Pokemon {
+        val speciesId = requireNotNull(id(spec.species)) { "잘못된 종 ID입니다." }
+        val species = requireNotNull(com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByIdentifier(speciesId)) { "없는 종: ${spec.species}" }
+        val pokemon = CobblemonBridge.createPokemon("${species.resourceIdentifier} level=5")
+        require(pokemon.species.resourceIdentifier == speciesId) { "포켓몬 종을 생성할 수 없습니다." }
+        val errors = validate(pokemon, spec)
+        require(errors.isEmpty()) { errors.joinToString(" / ") }
+        pokemon.form = species.forms.firstOrNull { it.name == spec.form } ?: species.standardForm
+        apply(pokemon, specOf(pokemon), spec)
+        pokemon.heal()
+        return pokemon
+    }
+
     /** 모든 값을 검사한다. 문제가 하나라도 있으면 아무것도 바꾸지 않는다. */
     fun validate(pokemon: Pokemon, spec: PokemonSpec): List<String> {
         val errors = ArrayList<String>()

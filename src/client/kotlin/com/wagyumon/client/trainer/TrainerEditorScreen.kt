@@ -93,6 +93,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 patrol.addProperty("enabled", !patrol.get("enabled").asBoolean); rebuildWidgets()
             }.active = !waiting
         }
+        if (tab == 2) button("샘플 관리", x + contentW * 2 / 3, top + 55, contentW / 3) {
+            flushLists()
+            com.wagyumon.client.samples.PokemonSampleScreen.open(this)
+        }.active = !waiting
         if (tab == 5) button(if (draft.get("rewardOnce").asBoolean) "첫 승리" else "매 승리", x + contentW * 2 / 3, top + 55, contentW / 3) {
             draft.addProperty("rewardOnce", !draft.get("rewardOnce").asBoolean); rebuildWidgets()
         }.active = !waiting
