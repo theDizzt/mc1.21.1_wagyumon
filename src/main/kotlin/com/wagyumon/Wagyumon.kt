@@ -45,6 +45,7 @@ object Wagyumon : ModInitializer {
         ModuleManager.register(
             AnnouncerModule,
             StatsModule,
+            com.wagyumon.feature.clock.ClockModule,
             com.wagyumon.feature.nickname.NicknameModule,
             com.wagyumon.feature.trainer.TrainerModule,
             com.wagyumon.feature.tower.TowerModule,

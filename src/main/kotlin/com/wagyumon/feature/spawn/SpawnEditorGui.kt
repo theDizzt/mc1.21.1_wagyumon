@@ -71,7 +71,7 @@ object SpawnEditorGui {
                             when (action) {
                                 "density" -> {
                                     val max = p["maxWild"].asString.toInt(); val seconds = p["interval"].asString.toInt()
-                                    require(max in -1..10000 && seconds in 0..86400) { "최대 개체 수 -1~10000, 간격 0~86400초" }
+                                    require(max in -1..32 && seconds in 0..86400) { "최대 개체 수 -1~32, 간격 0~86400초" }
                                     table.addProperty("maxWild", max); table.addProperty("spawnIntervalSeconds", seconds)
                                 }
                                 "odds" -> {
@@ -159,7 +159,7 @@ object SpawnEditorGui {
         clearPermits[player.uuid] = permit
         val view = JsonObject().apply {
             addProperty("clearToken", permit.token.toString())
-            addProperty("maxWild", table?.get("maxWild")?.asInt ?: -1)
+            addProperty("maxWild", (table?.get("maxWild")?.asInt ?: 32).coerceAtMost(32))
             addProperty("interval", table?.get("spawnIntervalSeconds")?.asInt ?: 0)
             addProperty("population", SpawnPopulation.count(region))
             addProperty("populationStatus", RegionSpawnModule.populationStatus(region))

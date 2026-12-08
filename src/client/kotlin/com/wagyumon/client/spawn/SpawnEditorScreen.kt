@@ -161,7 +161,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                     setMaxLength(6); this.value = value; setResponder(change)
                 })
             }
-            field(limit, 48, "최대 개체 수 (-1: 무제한, 0: 생성 차단)") { limit = it }
+            field(limit, 48, "추가 한도 (-1: 기본 정책, 0: 생성 차단)") { limit = it }
             field(interval, 76, "성공한 생성 간격 (초)") { interval = it }
             addRenderableWidget(Button.builder(Component.literal("야생 정리 (배틀·사용 중 제외)")) {
                 confirm("${state["region"].asString} 영역에서 실행 시점에 로드된 야생 포켓몬을 정리합니다. 조회 시 ${state["population"].asInt}마리입니다. 되돌릴 수 없습니다. 진행할까요?") {
@@ -170,7 +170,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             }.bounds(left, 150, 260, 20).build())
             addRenderableWidget(Button.builder(Component.literal("저장")) {
                 val max = limit.toIntOrNull(); val seconds = interval.toIntOrNull()
-                if (max == null || seconds == null || max !in -1..10000 || seconds !in 0..86400) error = "개체 수 -1~10000, 간격 0~86400초"
+                if (max == null || seconds == null || max !in -1..32 || seconds !in 0..86400) error = "개체 수 -1~32, 간격 0~86400초"
                 else {
                     minecraft!!.setScreen(this@SpawnEditorScreen)
                     request("density", extra = JsonObject().apply { addProperty("maxWild", max); addProperty("interval", seconds) })
@@ -184,11 +184,11 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             super.render(g, mx, my, delta)
             val left = width / 2 - 130
             g.drawCenteredString(font, title, width / 2, 16, 0xFFFFFF)
-            g.drawString(font, "최대 수 (-1: 무제한)", left, 53, 0xFFFFFF, false)
+            g.drawString(font, "추가 한도 (-1: 기본)", left, 53, 0xFFFFFF, false)
             g.drawString(font, "생성 간격 (초)", left, 81, 0xFFFFFF, false)
             val status = state["populationStatus"].asString
             g.drawString(font, font.plainSubstrByWidth(status, 260), left, 108, 0xCCDDFF, false)
-            g.drawString(font, "조회 시점 현황 · 갱신은 본 화면의 새로고침", left, 126, 0xCCDDFF, false)
+            g.drawString(font, "영역 32 · 인당 8 · 무인 30초 후 정리", left, 126, 0xCCDDFF, false)
             if (my in 104..121) g.renderTooltip(font, font.split(Component.literal(status), 260), mx, my)
             g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
         }

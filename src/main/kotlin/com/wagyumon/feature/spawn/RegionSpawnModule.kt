@@ -48,6 +48,8 @@ object RegionSpawnModule : WagyumonModule {
     @Volatile private var spawnRegions: Pair<List<RegionDefinition>, List<RegionDefinition>> = emptyList<RegionDefinition>() to emptyList()
 
     val path get() = ConfigManager.configDir.resolve("region_spawns.json")
+    internal fun managedRegionIds(): Set<String> = if (snapshot.enabled)
+        snapshot.tables.keys.intersect(RegionModule.definitions().map { it.id }.toSet()) else emptySet()
     internal fun populationStatus(id: String): String {
         val table = snapshot.tables[id]
         val active = snapshot.enabled && RegionModule.definitions().any { it.id == id }

@@ -17,6 +17,7 @@
     "SpeciesGenderAccessor",
     "SpawningConditionWeatherMixin",
     "RegionSpawnChoiceMixin",
+    "FarmlandProtectionMixin",
     "TrainerPatrolMixin"
   ],
   "injectors": {

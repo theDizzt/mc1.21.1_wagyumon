@@ -29,6 +29,7 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.statue.StatueRenderer(context) }
         )
         WagyumonClientNetwork.register()
+        com.wagyumon.client.clock.ClockHud.register()
         WagyumonKeys.register()
         com.wagyumon.client.tm.TmClient.register()
         com.wagyumon.client.trainer.TrainerClient.register()

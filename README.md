@@ -26,6 +26,8 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 
 ## 빌드 / 실행
 
+현실 날짜·낮밤 주기와 우측 상단 시계 HUD는 [시간 설정 안내](docs/WORLD_CLOCK.md)를 참고하세요. 기본 낮/밤은 각각 현실 1시간이며 식물 보호를 위해 랜덤 틱을 정지합니다.
+
 JDK 21 이 필요합니다 (`JAVA_HOME` 을 JDK 21 로 지정).
 
 ```bash

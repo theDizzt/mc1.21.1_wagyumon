@@ -18,6 +18,16 @@ internal object SpawnPopulation {
     private val pending = WeakHashMap<SpawnablePosition, Limit>()
     private val accepted = WeakHashMap<PokemonEntity, String>()
     private val lastSpawn = mutableMapOf<String, Int>()
+    private val emptySince = mutableMapOf<String, Int>()
+    private val unloaded = mutableMapOf<UUID, Set<String>>()
+    private val expiredUnloaded = mutableSetOf<UUID>()
+    private fun players(id: String): Int {
+        val region = RegionModule.allRegions().firstOrNull { it.id == id } ?: return 0
+        return Wagyumon.server?.playerList?.players?.count { p -> p.isAlive && !p.isSpectator &&
+            region.contains(p.level().dimension().location().toString(), p.x, p.y, p.z, p.boundingBox) } ?: 0
+    }
+    private fun effectiveMax(id: String, configured: Int): Int =
+        minOf(32, players(id).coerceAtMost(4) * 8, if (configured < 0) 32 else configured)
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0) {
         pending.remove(position)
@@ -38,12 +48,14 @@ internal object SpawnPopulation {
     fun status(id: String, max: Int, seconds: Int): String {
         val count = count(id)
         val left = remaining(id, seconds)
+        val cap = effectiveMax(id, max)
         val state = when {
-            max >= 0 && count >= max -> "최대 개체 수 도달"
+            players(id) == 0 -> "사람 없음 · 30초 후 정리"
+            count >= cap -> "최대 개체 수 도달"
             left > 0 -> "생성 간격 대기 ${left}초"
             else -> "개체 수·간격 제한 없음"
         }
-        return "로드된 야생 $count / ${if (max < 0) "무제한" else max} · $state · 최근: ${reasons[id] ?: "관측 없음"}"
+        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (영역 32·인당 8) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
     }
     fun clear(id: String): Pair<Int, Int> {
         require(RegionModule.allRegions().any { it.id == id }) { "없는 영역입니다." }
@@ -54,9 +66,31 @@ internal object SpawnPopulation {
         return removable.size to (members.size - removable.size)
     }
     fun register() {
-        ServerLifecycleEvents.SERVER_STOPPED.register { loaded.clear(); pending.clear(); accepted.clear(); lastSpawn.clear(); reasons.clear() }
+        ServerLifecycleEvents.SERVER_STOPPED.register { loaded.clear(); pending.clear(); accepted.clear(); lastSpawn.clear(); reasons.clear(); emptySince.clear(); unloaded.clear(); expiredUnloaded.clear() }
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register { server ->
+            if (server.tickCount % 20 == 0) for (uuid in expiredUnloaded.toList()) {
+                val entity = loaded[uuid] ?: continue
+                if (!SpawnPopulationAccess.wild(entity)) expiredUnloaded.remove(uuid)
+                else if (SpawnPopulationAccess.removable(entity)) { expiredUnloaded.remove(uuid); entity.discard() }
+            }
+            val ids = RegionSpawnModule.managedRegionIds()
+            emptySince.keys.retainAll(ids)
+            for (id in ids) {
+                if (players(id) > 0) { emptySince.remove(id); continue }
+                val since = emptySince.getOrPut(id) { server.tickCount }
+                if (server.tickCount - since < 600 || server.tickCount % 20 != 0) continue
+                val removable = members(id).filter(SpawnPopulationAccess::removable)
+                removable.forEach { it.discard() }
+                unloaded.forEach { (uuid, regions) -> if (id in regions) expiredUnloaded.add(uuid) }
+                if (removable.isNotEmpty()) note(id, "30초 무인으로 ${removable.size}마리 자동 정리")
+            }
+        }
         ServerEntityEvents.ENTITY_LOAD.register { entity, _ ->
             if (entity is PokemonEntity) {
+                unloaded.remove(entity.uuid)
+                if (entity.uuid in expiredUnloaded && SpawnPopulationAccess.removable(entity)) {
+                    expiredUnloaded.remove(entity.uuid); entity.discard(); return@register
+                }
                 loaded[entity.uuid] = entity
                 accepted.remove(entity)?.let { id ->
                     lastSpawn[id] = Wagyumon.server?.tickCount ?: 0
@@ -64,13 +98,21 @@ internal object SpawnPopulation {
                 }
             }
         }
-        ServerEntityEvents.ENTITY_UNLOAD.register { entity, _ -> if (entity is PokemonEntity) loaded.remove(entity.uuid, entity) }
+        ServerEntityEvents.ENTITY_UNLOAD.register { entity, _ -> if (entity is PokemonEntity) {
+            loaded.remove(entity.uuid, entity)
+            if (SpawnPopulationAccess.unloadedWild(entity)) {
+                val ids = RegionSpawnModule.managedRegionIds()
+                val regions = RegionModule.allRegions().filter { it.id in ids &&
+                    it.contains(entity.level().dimension().location().toString(), entity.x, entity.y, entity.z, entity.boundingBox) }.map { it.id }.toSet()
+                if (regions.isNotEmpty()) unloaded[entity.uuid] = regions
+            }
+        } }
         CobblemonEvents.ENTITY_SPAWN.subscribe(Priority.LOWEST) { event ->
             val limit = pending.remove(event.spawnablePosition) ?: return@subscribe
             if (event.isCanceled) { note(limit.region, "공중 공간/비행 조건 또는 다른 생성 제한"); return@subscribe }
             val entity = event.entity as? PokemonEntity ?: return@subscribe
             val reason = when {
-                limit.max >= 0 && count(limit.region) >= limit.max -> "최대 개체 수 도달"
+                count(limit.region) >= effectiveMax(limit.region, limit.max) -> "영역 32 / 인당 8 한도 또는 설정 한도 도달"
                 remaining(limit.region, limit.seconds) > 0 -> "생성 간격 대기"
                 else -> null
             }

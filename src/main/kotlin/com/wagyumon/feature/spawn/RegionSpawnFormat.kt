@@ -31,7 +31,7 @@ object RegionSpawnFormat {
 
     /** [weather] 가 비어 있으면 날씨와 무관. */
     data class Entry(val json: JsonObject, val weather: Set<WeatherType>, val air: Boolean = false)
-    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>, val airMinHeight: Int = 4, val airMaxHeight: Int = 12, val bucketChances: Map<String, Double>? = null, val maxWild: Int = -1, val spawnIntervalSeconds: Int = 0)
+    data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>, val airMinHeight: Int = 4, val airMaxHeight: Int = 12, val bucketChances: Map<String, Double>? = null, val maxWild: Int = 32, val spawnIntervalSeconds: Int = 0)
     val BUCKETS = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
     fun bucketChances(value: com.google.gson.JsonElement?): Map<String, Double>? {
         if (value == null) return null
@@ -76,7 +76,7 @@ object RegionSpawnFormat {
             total += converted.size
             val chances = bucketChances(table.get("bucketChances"))
             if (chances != null) require(converted.all { it.json["bucket"].asString in BUCKETS }) { "$regionId: 확률 편집은 기본 5개 희귀도만 지원합니다." }
-            val maxWild = table.get("maxWild")?.asString?.toIntOrNull() ?: if (table.has("maxWild")) error("maxWild는 정수여야 합니다") else -1
+            val maxWild = table.get("maxWild")?.asString?.toIntOrNull() ?: if (table.has("maxWild")) error("maxWild는 정수여야 합니다") else 32
             val interval = table.get("spawnIntervalSeconds")?.asString?.toIntOrNull() ?: if (table.has("spawnIntervalSeconds")) error("spawnIntervalSeconds는 정수여야 합니다") else 0
             require(maxWild in -1..10000 && interval in 0..86400) { "$regionId: 최대 개체 수 -1~10000, 간격 0~86400초" }
             Table(regionId, table.get("replaceDefault")?.asBoolean ?: true, converted, airMin, airMax, chances, maxWild, interval)
