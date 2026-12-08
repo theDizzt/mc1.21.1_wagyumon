@@ -33,14 +33,18 @@ object RegionSpawnFormat {
     /** [weather] 가 비어 있으면 날씨와 무관. */
     data class Entry(val json: JsonObject, val weather: Set<WeatherType>)
     data class Table(val regionId: String, val replaceDefault: Boolean, val spawns: List<Entry>)
-    data class Parsed(val enabled: Boolean, val tables: List<Table>)
+    data class Parsed(val enabled: Boolean, val tables: List<Table>, val blockDefaultSpawns: Boolean = true)
 
     /** 파일 전체를 검사한다. 잘못된 곳이 있으면 위치를 담은 [IllegalArgumentException]. */
     fun parse(root: JsonObject): Parsed {
         val schema = root.get("schemaVersion")?.asInt ?: SCHEMA_VERSION
         require(schema == SCHEMA_VERSION) { "지원하지 않는 schemaVersion: $schema" }
         val enabled = root.get("enabled")?.asBoolean ?: false
-        val regions = root.get("regions") ?: return Parsed(enabled, emptyList())
+        val block = root.get("blockDefaultSpawns")?.let {
+            require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) { "blockDefaultSpawns 는 true/false여야 합니다" }
+            it.asBoolean
+        } ?: true
+        val regions = root.get("regions") ?: return Parsed(enabled, emptyList(), block)
         require(regions.isJsonObject) { "regions 는 { \"영역id\": {...} } 객체여야 합니다" }
         var total = 0
         val tables = regions.asJsonObject.entrySet().map { (regionId, value) ->
@@ -61,7 +65,7 @@ object RegionSpawnFormat {
         require(tables.flatMap { t -> t.spawns.map { it.json.get("id").asString } }.let { it.size == it.toSet().size }) {
             "같은 스폰 id 가 여러 번 쓰였습니다"
         }
-        return Parsed(enabled, tables)
+        return Parsed(enabled, tables, block)
     }
 
     private fun weatherOf(where: String, entry: JsonObject): Set<WeatherType> {

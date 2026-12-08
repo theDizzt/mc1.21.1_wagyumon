@@ -29,6 +29,9 @@ object RegionSpawnEditor {
         then(Commands.literal("enabled").then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
             save(ctx.source) { it.addProperty("enabled", BoolArgumentType.getBool(ctx, "value")) }
         }))
+        then(Commands.literal("blockDefaultSpawns").then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
+            save(ctx.source) { it.addProperty("blockDefaultSpawns", BoolArgumentType.getBool(ctx, "value")) }
+        }))
         then(Commands.argument("region", StringArgumentType.string()).apply {
             then(Commands.literal("show").executes { ctx ->
                 try {

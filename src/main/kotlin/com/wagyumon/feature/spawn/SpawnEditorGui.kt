@@ -49,10 +49,11 @@ object SpawnEditorGui {
                 val action = p["action"].asString
                 if (action == "get") open(player, region, slot)
                 else {
-                    require(action in setOf("save", "delete", "replace", "enabled"))
+                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault"))
                     val result = RegionSpawnEditor.save(player.createCommandSourceStack()) { root ->
                         require(p["revision"].asString == revision(root)) { "다른 편집으로 파일이 변경되었습니다. 새로고침 후 다시 편집하세요." }
                         if (action == "enabled") root.addProperty("enabled", p["value"].asBoolean)
+                        else if (action == "blockDefault") root.addProperty("blockDefaultSpawns", p["value"].asBoolean)
                         else {
                             val table = RegionSpawnEditor.table(root, region)
                             val entries = RegionSpawnEditor.entries(table)
@@ -115,6 +116,7 @@ object SpawnEditorGui {
             addProperty("region", region); addProperty("slot", slot); addProperty("count", count)
             addProperty("revision", revision(root)); addProperty("message", message)
             addProperty("enabled", root["enabled"]?.asBoolean ?: true)
+            addProperty("blockDefault", root["blockDefaultSpawns"]?.asBoolean ?: true)
             addProperty("replace", table?.get("replaceDefault")?.asBoolean ?: (table != null))
             addProperty("pokemon", entry["pokemon"]?.asString ?: "")
             addProperty("level", entry["level"]?.asString ?: "5-10")

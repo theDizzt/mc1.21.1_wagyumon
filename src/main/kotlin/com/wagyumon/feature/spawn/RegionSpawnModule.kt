@@ -41,7 +41,7 @@ object RegionSpawnModule : WagyumonModule {
     override val id = "region_spawns"
 
     private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>)
-    private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>)
+    private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true)
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
     /** Regions that own a table, cached per region-list instance (the list is replaced on every region reload). */
@@ -116,7 +116,7 @@ object RegionSpawnModule : WagyumonModule {
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather)
         }
-        return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours)
+        return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns)
     }
 
     /** 이 위치에 적용되는 표: 표가 있는 영역 중 우선순위가 가장 높은 것. */
@@ -159,7 +159,12 @@ object RegionSpawnModule : WagyumonModule {
         }
 
         override fun affectSpawnable(detail: SpawnDetail, spawnablePosition: SpawnablePosition): Boolean {
-            if (detail in snapshot.ours || detail.type !in SpawnDetail.pokemonTypes) return true
+            val current = snapshot
+            if (!current.enabled || detail.type !in SpawnDetail.pokemonTypes) return true
+            // Only our validated regional injections survive the global natural-spawn filter.
+            // This influence belongs to PlayerSpawner, not summons, NPC parties or fishing.
+            if (detail in current.ours) return tableAt(spawnablePosition)?.details?.contains(detail) == true
+            if (current.blockDefaultSpawns) return false
             return tableAt(spawnablePosition)?.replaceDefault != true
         }
     }
@@ -180,9 +185,9 @@ object RegionSpawnModule : WagyumonModule {
             })
             .then(Commands.literal("list").executes { ctx ->
                 val current = snapshot
-                Messages.success(ctx.source, "영역 스폰 ${current.tables.size}개 영역 / 활성: ${current.enabled}")
+                Messages.success(ctx.source, "영역 스폰 ${current.tables.size}개 영역 / 활성: ${current.enabled} / 전역 기본 스폰 차단: ${current.enabled && current.blockDefaultSpawns}")
                 current.tables.values.forEach {
-                    Messages.success(ctx.source, "${it.regionId}: ${it.details.size}개 항목${if (it.replaceDefault) " (기본 스폰 대체)" else " (기본 스폰에 추가)"}")
+                    Messages.success(ctx.source, "${it.regionId}: ${it.details.size}개 항목${if (current.blockDefaultSpawns || it.replaceDefault) " (기본 스폰 대체)" else " (기본 스폰에 추가)"}")
                 }
                 1
             })
@@ -193,10 +198,12 @@ object RegionSpawnModule : WagyumonModule {
                 val region = RegionModule.regionsAt(dimension, player.x, player.y, player.z).firstOrNull { it.id in current.tables }
                 val table = region?.let { current.tables[it.id] }
                 if (table == null) {
-                    Messages.success(ctx.source, "이곳에는 영역 스폰 설정이 없습니다. Cobblemon 기본 스폰을 따릅니다.")
+                    Messages.success(ctx.source, if (current.enabled && current.blockDefaultSpawns)
+                        "이곳에는 영역 스폰 설정이 없습니다. 야생 자연 스폰이 차단됩니다."
+                        else "이곳에는 적용 중인 영역 스폰 설정이 없습니다. Cobblemon 기본 스폰을 따릅니다.")
                 } else {
                     Messages.success(ctx.source, "${region.name} (${table.regionId})${if (current.enabled) "" else " [비활성]"}: " +
-                        if (table.replaceDefault) "이 영역 목록만 스폰" else "기본 스폰 + 이 영역 목록")
+                        if (!current.enabled) "Cobblemon 기본 스폰을 따릅니다." else if (current.blockDefaultSpawns || table.replaceDefault) "이 영역 목록만 스폰" else "기본 스폰 + 이 영역 목록")
                     table.details.forEach { detail ->
                         val habitat = detail.spawnablePositionType.name
                         val level = (detail as? PokemonSpawnDetail)?.levelRange?.let { "Lv.${it.first}-${it.last}" } ?: ""

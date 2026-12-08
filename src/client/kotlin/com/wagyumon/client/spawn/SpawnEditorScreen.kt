@@ -97,12 +97,18 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         button("희귀도: $bucket", x + 16 + half, 142, half) {
             bucket = buckets[(buckets.indexOf(bucket) + 1) % buckets.size]; dirty = true; rebuildWidgets()
         }
-        button("전체 스폰: " + if (state["enabled"].asBoolean) "켜짐" else "꺼짐", x + 8, 166, half) {
+        val policyWidth = (w - 24) / 3
+        button("영역 스폰: " + if (state["enabled"].asBoolean) "ON" else "OFF", x + 8, 166, policyWidth) {
             confirm("전체 영역 스폰 활성 상태를 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("enabled", value = !state["enabled"].asBoolean) }
         }
-        button("영역 기본 스폰: " + if (state["replace"].asBoolean) "차단" else "허용", x + 16 + half, 166, half) {
-            confirm("이 영역의 기본 자연 스폰 정책을 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("replace", value = !state["replace"].asBoolean) }
+        button("전역 차단: " + if (state["blockDefault"].asBoolean) "ON" else "OFF", x + 12 + policyWidth, 166, policyWidth) {
+            confirm("기본 자연 스폰 전역 차단을 변경할까요? ON이면 영역 안팎의 기본 스폰을 막고 등록 목록만 생성합니다. 영역 스폰이 켜져 있어야 적용됩니다. 미저장 입력은 다시 불러옵니다.") {
+                request("blockDefault", value = !state["blockDefault"].asBoolean)
+            }
         }
+        button(if (state["blockDefault"].asBoolean) "영역: 전역 우선" else "영역 기본: " + if (state["replace"].asBoolean) "차단" else "허용", x + 16 + policyWidth * 2, 166, policyWidth) {
+            confirm("이 영역의 기본 자연 스폰 정책을 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("replace", value = !state["replace"].asBoolean) }
+        }.active = !state["blockDefault"].asBoolean
         val bw = (w - 28) / 4
         button("저장", x + 8, height - 28, bw) { request("save") }
         button("삭제", x + 12 + bw, height - 28, bw) {
