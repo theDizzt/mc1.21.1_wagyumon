@@ -1,12 +1,18 @@
 package com.wagyumon.client.clock
 
+import com.cobblemon.mod.common.client.CobblemonClient
+
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.clock.ClockPayload
 import com.wagyumon.feature.clock.ClockTime
+import com.wagyumon.client.battle.BattleTheme
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.minecraft.Util
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.network.chat.Component
+import net.minecraft.ChatFormatting
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -17,6 +23,25 @@ object ClockHud {
     private var received = 0L
     private var zone = ZoneId.of("Asia/Seoul")
     private val realTime = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
+    /** Same scanline silhouette and navy border as the battle gauges, without an XP notch. */
+    private fun clockPanel(g: GuiGraphics, width: Int) {
+        val y = 12
+        val height = 29
+        val cut = 10
+        for (row in 0 until height) {
+            val start = (cut - row).coerceAtLeast(0)
+            val end = width - (row - (height - cut - 1)).coerceAtLeast(0)
+            val border = BattleTheme.argb(1f, 0x243A60)
+            if (row == 0 || row == height - 1) {
+                g.fill(start, y + row, end, y + row + 1, border)
+            } else {
+                val shade = BattleTheme.mix(0xF0F1F4, 0x92969F, row / (height - 1f))
+                g.fill(start, y + row, start + 1, y + row + 1, border)
+                g.fill(start + 1, y + row, end - 1, y + row + 1, BattleTheme.argb(0.65f, shade))
+                g.fill(end - 1, y + row, end, y + row + 1, border)
+            }
+        }
+    }
     fun register() {
         WagyumonClientNetwork.receive(ClockPayload.TYPE) { p, _ ->
             if (!p.enabled) payload = null
@@ -28,6 +53,7 @@ object ClockHud {
         HudRenderCallback.EVENT.register { g, _ ->
             val p = payload ?: return@register
             val mc = Minecraft.getInstance()
+            if (CobblemonClient.battle != null) return@register
             if (mc.level == null || mc.player == null || mc.options.hideGui || mc.screen != null) return@register
             val now = Instant.ofEpochMilli(p.epochMillis + (Util.getMillis() - received).coerceAtLeast(0)).atZone(zone)
             val ticks = ClockTime.dayTicks(now.toLocalTime().toNanoOfDay() / 1_000_000L, p.phaseMinutes)
@@ -36,21 +62,24 @@ object ClockHud {
             val day = listOf("월", "화", "수", "목", "금", "토", "일")[now.dayOfWeek.value - 1]
             val date = String.format(Locale.ROOT, "'%02d. %d. %d. %s", now.year % 100, now.monthValue, now.dayOfMonth, day)
             val font = mc.font
-            val width = maxOf(92f, font.width(date) * 0.8f + 14f)
+            val dateText = Component.literal(date).withStyle(ChatFormatting.BOLD)
+            val gameText = Component.literal(game).withStyle(ChatFormatting.BOLD)
+            val realText = Component.literal(now.format(realTime)).withStyle(ChatFormatting.BOLD)
+            val width = maxOf(92f, font.width(dateText) * 0.85f + 12f, font.width(gameText) * 1.85f + 16f)
             g.pose().pushPose()
             g.pose().translate(g.guiWidth() - width * p.scale - 8f, 8f, 0f)
             g.pose().scale(p.scale, p.scale, 1f)
-            g.fill(0, 0, width.toInt(), 50, 0x70202B38)
-            fun line(text: String, y: Float, scale: Float, color: Int) {
+            clockPanel(g, width.toInt())
+            fun line(text: Component, y: Float, scale: Float, color: Int) {
                 g.pose().pushPose()
                 g.pose().translate((width - font.width(text) * scale) / 2f, y, 0f)
                 g.pose().scale(scale, scale, 1f)
                 g.drawString(font, text, 0, 0, color, false)
                 g.pose().popPose()
             }
-            line(date, 6f, 0.8f, 0xCFD9E5)
-            line(game, 18f, 1.65f, 0xFFFFFF)
-            line(now.format(realTime), 38f, 0.8f, 0xCFD9E5)
+            line(dateText, 0f, 0.85f, 0x101318)
+            line(gameText, 18f, 1.85f, 0x101318)
+            line(realText, 45f, 0.85f, 0x101318)
             g.pose().popPose()
         }
     }

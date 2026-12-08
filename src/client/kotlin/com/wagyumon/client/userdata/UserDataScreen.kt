@@ -312,13 +312,12 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     }
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+        com.wagyumon.client.editor.EditorTheme.split(g, width, height, leftWidth + 9)
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
         g.drawString(font, "§l유저 데이터§r §7(${data.players.size}명)", 8, 8, 0xFFFFFF)
-        g.fill(leftWidth + 9, 20, leftWidth + 10, height - 6, 0x40FFFFFF)
         val x = rightX
         val d = detail
         if (d == null) {

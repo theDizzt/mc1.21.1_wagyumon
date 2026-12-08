@@ -9,7 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Teal buttons inside wagyumon editor screens; everywhere else the vanilla sprite is kept. */
+/** Slate buttons inside wagyumon editor screens; everywhere else the vanilla sprite is kept. */
 @Mixin(AbstractButton.class)
 abstract class EditorButtonThemeMixin {
     @WrapOperation(method = "renderWidget", at = @At(value = "INVOKE",
@@ -17,6 +17,6 @@ abstract class EditorButtonThemeMixin {
     private void wagyumon$themedSprite(GuiGraphics g, ResourceLocation sprite, int x, int y, int w, int h, Operation<Void> original) {
         if (!EditorTheme.active()) { original.call(g, sprite, x, y, w, h); return; }
         AbstractButton self = (AbstractButton) (Object) this;
-        EditorTheme.button(g, x, y, w, h, self.active, self.isHovered(), self.isFocused());
+        EditorTheme.button(g, x, y, w, h, self.active, self.isHovered(), self.isFocused(), self.getMessage().getString());
     }
 }

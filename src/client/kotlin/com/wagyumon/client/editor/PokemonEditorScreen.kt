@@ -347,13 +347,12 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     // ------------------------------------------------------------------ 그리기·입력
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+        com.wagyumon.client.editor.EditorTheme.split(g, width, height, leftWidth + 9)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)
         graphics.drawString(font, "§l${data.targetName}§r 의 포켓몬", 8, 8, 0xFFFFFF)
-        graphics.fill(leftWidth + 9, 20, leftWidth + 10, height - 6, 0x40FFFFFF)
 
         val s = spec
         if (s != null) {

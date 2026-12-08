@@ -356,13 +356,12 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
     // ------------------------------------------------------------------ 그리기·입력
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+        com.wagyumon.client.editor.EditorTheme.split(g, width, height, leftWidth + 9)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)
         graphics.drawString(font, "§l종 데이터 편집§r §7(그 종 전체에 적용)", 8, 8, 0xFFFFFF)
-        graphics.fill(leftWidth + 9, 20, leftWidth + 10, height - 6, 0x40FFFFFF)
         val id = selected
         if (id != null) {
             val state = when {
