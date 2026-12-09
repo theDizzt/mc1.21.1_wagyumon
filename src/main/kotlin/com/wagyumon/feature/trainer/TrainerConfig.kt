@@ -13,6 +13,15 @@ data class TrainerPatrolConfig(
     var enabled: Boolean = false, var speed: Double = 0.8, var mode: String = "loop",
     var points: List<TrainerWaypoint> = emptyList(),
 )
+/**
+ * Movement/engagement when no route is enabled: stand still or wander; optionally spot players and request a battle.
+ * The roadmap's four modes: still / still+engage / wander / wander+engage.
+ */
+data class TrainerBehavior(
+    var wander: Boolean = false, var wanderRadius: Double = 5.0,
+    var engage: Boolean = false, var sightRange: Int = 8, var approach: Boolean = true,
+    var reengageSeconds: Int = 60, var lookAtPlayers: Boolean = true,
+)
 data class TrainerDefinition(
     var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
     var skinPlayer: String = "", var skill: Int = 2,
@@ -42,6 +51,7 @@ data class TrainerDefinition(
     /** With rewardOnce, wins after the first give these instead of nothing. */
     var repeatRewards: List<TrainerReward> = emptyList(), var repeatExperience: Int = 0,
     var repeatRewardCommands: List<String> = emptyList(),
+    var behavior: TrainerBehavior = TrainerBehavior(),
 ) {
     companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
 }
@@ -93,6 +103,10 @@ object TrainerConfig {
             require(t.clearedDialogue.size <= 12 && t.clearedDialogue.all { it.length <= 512 }) { "${t.id}: 클리어 후 대사는 최대 12줄, 줄당 512자" }
             require(listOf(t.battleStartMessage, t.rematchWinMessage, t.doneMessage).all { it.length <= 512 }) { "${t.id}: 대사는 최대 512자" }
             require(t.waitMessage.length <= 200) { "${t.id}: 대기 안내는 최대 200자" }
+            val b = requireNotNull(t.behavior) { "${t.id}: behavior가 비었습니다." }
+            require(b.wanderRadius.isFinite() && b.wanderRadius in 2.0..16.0) { "${t.id}: 배회 반경은 2~16블록" }
+            require(b.sightRange in 2..16) { "${t.id}: 감지 거리는 2~16블록" }
+            require(b.reengageSeconds in 0..3600) { "${t.id}: 재감지 대기는 0~3600초" }
             for (commands in listOf(t.rewardCommands, t.repeatRewardCommands)) {
                 require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) {
                     "${t.id}: 보상 명령어는 최대 8개, 각 1~256자"

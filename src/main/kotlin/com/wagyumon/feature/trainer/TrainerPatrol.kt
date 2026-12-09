@@ -4,24 +4,29 @@ import com.cobblemon.mod.common.entity.npc.NPCEntity
 import com.wagyumon.Wagyumon
 import com.wagyumon.compat.cobblemon.TrainerNpcAccess
 import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.phys.Vec3
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
 
-/** Relative routes retain their original anchor in the NPC's vanilla-persisted scoreboard tags. */
+/**
+ * Trainer movement: fixed routes, wandering around the placement point, approaching a spotted player and
+ * returning home. Relative routes retain their original anchor in the NPC's vanilla-persisted scoreboard tags.
+ */
 object TrainerPatrol {
     private const val HOME = "wagyumon.trainer_home."
     private data class State(val dimension: String, val origin: Vec3,
         var index: Int = 0, var direction: Int = 1, var wait: Int = 0, var repath: Int = 0,
         var lastPosition: Vec3 = origin, var progressTicks: Int = 0, var stationaryTicks: Int = 0,
-        var config: TrainerPatrolConfig? = null)
+        var config: TrainerPatrolConfig? = null, var wanderTarget: Vec3? = null, var lastTarget: Vec3? = null)
     private val states = mutableMapOf<UUID, State>()
     private var budgetTick = Int.MIN_VALUE
     private var pathsThisTick = 0
 
-    fun configure(npc: NPCEntity, config: TrainerPatrolConfig) {
+    /** [ai]: whether this NPC runs the movement AI at all (route, wander or engage). */
+    fun configure(npc: NPCEntity, config: TrainerPatrolConfig, ai: Boolean = config.enabled) {
         stop(npc)
         val tag = npc.tags.firstOrNull { it.startsWith(HOME) }
         val state = if (tag == null) {
@@ -39,26 +44,31 @@ object TrainerPatrol {
         val previous = states[npc.uuid]
         states[npc.uuid] = if (previous != null && previous.config == config && previous.origin == state.origin && previous.dimension == state.dimension)
             previous else state.apply { this.config = config }
-        TrainerNpcAccess.setPatrolling(npc, config.enabled)
+        TrainerNpcAccess.setPatrolling(npc, ai)
     }
     fun forget(uuid: UUID) { states.remove(uuid) }
     fun clear() { states.clear(); budgetTick = Int.MIN_VALUE; pathsThisTick = 0 }
     fun stop(npc: NPCEntity) {
         TrainerNpcAccess.stopWalking(npc)
-        states[npc.uuid]?.apply { repath = 0; progressTicks = 0; stationaryTicks = 0; lastPosition = npc.position() }
+        states[npc.uuid]?.apply { repath = 0; progressTicks = 0; stationaryTicks = 0; lastPosition = npc.position(); lastTarget = null }
     }
     fun freeze(npc: NPCEntity) { stop(npc); TrainerNpcAccess.setPatrolling(npc, false) }
+    fun origin(npc: NPCEntity): Vec3? = states[npc.uuid]?.origin
 
-    /** Runs in the mob AI phase so vanilla travel/collisions consume the control inputs this tick. */
-    fun tick(npc: NPCEntity, config: TrainerPatrolConfig, paused: Boolean) {
-        if (states[npc.uuid]?.config != config) configure(npc, config)
+    private fun state(npc: NPCEntity, config: TrainerPatrolConfig, ai: Boolean): State? {
+        if (states[npc.uuid]?.config != config) configure(npc, config, ai)
         val state = states.getValue(npc.uuid)
-        if (paused || state.dimension != npc.level().dimension().location().toString()) { stop(npc); return }
-        if (state.wait > 0) { state.wait--; stop(npc); return }
+        return state.takeIf { it.dimension == npc.level().dimension().location().toString() }
+    }
+
+    /** Fixed route (이동 탭). Runs in the mob AI phase so vanilla travel/collisions consume the control inputs this tick. */
+    fun tick(npc: NPCEntity, config: TrainerPatrolConfig, paused: Boolean) {
+        val state = state(npc, config, true) ?: run { stop(npc); return }
+        if (paused) { stop(npc); controls(npc); return }
+        if (state.wait > 0) { state.wait--; stop(npc); controls(npc); return }
         val point = config.points[state.index.coerceIn(0, config.points.lastIndex)]
         val target = state.origin.add(point.x, point.y, point.z)
-        val dx = target.x - npc.x; val dz = target.z - npc.z
-        if (dx*dx + dz*dz <= 0.85*0.85 && abs(target.y - npc.y) <= 0.75) {
+        if (arrived(npc, target)) {
             stop(npc)
             state.wait = point.waitTicks
             if (config.mode == "ping_pong" && config.points.size > 1) {
@@ -66,8 +76,87 @@ object TrainerPatrol {
                 else if (state.index == 0) state.direction = 1
                 state.index += state.direction
             } else state.index = (state.index + 1) % config.points.size
+            controls(npc)
             return
         }
+        walk(npc, state, target, config.speed)
+    }
+
+    /** Random strolls within [radius] blocks of the placement point, pausing 2~6 s between moves. */
+    fun wander(npc: NPCEntity, config: TrainerPatrolConfig, behavior: TrainerBehavior, paused: Boolean, look: Entity?) {
+        val state = state(npc, config, true) ?: run { stop(npc); return }
+        if (paused) { stop(npc); look(npc, look); controls(npc); return }
+        if (state.wait > 0) { state.wait--; stop(npc); look(npc, look); controls(npc); return }
+        val target = state.wanderTarget ?: pickWanderTarget(npc, state.origin, behavior.wanderRadius)
+        if (target == null) { state.wait = 40; stop(npc); controls(npc); return }
+        state.wanderTarget = target
+        if (arrived(npc, target)) {
+            stop(npc); state.wanderTarget = null; state.repath = 0
+            state.wait = 40 + npc.random.nextInt(81)
+            controls(npc); return
+        }
+        walk(npc, state, target, config.speed * 0.7)
+        if (state.repath >= 100) state.wanderTarget = null // unreachable: choose another spot after the back-off
+    }
+
+    /** Stand at the placement point (walking back if an approach moved the NPC), optionally watching [look]. */
+    fun hold(npc: NPCEntity, config: TrainerPatrolConfig, paused: Boolean, look: Entity?) {
+        val state = state(npc, config, true) ?: run { stop(npc); return }
+        if (!paused && npc.position().distanceToSqr(state.origin) > 1.0) {
+            walk(npc, state, state.origin, config.speed); return
+        }
+        stop(npc); look(npc, look); controls(npc)
+    }
+
+    /** One AI tick of walking toward [target] (a spotted player). True once within talking distance. */
+    fun approach(npc: NPCEntity, config: TrainerPatrolConfig, target: Entity): Boolean {
+        val state = state(npc, config, true) ?: run { stop(npc); return false }
+        if (npc.distanceToSqr(target) <= 2.5 * 2.5) { stop(npc); look(npc, target); controls(npc); return true }
+        val goal = target.position()
+        // Re-path when the player has moved a block or more since the last path.
+        if (state.lastTarget?.let { it.distanceToSqr(goal) > 1.0 } == true) state.repath = 0
+        walk(npc, state, goal, maxOf(config.speed, 0.9))
+        state.lastTarget = goal
+        npc.lookControl.setLookAt(target, 30f, 30f)
+        return false
+    }
+
+    private fun arrived(npc: NPCEntity, target: Vec3): Boolean {
+        val dx = target.x - npc.x; val dz = target.z - npc.z
+        return dx*dx + dz*dz <= 0.85*0.85 && abs(target.y - npc.y) <= 0.75
+    }
+
+    private fun look(npc: NPCEntity, entity: Entity?) {
+        if (entity != null) npc.lookControl.setLookAt(entity, 20f, 20f)
+    }
+
+    private fun controls(npc: NPCEntity) {
+        npc.lookControl.tick()
+    }
+
+    /** A standable block (solid floor, two air blocks) within the radius and ±3 blocks of the placement height. */
+    private fun pickWanderTarget(npc: NPCEntity, origin: Vec3, radius: Double): Vec3? {
+        val level = npc.level()
+        repeat(6) {
+            val angle = npc.random.nextDouble() * Math.PI * 2
+            val distance = 1.5 + npc.random.nextDouble() * (radius - 1.5).coerceAtLeast(0.0)
+            val x = origin.x + Math.cos(angle) * distance
+            val z = origin.z + Math.sin(angle) * distance
+            for (dy in listOf(0, 1, -1, 2, -2, 3, -3)) {
+                val pos = BlockPos.containing(x, origin.y + dy, z)
+                if (!level.hasChunkAt(pos)) continue
+                val below = pos.below()
+                if (level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP) &&
+                    level.getBlockState(pos).getCollisionShape(level, pos).isEmpty &&
+                    level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty &&
+                    level.getFluidState(pos).isEmpty) return Vec3(pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5)
+            }
+        }
+        return null
+    }
+
+    /** Shared path following with a global path budget, stuck detection and loaded-chunk checks. */
+    private fun walk(npc: NPCEntity, state: State, target: Vec3, speed: Double) {
         // Include both our explicit range and vanilla's range for delayed path recomputation.
         val here = npc.blockPosition()
         val destination = BlockPos.containing(target)
@@ -96,7 +185,7 @@ object TrainerPatrol {
                 if (path == null || !path.canReach()) {
                     stop(npc); state.repath = 100
                 } else {
-                    npc.navigation.moveTo(path, config.speed)
+                    npc.navigation.moveTo(path, speed)
                     state.repath = 40 + (npc.uuid.hashCode() and 15)
                 }
             }

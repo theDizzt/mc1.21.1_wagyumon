@@ -32,13 +32,17 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     /** 대사 tab: 0 basic dialogue, 1 after-clear dialogue. 보상 tab: first items/commands, repeat items/commands. */
     private var dialogueView = 0
     private var rewardView = 0
+    /** 이동 tab: 0 route (경로), 1 behaviour (행동: wander/engage). */
+    private var moveView = 0
+    private fun behavior(): JsonObject = draft.getAsJsonObject("behavior")
+        ?: gson.toJsonTree(TrainerBehavior()).asJsonObject.also { draft.add("behavior", it) }
     private val rewardViews = listOf("rewards" to "보기: 첫 승리 아이템", "rewardCommands" to "보기: 첫 승리 명령어",
         "repeatRewards" to "보기: 반복 승리 아이템", "repeatRewardCommands" to "보기: 반복 승리 명령어")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
     private fun listKey(): String? = when (tab) {
         1 -> if (dialogueView == 0) "dialogue" else "clearedDialogue"
-        4 -> "points"
+        4 -> if (moveView == 0) "points" else null
         5 -> rewardViews[rewardView].first
         else -> null
     }
@@ -119,7 +123,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             val list = array(owner, collection)
             val commands = collection.endsWith("Commands")
             val maximum = when { tab == 1 -> 12; tab == 4 -> 32; commands -> 8; else -> 16 }
-            val slot = if (tab == 5) contentW / 4 else contentW / 3
+            val slot = if (tab == 5 || tab == 4) contentW / 4 else contentW / 3
             button("+ 추가", x, top + 55, slot - 3) {
                 when {
                     tab == 1 -> list.add("새 대사")
@@ -139,9 +143,32 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             dialogueView = 1 - dialogueView; page = 0; rebuildWidgets()
         }.active = !waiting
         if (tab == 4) {
+            val quarter = contentW / 4
             val patrol = draft.getAsJsonObject("patrol")
-            button(if (patrol.get("enabled").asBoolean) "이동: 켜짐" else "이동: 꺼짐", x + contentW * 2 / 3, top + 55, contentW / 3) {
-                patrol.addProperty("enabled", !patrol.get("enabled").asBoolean); rebuildWidgets()
+            if (moveView == 0) {
+                button(if (patrol.get("enabled").asBoolean) "경로: 켜짐" else "경로: 꺼짐", x + quarter * 2, top + 55, quarter - 3) {
+                    patrol.addProperty("enabled", !patrol.get("enabled").asBoolean); rebuildWidgets()
+                }.active = !waiting
+            } else {
+                val b = behavior()
+                fun flag(key: String) = b.get(key)?.asBoolean ?: false
+                val modes = listOf(false to false, false to true, true to false, true to true)
+                val modeLabels = listOf("행동: 제자리", "행동: 제자리+감지", "행동: 배회", "행동: 배회+감지")
+                val current = modes.indexOf(flag("wander") to flag("engage")).coerceAtLeast(0)
+                button(font.plainSubstrByWidth(modeLabels[current], quarter * 2 - 11), x, top + 55, quarter * 2 - 3) {
+                    val (wander, engage) = modes[(current + 1) % modes.size]
+                    b.addProperty("wander", wander); b.addProperty("engage", engage); rebuildWidgets()
+                }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                    "제자리: 배치 지점에 서 있음 / 배회: 반경 안을 무작위로 걸어 다님\n감지: 시야 거리 안에서 도전 가능한 플레이어를 발견하면 \"!\" 후 배틀 신청\n" +
+                    "경로 이동이 켜져 있으면 경로가 우선하며, 감지는 경로 이동 중에도 동작합니다.")) }.active = !waiting
+                button(if (flag("approach")) "다가오기: 켬" else "다가오기: 끔", x + quarter * 2, top + 55, quarter - 3) {
+                    b.addProperty("approach", !flag("approach")); rebuildWidgets()
+                }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                    "켬: 발견한 플레이어에게 걸어와서 말을 겁니다 (제자리 트레이너는 대화 후 원위치로 복귀)\n끔: 그 자리에서 바로 대화창을 띄웁니다.")) }
+                    .active = !waiting && flag("engage")
+            }
+            button(if (moveView == 0) "보기: 경로" else "보기: 행동", x + quarter * 3, top + 55, contentW - quarter * 3) {
+                moveView = 1 - moveView; page = 0; rebuildWidgets()
             }.active = !waiting
         }
         if (tab == 2) {
@@ -239,7 +266,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 field("대기 중 안내 ({time}=남은 시간, 빈칸: 기본 문구)", "waitMessage", limit = 200)
                 field("더 이상 도전할 수 없을 때 대사 (빈칸: 기본 문구)", "doneMessage")
             }
-            4 -> {
+            4 -> if (moveView == 1) {
+                val b = behavior()
+                field("배회 반경 (2~16블록, 배치 지점 기준)", "wanderRadius", b, 8)
+                field("감지 거리 (2~16블록, 시야가 트인 플레이어만)", "sightRange", b, 4)
+                field("같은 플레이어 재감지 대기 (0~3600초)", "reengageSeconds", b, 6)
+                field("플레이어 바라보기: true / false", "lookAtPlayers", b, 5)
+                field("이동 속도 (0.1~2.0, 배회·접근에도 사용)", "speed", draft.getAsJsonObject("patrol"), 16)
+            } else {
                 val patrol = draft.getAsJsonObject("patrol")
                 field("이동 속도 (0.1~2.0)", "speed", patrol, 16)
                 field("이동 방식: loop / ping_pong", "mode", patrol, 16)
