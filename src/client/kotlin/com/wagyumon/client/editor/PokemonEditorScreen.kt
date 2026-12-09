@@ -4,11 +4,13 @@ import com.cobblemon.mod.common.api.pokemon.Natures
 import com.cobblemon.mod.common.api.pokemon.stats.Stat
 import com.cobblemon.mod.common.api.pokemon.stats.Stats
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.feature.editor.EditorAddPayload
 import com.wagyumon.feature.editor.EditorApplyPayload
 import com.wagyumon.feature.editor.EditorDetailPayload
 import com.wagyumon.feature.editor.EditorEntry
 import com.wagyumon.feature.editor.EditorOpenPayload
 import com.wagyumon.feature.editor.EditorSelectPayload
+import com.wagyumon.feature.editor.PokemonEditor
 import com.wagyumon.feature.editor.PokemonSpec
 import com.wagyumon.feature.editor.SpecOptions
 import com.wagyumon.feature.editor.StatCalc
@@ -41,6 +43,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private var statusOk = true
 
     private val labels = ArrayList<Triple<String, Int, Int>>()
+    /** 추가를 요청한 (박스, 자리). 서버가 목록을 다시 보내면 그 포켓몬을 고른다. */
+    private var pendingAdd: Pair<Int, Int>? = null
 
     val target: UUID get() = data.target
 
@@ -48,11 +52,26 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     fun updateList(payload: EditorOpenPayload) {
         data = payload
+        // 방금 추가한 포켓몬을 고른 상태로 만든다 (상세 정보는 서버가 바로 이어서 보낸다).
+        pendingAdd?.let { (box, slot) ->
+            payload.entries.firstOrNull { it.box == box && it.slot == slot }?.let {
+                pendingAdd = null
+                if (it.uuid != selected) detail.reset()
+                selected = it.uuid; spec = null; options = null; draft = null
+            }
+        }
         if (selected != null && payload.entries.none { it.uuid == selected }) clearSelection("포켓몬이 목록에서 사라졌습니다.")
         rebuildWidgets()
     }
 
     fun onDetail(payload: EditorDetailPayload) {
+        if (payload.pokemon == PokemonEditor.ADD_RESULT) {
+            pendingAdd = null
+            status = payload.message
+            statusOk = payload.success
+            rebuildWidgets()
+            return
+        }
         if (payload.pokemon != selected) return
         val newSpec = payload.spec
         if (newSpec == null) {
@@ -121,18 +140,50 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                 .bounds(x + 130, 22, 18, 20).build())
         }
 
-        val list = entries()
-        scroll = scroll.coerceIn(0, (list.size - visibleRows).coerceAtLeast(0))
-        list.drop(scroll).take(visibleRows).forEachIndexed { i, entry ->
+        // 모든 자리를 순서대로 보여 준다. 빈 자리를 누르면 포켓몬을 추가한다.
+        val bySlot = entries().associateBy { it.slot }
+        val capacity = maxOf(if (source < 0) PokemonEditor.PARTY_SLOTS else PokemonEditor.BOX_SLOTS, (bySlot.keys.maxOrNull() ?: -1) + 1)
+        scroll = scroll.coerceIn(0, (capacity - visibleRows).coerceAtLeast(0))
+        (scroll until minOf(capacity, scroll + visibleRows)).forEachIndexed { i, slot ->
+            val entry = bySlot[slot]
+            val y = listTop + i * rowHeight
+            if (entry == null) {
+                val adding = pendingAdd == (source to slot)
+                val button = Button.builder(Component.literal(if (adding) "§7${slot + 1}. 추가하는 중..." else "§7${slot + 1}. §a+ 빈 자리")) { addTo(slot) }
+                    .bounds(x, y, leftWidth, rowHeight - 2).build()
+                button.setTooltip(Tooltip.create(Component.literal("눌러서 이 자리에 포켓몬을 추가합니다 (회화도감 A/B 수록 종, Lv.$NEW_LEVEL).")))
+                button.active = pendingAdd == null
+                addRenderableWidget(button)
+                return@forEachIndexed
+            }
+            if (!com.wagyumon.feature.species.HoehwaDex.allows(entry.species)) {
+                // 두 도감에 없는 포켓몬: 자리만 차지한 것으로 보여 주고 조회하지 않는다.
+                val button = Button.builder(Component.literal("§8${slot + 1}. (도감 외 포켓몬)")) {}.bounds(x, y, leftWidth, rowHeight - 2).build()
+                button.setTooltip(Tooltip.create(Component.literal("회화도감 A/B에 없는 포켓몬이라 조회할 수 없습니다.")))
+                button.active = false
+                addRenderableWidget(button)
+                return@forEachIndexed
+            }
             val shiny = if (entry.shiny) " §d✦" else ""
             val prefix = if (entry.uuid == selected) "§e▶ " else ""
-            val text = "$prefix${entry.slot + 1}. Lv.${entry.level} ${entry.label}$shiny"
-            val button = Button.builder(Component.literal(text)) { select(entry) }
-                .bounds(x, listTop + i * rowHeight, leftWidth, rowHeight - 2).build()
-            button.setTooltip(Tooltip.create(Component.literal(EditorOptions.speciesName(entry.species))))
+            val text = "$prefix${entry.slot + 1}. ${EditorOptions.dexNumber(entry.species)}${if (entry.uuid == selected) "§e" else ""}Lv.${entry.level} ${entry.label}$shiny"
+            val button = Button.builder(Component.literal(font.plainSubstrByWidth(text, leftWidth - 8))) { select(entry) }
+                .bounds(x, y, leftWidth, rowHeight - 2).build()
+            button.setTooltip(Tooltip.create(Component.literal(EditorOptions.dexNumber(entry.species) + EditorOptions.speciesName(entry.species))))
             addRenderableWidget(button)
         }
-        if (list.isEmpty()) labels += Triple("§7(비어 있음)", x + 4, listTop + 6)
+    }
+
+    /** 빈 자리에 넣을 종을 고르고 서버에 추가를 요청한다. */
+    private fun addTo(slot: Int) {
+        val box = source
+        minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("${if (box < 0) "파티" else "박스 ${box + 1}"} ${slot + 1}번에 추가할 포켓몬"),
+            EditorOptions.species(), "") { picked ->
+            if (WagyumonClientNetwork.send(EditorAddPayload(data.target, box, slot, picked, NEW_LEVEL))) {
+                pendingAdd = box to slot
+                status = "추가하는 중..."; statusOk = true
+            } else { status = "서버에 보낼 수 없습니다."; statusOk = false }
+        })
     }
 
     private fun setSource(value: Int) {
@@ -394,7 +445,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         val s = spec
         if (s != null) {
             val d = draft
-            val header = "${EditorOptions.speciesName(s.species)} §7(${s.form})"
+            val header = "${EditorOptions.dexNumber(s.species)}${EditorOptions.speciesName(s.species)} §7(${s.form})"
             graphics.drawString(font, header, rightX, 8, 0xFFFFFF)
             val totalPos = evTotalPos
             if (d != null && tab == 0 && totalPos != null) {
@@ -474,6 +525,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     private companion object {
         const val LABEL_W = 60
+        /** 빈 자리에 새로 넣는 포켓몬의 레벨 (추가한 뒤 능력치 탭에서 바꾼다). */
+        const val NEW_LEVEL = 5
         val STAT_NAMES = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
         val STATS: List<Stat> = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
     }

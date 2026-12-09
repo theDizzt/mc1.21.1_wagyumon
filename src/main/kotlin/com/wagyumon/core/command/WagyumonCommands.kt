@@ -95,7 +95,8 @@ object WagyumonCommands {
                 .executes { ctx -> openSpeciesEditor(ctx.source, "") }
                 .then(Commands.argument("species", StringArgumentType.word())
                     .suggests { _, builder ->
-                        PokemonSpecies.species.forEach { if (it.name.lowercase().startsWith(builder.remainingLowerCase)) builder.suggest(it.name.lowercase()) }
+                        com.wagyumon.feature.species.HoehwaDex.entries().map { it.species }
+                            .forEach { if (it.name.lowercase().startsWith(builder.remainingLowerCase)) builder.suggest(it.name.lowercase()) }
                         builder.buildFuture()
                     }
                     .executes { ctx -> openSpeciesEditor(ctx.source, StringArgumentType.getString(ctx, "species")) }))
@@ -148,9 +149,9 @@ object WagyumonCommands {
         }
         var focus = ""
         if (name.isNotEmpty()) {
-            val species = PokemonSpecies.getByName(name.lowercase())
+            val species = PokemonSpecies.getByName(name.lowercase())?.takeIf { com.wagyumon.feature.species.HoehwaDex.allows(it.resourceIdentifier) }
             if (species == null) {
-                Messages.error(source, "없는 포켓몬입니다: $name")
+                Messages.error(source, "없는 포켓몬이거나 회화도감 A/B에 없는 포켓몬입니다: $name")
                 return 0
             }
             focus = species.resourceIdentifier.toString()

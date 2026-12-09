@@ -54,7 +54,7 @@ object TrainerEditor {
                     }
                 })))
         }
-        // [05]·[06] rules: /wm trainer rules <id> <levelMode|format|partySize|levelCap|raiseToCap|fullHeal> <value>
+        // [05]·[06] rules: /wm trainer edit rules <id> <levelMode|format|partySize|levelCap|raiseToCap|fullHeal> <value>
         val rules = Commands.argument("id", StringArgumentType.word())
         fun rule(key: String, value: (com.mojang.brigadier.context.CommandContext<CommandSourceStack>) -> com.google.gson.JsonElement) =
             com.mojang.brigadier.Command<CommandSourceStack> { ctx ->
@@ -78,6 +78,23 @@ object TrainerEditor {
             rules.then(Commands.literal(key).then(Commands.argument("value", BoolArgumentType.bool())
                 .executes(rule(key) { com.google.gson.JsonPrimitive(BoolArgumentType.getBool(it, "value")) })))
         }
+        // [07] /wm trainer edit rules <id> clause <name> <true|false>
+        rules.then(Commands.literal("clause").then(Commands.argument("name", StringArgumentType.word())
+            .suggests { _, builder -> SharedSuggestionProvider.suggest(TrainerBattleRules.CLAUSES, builder) }
+            .then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
+                save(ctx.source) { json ->
+                    val name = StringArgumentType.getString(ctx, "name")
+                    require(name in TrainerBattleRules.CLAUSES) { "제한 규칙: ${TrainerBattleRules.CLAUSES.joinToString("/")}" }
+                    val trainer = find(json, StringArgumentType.getString(ctx, "id"))
+                    val current = trainer.getAsJsonObject("rules") ?: gson.toJsonTree(TrainerBattleRules()).asJsonObject
+                    val list = (current.getAsJsonArray("clauses") ?: com.google.gson.JsonArray()).map { it.asString }.toMutableList()
+                    list.remove(name)
+                    if (BoolArgumentType.getBool(ctx, "value")) list += name
+                    val ordered = com.google.gson.JsonArray()
+                    TrainerBattleRules.CLAUSES.filter { it in list }.forEach { ordered.add(it) }
+                    current.add("clauses", ordered); trainer.add("rules", current)
+                }
+            })))
         root.then(Commands.literal("rules").then(rules))
         root.then(Commands.literal("rewardOnce").then(Commands.argument("id", StringArgumentType.word())
             .then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->

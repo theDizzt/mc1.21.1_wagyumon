@@ -220,6 +220,29 @@ data class EditorSelectPayload(val target: UUID, val pokemon: UUID) : CustomPack
     }
 }
 
+/**
+ * 빈 자리에 새 포켓몬 추가 요청. box = -1 이면 파티, 아니면 PC 박스 번호(0부터). 종은 회화도감 A/B 수록 종만.
+ * 결과: 성공하면 목록 갱신 + 새 포켓몬 상세, 실패하면 pokemon = [PokemonEditor.ADD_RESULT] 인 상세(메시지만).
+ */
+data class EditorAddPayload(val target: UUID, val box: Int, val slot: Int, val species: String, val level: Int) : CustomPacketPayload {
+    override fun type() = TYPE
+
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorAddPayload> = WagyumonNetwork.type("editor_add")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, EditorAddPayload> {
+            override fun decode(buf: RegistryFriendlyByteBuf) =
+                EditorAddPayload(buf.readUUID(), buf.readVarInt() - 1, buf.readVarInt(), buf.readUtf(ID_MAX), buf.readVarInt())
+            override fun encode(buf: RegistryFriendlyByteBuf, value: EditorAddPayload) {
+                buf.writeUUID(value.target)
+                buf.writeVarInt(value.box + 1)
+                buf.writeVarInt(value.slot)
+                buf.writeUtf(value.species, ID_MAX)
+                buf.writeVarInt(value.level)
+            }
+        }
+    }
+}
+
 /** spec 이 null 이면 포켓몬을 찾지 못한 것 (목록에서 빠짐). message 는 상태 줄에 그대로 보인다. */
 data class EditorDetailPayload(
     val target: UUID,

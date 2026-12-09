@@ -40,6 +40,10 @@ object PokemonEditor {
     const val MAX_FRIENDSHIP = 255
     const val MAX_NICKNAME = 32
     const val MOVE_SLOTS = 4
+    const val PARTY_SLOTS = 6
+    const val BOX_SLOTS = 30
+    /** 추가 실패 결과를 알리는 상세 패킷의 포켓몬 id. */
+    val ADD_RESULT: UUID = UUID(0L, 0L)
 
     fun register() {
         WagyumonNetwork.s2c(EditorOpenPayload.TYPE, EditorOpenPayload.CODEC)
@@ -51,6 +55,10 @@ object PokemonEditor {
         WagyumonNetwork.c2s(EditorApplyPayload.TYPE, EditorApplyPayload.CODEC) { payload, admin ->
             if (!isAdmin(admin)) return@c2s
             handleApply(admin, payload)
+        }
+        WagyumonNetwork.c2s(EditorAddPayload.TYPE, EditorAddPayload.CODEC) { payload, admin ->
+            if (!isAdmin(admin)) return@c2s
+            handleAdd(admin, payload)
         }
     }
 
@@ -94,6 +102,8 @@ object PokemonEditor {
         val pokemon = target?.let { find(it, pokemonId) }
         val payload = if (pokemon == null) {
             EditorDetailPayload(targetId, pokemonId, null, null, "포켓몬을 찾을 수 없습니다 (대상이 접속을 끊었거나 포켓몬이 옮겨졌습니다).", false)
+        } else if (!com.wagyumon.feature.species.HoehwaDex.allows(pokemon.species.resourceIdentifier)) {
+            EditorDetailPayload(targetId, pokemonId, null, null, "회화도감 A/B에 없는 포켓몬은 조회할 수 없습니다.", false)
         } else {
             EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message, success)
         }
@@ -150,7 +160,7 @@ object PokemonEditor {
             return
         }
         val pokemon = find(target, payload.pokemon)
-        if (pokemon == null) {
+        if (pokemon == null || !com.wagyumon.feature.species.HoehwaDex.allows(pokemon.species.resourceIdentifier)) {
             sendDetail(admin, payload.target, payload.pokemon, "", false)
             return
         }
@@ -175,6 +185,46 @@ object PokemonEditor {
     }
 
     private fun id(text: String): ResourceLocation? = ResourceLocation.tryParse(text)
+
+    /** 빈 자리에 새 포켓몬을 넣는다. 자리가 이미 찼거나 종이 회화도감에 없으면 거절한다. */
+    private fun handleAdd(admin: ServerPlayer, payload: EditorAddPayload) {
+        fun fail(message: String) { WagyumonNetwork.send(admin, EditorDetailPayload(payload.target, ADD_RESULT, null, null, message, false)) }
+        val target = admin.server.playerList.getPlayer(payload.target) ?: return fail("대상 플레이어가 접속 중이 아닙니다.")
+        if (BattleRegistry.getBattleByParticipatingPlayer(target) != null) return fail("${target.gameProfile.name} 님이 배틀 중이라 추가할 수 없습니다.")
+        val speciesId = id(payload.species) ?: return fail("잘못된 종 ID입니다.")
+        val species = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByIdentifier(speciesId) ?: return fail("없는 종: ${payload.species}")
+        if (!com.wagyumon.feature.species.HoehwaDex.allows(speciesId)) return fail("회화도감 A/B에 없는 포켓몬은 추가할 수 없습니다.")
+        val maxLevel = Cobblemon.config.maxPokemonLevel
+        if (payload.level !in 1..maxLevel) return fail("레벨은 1~$maxLevel")
+        val party = CobblemonBridge.party(target)
+        val pc = CobblemonBridge.pc(target)
+        val where = if (payload.box < 0) {
+            if (payload.slot !in 0 until minOf(PARTY_SLOTS, party.size())) return fail("없는 파티 자리입니다.")
+            if (party.get(payload.slot) != null) return fail("이미 포켓몬이 있는 자리입니다. 목록을 새로고침합니다.").also { open(admin, target) }
+            "파티 ${payload.slot + 1}번"
+        } else {
+            if (payload.box !in pc.boxes.indices || payload.slot !in 0 until BOX_SLOTS) return fail("없는 PC 자리입니다.")
+            if (pc.get(com.cobblemon.mod.common.api.storage.pc.PCPosition(payload.box, payload.slot)) != null)
+                return fail("이미 포켓몬이 있는 자리입니다. 목록을 새로고침합니다.").also { open(admin, target) }
+            "박스 ${payload.box + 1}의 ${payload.slot + 1}번"
+        }
+        val pokemon = try {
+            CobblemonBridge.createPokemon("${species.resourceIdentifier} level=${payload.level}").also {
+                require(it.species.resourceIdentifier == speciesId) { "포켓몬 종을 생성할 수 없습니다." }
+                it.setOriginalTrainer(target.uuid)
+                it.heal()
+                if (payload.box < 0) party.set(payload.slot, it)
+                else pc.set(com.cobblemon.mod.common.api.storage.pc.PCPosition(payload.box, payload.slot), it)
+            }
+        } catch (e: Exception) {
+            Wagyumon.LOGGER.error("[편집기] 포켓몬 추가 실패", e)
+            return fail("추가하지 못했습니다: ${e.message ?: "서버 로그 확인"}")
+        }
+        Wagyumon.LOGGER.info("[편집기] {} → {} 의 {}에 {} Lv.{} ({}) 추가",
+            admin.gameProfile.name, target.gameProfile.name, where, speciesId, payload.level, pokemon.uuid)
+        open(admin, target)
+        sendDetail(admin, payload.target, pokemon.uuid, "$where 에 추가했습니다. 값을 고친 뒤 적용하세요.", true)
+    }
 
     /** Materialize a reusable sample without touching a player's party, PC or world entities. */
     fun createFromSpec(spec: PokemonSpec): Pokemon {

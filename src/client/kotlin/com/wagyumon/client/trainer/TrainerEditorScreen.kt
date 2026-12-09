@@ -45,6 +45,18 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "epic" to "레벨: 플레이어 +30", "legendary" to "레벨: 플레이어 +40", "ultimate" to "레벨: 플레이어 +50", "drowned" to "레벨: 플레이어 +75")
     private val aiLabels = mapOf("default" to "AI: 기본 (난이도 적용)", "random" to "AI: 무작위", "aggressive" to "AI: 공격형",
         "story_leader" to "AI: 관장형 (교체 안 함)", "noop" to "AI: 테스트 (첫 기술만)")
+    private val clauseTips = mapOf(
+        "species" to "같은 종류(도감 번호)의 포켓몬을 2마리 이상 데리고 도전할 수 없습니다.",
+        "item" to "같은 지닌 물건을 2마리 이상에게 지니게 할 수 없습니다.",
+        "legendary" to "전설·환상의 포켓몬은 참가할 수 없습니다.",
+        "monotype" to "참가하는 포켓몬이 모두 공통 타입을 하나 이상 가져야 합니다.",
+        "ohko" to "땅가르기·가위자르기·뿔드릴·절대영도를 배운 포켓몬은 참가할 수 없습니다.",
+        "evasion" to "그림자분신·작아지기를 배운 포켓몬은 참가할 수 없습니다.",
+        "batonpass" to "배턴터치를 배운 포켓몬은 참가할 수 없습니다.",
+        "sleep" to "배틀 중 상대 포켓몬을 한 번에 1마리까지만 잠들게 할 수 있습니다 (양쪽 모두 적용).",
+        "bag" to "배틀 중 가방 아이템(상처약·볼 등)을 쓸 수 없습니다.",
+        "no_tera" to "배틀 중 테라스탈을 쓸 수 없습니다 (테라스탈을 추가하는 모드를 쓸 때).",
+    )
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
@@ -327,6 +339,21 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         )
         cells(Cell("참가 수 (0: 제한 없음, 1~6)", r, "partySize", 1), Cell("도전자 레벨 상한 (0: 없음)", r, "levelCap", 3))
         note("§7참가 수·레벨 상한을 쓰면 복사본으로 배틀합니다 (경험치·HP 변화 없음).")
+
+        section("제한 규칙")
+        val clauses = array(r, "clauses")
+        val on = clauses.mapNotNull { runCatching { it.asString }.getOrNull() }.toSet()
+        TrainerBattleRules.CLAUSES.chunked(2).forEach { pair ->
+            buttons(*pair.map { key ->
+                Btn("${TrainerBattleRules.CLAUSE_LABELS.getValue(key)}: ${if (key in on) "켬" else "끔"}", clauseTips.getValue(key)) {
+                    val next = if (key in on) on - key else on + key
+                    val list = JsonArray()
+                    TrainerBattleRules.CLAUSES.filter { it in next }.forEach { list.add(it) }
+                    r.add("clauses", list); rebuildWidgets()
+                }
+            }.toTypedArray())
+        }
+        note("§7도전자 파티(참가하는 포켓몬)만 검사합니다. 어기면 대화창에 이유가 표시되고 도전할 수 없습니다.")
 
         section("대사")
         text("배틀 시작 시 대사 (빈칸: 없음)", draft, "battleStartMessage")

@@ -256,7 +256,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         }
     }
     private fun chooseSpecies(replace: Boolean) {
-        val choices = PokemonSpecies.species.map { Option(it.resourceIdentifier.toString(), it.translatedName.string) }.sortedBy { it.label }
+        val choices = com.wagyumon.client.editor.EditorOptions.species()
         minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("샘플 포켓몬 종"), choices, "") {
             replaceSpecies = replace
             request("new", it)

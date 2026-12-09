@@ -1,5 +1,6 @@
 package com.wagyumon.client.userdata
 
+import com.wagyumon.client.editor.EditorScroll
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.userdata.UserDataApplyPayload
 import com.wagyumon.feature.userdata.UserDataDetailPayload
@@ -21,7 +22,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import kotlin.math.sign
 
 /**
  * 관리자용 유저 데이터 편집 화면 (/wm userdata).
@@ -49,8 +49,6 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     private var keyFilter = ""
     private var newKey = ""
     private var newValue = ""
-    private var listScroll = 0
-    private var rowScroll = 0
     private var status = "편집할 유저를 고르세요."
     private var statusOk = true
     private var discardTarget: UUID? = null
@@ -98,7 +96,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         selected = uuid
         detail = null
         stats = mutableListOf(); flags = mutableListOf()
-        rowScroll = 0
+        content.reset()
         status = "불러오는 중..."
         statusOk = true
         WagyumonClientNetwork.send(UserDataSelectPayload(uuid))
@@ -179,7 +177,6 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
                 list.sortBy { it.key }
                 newKey = ""; newValue = ""
                 keyFilter = key
-                rowScroll = 0
                 status = "추가했습니다. 저장을 눌러야 반영됩니다."; statusOk = true
             }
         }
@@ -187,16 +184,21 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     }
 
     // ------------------------------------------------------------------ 화면 구성
+    // 위치는 모두 창 크기에서 계산한다. 오른쪽 내용은 한 열로 쌓고 넘치면 스크롤한다 (작은 창·큰 GUI 배율에서도 화면 안).
 
-    private val leftWidth = 150
+    private val leftWidth get() = (width / 3).coerceIn(90, 150)
     private val rightX get() = leftWidth + 14
-    private val rightWidth get() = width - rightX - 8
-    private val listTop = 44
-    private val rowHeight = 20
-    private val listRows get() = ((height - listTop - 8) / rowHeight).coerceAtLeast(1)
-    private val entryTop = 98
-    private val entryHeight = 22
-    private val entryRows get() = ((height - 90 - entryTop) / entryHeight).coerceAtLeast(1)
+    /** 오른쪽 내용 너비 (스크롤 막대 자리 제외). */
+    private val rightWidth get() = (width - rightX - 14).coerceAtLeast(80)
+    private val contentTop = 36
+    private val footerTop get() = height - 50
+    private val labelWidth = 56
+    private val list = EditorScroll()
+    private val content = EditorScroll()
+
+    /** 입력칸 옆 글자. 입력할 때마다 색이 바뀌므로 그릴 때 계산한다. */
+    private class Label(val x: Int, val y: Int, val width: Int, val text: () -> String)
+    private val labels = ArrayList<Label>()
 
     private fun players(): List<UserDataPlayer> {
         val q = search.trim().lowercase()
@@ -211,9 +213,13 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
 
     override fun init() {
         visibleRows.clear()
+        labels.clear()
         initList()
         initDetail()
-        focusId = null
+        initFooter()
+        // 내용이 줄어 스크롤 위치가 끝을 넘었으면 한 번 더 배치한다 (포커스 정보는 그때까지 유지).
+        val clamped = list.finish() or content.finish()
+        if (clamped) rebuildWidgets() else focusId = null
     }
 
     private fun box(id: String, x: Int, y: Int, w: Int, value: String, max: Int, hint: String, onChange: (String) -> Unit): EditBox {
@@ -227,88 +233,125 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         return box
     }
 
+    private fun button(text: String, x: Int, y: Int, w: Int, tip: String? = null, active: Boolean = true, action: () -> Unit): Button {
+        val b = Button.builder(Component.literal(font.plainSubstrByWidth(text, w - 6))) { action() }.bounds(x, y, w, 20).build()
+        if (tip != null) b.setTooltip(Tooltip.create(Component.literal(tip)))
+        else if (font.width(text) > w - 6) b.setTooltip(Tooltip.create(Component.literal(text)))
+        b.active = active
+        return addRenderableWidget(b)
+    }
+
     private fun initList() {
         val x = 6
-        box("search", x, 22, leftWidth, search, 64, "이름·닉네임 검색") { search = it; listScroll = 0; focusId = "search"; rebuildWidgets() }
-        val list = players()
-        listScroll = listScroll.coerceIn(0, (list.size - listRows).coerceAtLeast(0))
-        list.drop(listScroll).take(listRows).forEachIndexed { i, p ->
+        box("search", x, 22, leftWidth, search, 64, "이름·닉네임 검색") { search = it; list.reset(); focusId = "search"; rebuildWidgets() }
+        list.begin(x, 44, leftWidth - 8, height - 8)
+        players().forEach { p ->
+            val y = list.row(18, 2) ?: return@forEach
             val dot = if (p.online) "§a● " else "§8● "
-            val mark = if (p.uuid == selected) "§e" else ""
-            val label = mark + dot + (if (p.uuid == selected) "§e" else "§f") + (p.nickname.ifEmpty { p.name.ifEmpty { p.uuid.toString().take(8) } })
-            val button = Button.builder(Component.literal(font.plainSubstrByWidth(label, leftWidth - 8))) { select(p.uuid) }
-                .bounds(x, listTop + i * rowHeight, leftWidth, rowHeight - 2).build()
+            val label = dot + (if (p.uuid == selected) "§e" else "§f") + (p.nickname.ifEmpty { p.name.ifEmpty { p.uuid.toString().take(8) } })
             val tip = buildString {
                 append(p.name.ifEmpty { "(이름 기록 없음)" })
                 if (p.nickname.isNotEmpty()) append("\n닉네임: ").append(p.nickname)
                 append("\n").append(if (p.online) "접속 중" else "최근 접속: " + time(p.lastSeen))
                 append("\n").append(p.uuid)
             }
-            button.setTooltip(Tooltip.create(Component.literal(tip)))
-            addRenderableWidget(button)
+            val b = Button.builder(Component.literal(font.plainSubstrByWidth(label, leftWidth - 14))) { select(p.uuid) }
+                .bounds(x, y, leftWidth - 8, 18).build()
+            b.setTooltip(Tooltip.create(Component.literal(tip)))
+            addRenderableWidget(b)
         }
     }
 
+    /** 이름표 + 입력칸 한 줄. */
+    private fun field(id: String, value: String, max: Int, hint: String, w: Int, editable: Boolean, tip: String? = null,
+                      label: () -> String, onChange: (String) -> Unit): EditBox? {
+        val y = content.row(18) ?: return null
+        labels += Label(rightX, y + 5, labelWidth - 4, label)
+        val box = box(id, rightX + labelWidth, y, w, value, max, hint, onChange)
+        box.active = editable
+        if (tip != null) box.setTooltip(Tooltip.create(Component.literal(tip)))
+        return box
+    }
+
     private fun initDetail() {
-        val d = detail ?: return
         val x = rightX
+        val w = rightWidth
+        content.begin(x, contentTop, w, footerTop - 4)
+        val d = detail ?: return
         val editable = !d.readOnly
 
-        box("nickname", x + 40, 40, 140, nickname, 32, "없음") { nickname = it }.active = editable
-        val tagBox = box("tag", x + 196, 40, 48, tag, 4, "자동") { tag = it }
-        tagBox.setFilter { it.all(Char::isDigit) }
-        tagBox.active = editable
-        box("journey", x + 306, 40, 104, journey, 16, "시작 전") { journey = it }.active = editable
+        val fieldW = (w - labelWidth).coerceIn(40, 180)
+        field("nickname", nickname, 32, "없음", fieldW, editable,
+            label = { (if (nickname != d.nickname) "§6" else "§f") + "닉네임" }) { nickname = it }
+        field("tag", tag, 4, "자동", fieldW.coerceAtMost(80), editable, "빈칸: 자동 배정, 직접 지정은 1~9999",
+            label = { (if (tagInvalid()) "§c" else if (tag != (if (d.tag == 0) "" else d.tag.toString())) "§6" else "§f") + "태그 #" }) { tag = it }
+            ?.setFilter { it.all(Char::isDigit) }
+        field("journey", journey, 16, "시작 전", fieldW, editable, "yyyy-MM-dd HH:mm 또는 yyyy-MM-dd, 빈칸: 시작 전",
+            label = { (if (journeyChanged()) "§6" else "§f") + "여행 시작" }) { journey = it }
 
-        addRenderableWidget(Button.builder(Component.literal((if (!flagTab) "§e" else "") + "통계 (${stats.count { !it.deleted }})")) {
-            flagTab = false; rowScroll = 0; rebuildWidgets()
-        }.bounds(x, 66, 80, 20).build())
-        addRenderableWidget(Button.builder(Component.literal((if (flagTab) "§e" else "") + "플래그 (${flags.count { !it.deleted }})")) {
-            flagTab = true; rowScroll = 0; rebuildWidgets()
-        }.bounds(x + 84, 66, 90, 20).build())
-        box("filter", x + 180, 67, (rightWidth - 180).coerceIn(60, 200), keyFilter, 128, "키·값 검색") {
-            keyFilter = it; rowScroll = 0; focusId = "filter"; rebuildWidgets()
+        content.space(4)
+        content.row(20)?.let { y ->
+            val bw = ((w - 4) / 2).coerceAtMost(100)
+            button((if (!flagTab) "§e" else "") + "통계 (${stats.count { !it.deleted }})", x, y, bw) {
+                flagTab = false; content.reset(); rebuildWidgets()
+            }
+            button((if (flagTab) "§e" else "") + "플래그 (${flags.count { !it.deleted }})", x + bw + 4, y, bw) {
+                flagTab = true; content.reset(); rebuildWidgets()
+            }
+        }
+        content.row(18)?.let { y ->
+            box("filter", x, y, w, keyFilter, 128, "키·값 검색") { keyFilter = it; focusId = "filter"; rebuildWidgets() }
+        }
+        if (!flagTab && keyFilter.isEmpty()) {
+            stats.firstOrNull { it.key == "play_seconds" && !it.deleted }?.value?.toLongOrNull()?.let { sec ->
+                content.row(10)?.let { y -> labels += Label(x, y + 1, w) { "§7플레이 시간 = ${sec / 3600}시간 ${sec % 3600 / 60}분" } }
+            }
         }
 
         // 항목 목록: 키 | 값 입력칸 | 삭제/되살리기
-        val keyWidth = (rightWidth * 0.42).toInt().coerceIn(90, 240)
+        val keyWidth = (w * 0.42).toInt().coerceIn(50, 240)
         val valueX = x + keyWidth + 6
-        val valueWidth = (rightWidth - keyWidth - 6 - 26).coerceAtLeast(60)
-        val list = filteredRows()
-        rowScroll = rowScroll.coerceIn(0, (list.size - entryRows).coerceAtLeast(0))
-        list.drop(rowScroll).take(entryRows).forEachIndexed { i, row ->
-            val y = entryTop + i * entryHeight
+        val valueWidth = (w - keyWidth - 6 - 24).coerceAtLeast(30)
+        val entries = filteredRows()
+        if (entries.isEmpty()) content.row(12)?.let { y -> labels += Label(x, y + 2, w) { "§7(항목 없음)" } }
+        entries.forEach { row ->
+            val y = content.row(18, 4) ?: return@forEach
             visibleRows += row to y
             val input = box("row:${row.key}", valueX, y, valueWidth, row.value,
                 if (flagTab) UserDataLimits.VALUE else 20, if (flagTab) "값" else "0") { row.value = it }
             input.active = editable && !row.deleted
             input.setTextColor(if (invalid(row)) 0xFF6666 else 0xE0E0E0)
             input.setResponder { row.value = it; input.setTextColor(if (invalid(row)) 0xFF6666 else 0xE0E0E0) }
-            val toggle = Button.builder(Component.literal(if (row.deleted) "↺" else "✕")) {
+            button(if (row.deleted) "↺" else "✕", x + w - 20, y - 1, 20, if (row.deleted) "삭제 취소" else "삭제", editable) {
                 if (row.original == null) rows().remove(row) else row.deleted = !row.deleted
                 rebuildWidgets()
-            }.bounds(valueX + valueWidth + 4, y - 1, 20, 20).build()
-            toggle.setTooltip(Tooltip.create(Component.literal(if (row.deleted) "삭제 취소" else "삭제")))
-            toggle.active = editable
-            addRenderableWidget(toggle)
+            }
         }
 
         // 새 항목
-        val addY = height - 72
-        box("newKey", x, addY, keyWidth, newKey, UserDataLimits.KEY, "새 키 (영문·숫자·_.:/-)") { newKey = it }.active = editable
-        box("newValue", valueX, addY, valueWidth - 26, newValue, if (flagTab) UserDataLimits.VALUE else 20, "값") { newValue = it }.active = editable
-        addRenderableWidget(Button.builder(Component.literal("추가")) { addRow() }
-            .bounds(valueX + valueWidth - 22, addY - 1, 46, 20).build()).active = editable
+        content.space(4)
+        content.row(10, 2)?.let { y -> labels += Label(x, y + 1, w) { "§7새 ${if (flagTab) "플래그" else "통계"} 추가" } }
+        content.row(18)?.let { y ->
+            box("newKey", x, y, keyWidth, newKey, UserDataLimits.KEY, "키") { newKey = it }.also {
+                it.active = editable
+                it.setTooltip(Tooltip.create(Component.literal("새 키 (영문·숫자·_.:/-)")))
+            }
+            box("newValue", valueX, y, (w - keyWidth - 6 - 44).coerceAtLeast(20), newValue,
+                if (flagTab) UserDataLimits.VALUE else 20, "값") { newValue = it }.active = editable
+            button("추가", x + w - 40, y - 1, 40, active = editable) { addRow() }
+        }
+    }
 
-        val buttonY = height - 26
-        addRenderableWidget(Button.builder(Component.literal("저장")) { save() }
-            .bounds(x, buttonY, 70, 20).build()).active = editable
-        addRenderableWidget(Button.builder(Component.literal("되돌리기")) {
+    private fun initFooter() {
+        val x = rightX
+        val bw = ((rightWidth - 8) / 3).coerceAtMost(70)
+        val y = height - 24
+        button("저장", x, y, bw, active = detail?.readOnly == false) { save() }
+        button("되돌리기", x + bw + 4, y, bw, active = detail != null) {
             discardTarget = null
             selected?.let { select(it, force = true) }
-        }.bounds(x + 74, buttonY, 70, 20).build())
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }
-            .bounds(x + 148, buttonY, 70, 20).build())
+        }
+        button("닫기", x + (bw + 4) * 2, y, bw) { onClose() }
     }
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -317,25 +360,25 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawString(font, "§l유저 데이터§r §7(${data.players.size}명)", 8, 8, 0xFFFFFF)
+        g.drawString(font, font.plainSubstrByWidth("§l유저 데이터§r §7(${data.players.size}명)", leftWidth), 8, 8, 0xFFFFFF)
+        list.renderBar(g)
         val x = rightX
         val d = detail
         if (d == null) {
-            if (selected != null) g.drawString(font, "§7불러오는 중...", x, 8, 0xFFFFFF)
-            else g.drawString(font, "§7왼쪽에서 유저를 고르세요.", x, 8, 0xFFFFFF)
+            g.drawString(font, if (selected != null) "§7불러오는 중..." else "§7왼쪽에서 유저를 고르세요.", x, 8, 0xFFFFFF)
             drawStatus(g)
             return
         }
         val state = if (d.online) "§a접속 중" else "§7오프라인"
         val title = "§l${d.name.ifEmpty { "(이름 기록 없음)" }}§r  $state" + if (d.readOnly) "  §c읽기 전용" else ""
         g.drawString(font, font.plainSubstrByWidth(title, rightWidth), x, 8, 0xFFFFFF)
-        g.drawString(font, font.plainSubstrByWidth("§7${d.uuid} · 첫 접속 ${time(d.firstJoin)} · 여행 시작 ${time(d.journeyStart)} · 최근 ${time(d.lastSeen)}", rightWidth), x, 22, 0xFFFFFF)
-        g.drawString(font, (if (nickname != d.nickname) "§6" else "§f") + "닉네임", x, 45, 0xFFFFFF)
-        g.drawString(font, "#", x + 186, 45, 0xA0A0A0)
-        g.drawString(font, (if (tagInvalid()) "§c" else "§7") + "(빈칸=자동)", x + 248, 38, 0xFFFFFF)
-        g.drawString(font, (if (journeyChanged()) "§6" else "§f") + "여행 시작", x + 252, 49, 0xFFFFFF)
+        val info = "§7첫 접속 ${time(d.firstJoin)} · 여행 시작 ${time(d.journeyStart)} · 최근 ${time(d.lastSeen)} · ${d.uuid}"
+        g.drawString(font, font.plainSubstrByWidth(info, rightWidth), x, 21, 0xFFFFFF)
+        if (font.width(info) > rightWidth && mouseX >= x && mouseX < x + rightWidth && mouseY in 19..30)
+            g.renderTooltip(font, Component.literal(info.removePrefix("§7").replace(" · ", "\n")), mouseX, mouseY)
 
-        val keyWidth = (rightWidth * 0.42).toInt().coerceIn(90, 240)
+        labels.forEach { g.drawString(font, font.plainSubstrByWidth(it.text(), it.width), it.x, it.y, 0xFFFFFF) }
+        val keyWidth = (rightWidth * 0.42).toInt().coerceIn(50, 240)
         visibleRows.forEach { (row, y) ->
             val color = when {
                 row.deleted -> "§c§m"
@@ -346,32 +389,24 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
             val label = statLabel(row.key)?.let { "${row.key} §7$it" } ?: row.key
             g.drawString(font, font.plainSubstrByWidth(color + label, keyWidth), x, y + 5, 0xFFFFFF)
         }
-        val total = filteredRows().size
-        if (total == 0) g.drawString(font, "§7(항목 없음)", x, entryTop + 5, 0xFFFFFF)
-        else if (total > entryRows) {
-            val end = (rowScroll + entryRows).coerceAtMost(total)
-            g.drawString(font, "§7${rowScroll + 1}–$end / $total (휠로 스크롤)", x, height - 86, 0xFFFFFF)
-        }
-        if (!flagTab && keyFilter.isEmpty()) {
-            stats.firstOrNull { it.key == "play_seconds" && !it.deleted }?.value?.toLongOrNull()?.let { s ->
-                g.drawString(font, "§7플레이 시간 = ${s / 3600}시간 ${s % 3600 / 60}분", x + 230, height - 20, 0xFFFFFF)
-            }
-        }
-        if (hasChanges()) g.drawString(font, "§6● 저장하지 않은 변경이 있습니다", x, height - 51, 0xFFFFFF)
+        content.renderBar(g)
+        if (hasChanges()) g.drawString(font, font.plainSubstrByWidth("§6● 저장하지 않은 변경이 있습니다", rightWidth), x, footerTop + 2, 0xFFFFFF)
         drawStatus(g)
     }
 
     private fun drawStatus(g: GuiGraphics) {
         val text = (if (statusOk) "§a" else "§c") + status
-        g.drawString(font, font.plainSubstrByWidth(text, rightWidth), rightX, height - 40, 0xFFFFFF)
+        g.drawString(font, font.plainSubstrByWidth(text, rightWidth), rightX, footerTop + 13, 0xFFFFFF)
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        if (scrollY == 0.0) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
-        if (mouseX < leftWidth + 10) listScroll -= scrollY.sign.toInt()
-        else if (mouseY >= entryTop && mouseY < entryTop + entryRows * entryHeight) rowScroll -= scrollY.sign.toInt() * 3
-        else return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
-        rebuildWidgets()
+        val target = when {
+            scrollY == 0.0 -> null
+            list.contains(mouseX, mouseY) -> list
+            content.contains(mouseX, mouseY) -> content
+            else -> null
+        } ?: return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        if (target.scroll(scrollY)) rebuildWidgets()
         return true
     }
 

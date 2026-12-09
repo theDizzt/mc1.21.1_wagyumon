@@ -227,7 +227,26 @@ object TrainerModule : WagyumonModule {
         if (busy(npc)) return "이 트레이너는 다른 배틀을 진행 중입니다."
         rematchBlock(player, t)?.let { return it }
         if (!t.rules.fullHeal && CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
-        return null
+        return clauseBlock(player, t.rules)
+    }
+    /** [07] team clauses on the Pokémon that would take part (same selection as the battle team). */
+    private fun clauseBlock(player: ServerPlayer, rules: TrainerBattleRules): String? {
+        if (rules.clauses.none { it !in TrainerBattleRules.FORMAT_RULES }) return null
+        val party = CobblemonBridge.party(player).toList()
+        val picks = TrainerBattleRules.participants(party.map { it.currentHealth > 0 }, rules.partySize, rules.fullHeal)
+        val team = picks.map { index ->
+            val p = party[index]
+            val held = p.heldItem()
+            TrainerBattleRules.Member(
+                name = CobblemonBridge.displayName(p),
+                dex = p.species.nationalPokedexNumber,
+                types = p.types.map { it.showdownId },
+                item = if (held.isEmpty) null else net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(held.item).toString(),
+                legendary = p.hasLabels("legendary") || p.hasLabels("mythical"),
+                moves = p.moveSet.getMoves().map { it.name },
+            )
+        }
+        return TrainerBattleRules.clauseViolation(rules.clauses, team)?.let { "제한 규칙: $it" }
     }
     /** Beaten at least once (win counter, or the first-reward flag kept by older versions). */
     private fun cleared(player: ServerPlayer, t: TrainerDefinition): Boolean {
@@ -296,6 +315,7 @@ object TrainerModule : WagyumonModule {
         if (r.levelCap > 0) (if (r.raiseToCap) "모두 Lv.${r.levelCap}" else "Lv.${r.levelCap} 상한") else null,
         if (r.fullHeal) "시작 시 회복" else null,
         if (r.usesCopies()) "경험치 없음" else null,
+        if (r.clauses.isEmpty()) null else "규칙: " + r.clauses.mapNotNull { TrainerBattleRules.CLAUSE_LABELS[it] }.joinToString(", "),
     )
     private fun respond(payload: TrainerChallengePayload, player: ServerPlayer) {
         val session = dialogues[player.uuid] ?: return
@@ -326,11 +346,14 @@ object TrainerModule : WagyumonModule {
             members.forEachIndexed { index, pokemon -> party.set(index, pokemon) }
             party.heal()
             npc.party = party
-            val format = when (rules.format) {
+            val base = when (rules.format) {
                 "doubles" -> BattleFormat.GEN_9_DOUBLES
                 "triples" -> BattleFormat.GEN_9_TRIPLES
                 else -> BattleFormat.GEN_9_SINGLES
             }
+            // The GEN_9 formats are shared instances: add [07] battle-time rules to a copy only.
+            val extra = rules.formatRules()
+            val format = if (extra.isEmpty()) base else base.copy(ruleSet = (base.ruleSet + extra).toMutableSet())
             authorizedStart = player.uuid to npc.uuid
             val result = try {
                 if (rules.usesCopies()) BattleBuilder.pvn(player, npc, null, format, true, false, battleCopies(player, rules))

@@ -49,10 +49,9 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
     private var search: EditBox? = null
     private var searchText = ""
 
-    /** (id, 표시 이름) 도감 번호 순. */
+    /** (id, 표시 이름) 회화도감 A → B 번호 순 (A 흰색, B 노란색). 두 도감에 없는 종은 조회되지 않는다. */
     private val allSpecies: List<Pair<String, String>> by lazy {
-        PokemonSpecies.species.sortedWith(compareBy({ it.nationalPokedexNumber }, { it.name }))
-            .map { it.resourceIdentifier.toString() to "#${it.nationalPokedexNumber} ${it.translatedName.string}" }
+        com.wagyumon.client.editor.EditorOptions.species().map { it.id to it.label }
     }
 
     init {

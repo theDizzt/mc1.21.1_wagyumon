@@ -139,7 +139,7 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 val id = if (current.contains(':')) current else "cobblemon:$current"
                 val name = runCatching { EditorOptions.speciesName(id) }.getOrDefault(current)
                 listed(Button.builder(Component.literal("$name ($current) ▾")) {
-                    val all = PokemonSpecies.species.map { Option(it.resourceIdentifier.path, it.translatedName.string) }.sortedBy { it.label }
+                    val all = EditorOptions.species { it.resourceIdentifier.path }
                     minecraft?.setScreen(OptionPickerScreen(this, Component.literal(field.label), all, current.removePrefix("cobblemon:")) { picked ->
                         values[field.key] = picked
                     })

@@ -32,6 +32,13 @@ object EditorOptions {
 
     fun balls(): List<Option> = PokeBalls.all().map { Option(it.name.toString(), it.item().description.string) }.sortedBy { it.label }
 
+    /**
+     * 고를 수 있는 포켓몬: 회화도감 A/B 수록 종만, A 도감 번호순 → B 도감 번호순 (번호 A 흰색, B 노란색).
+     * 두 도감에 없는 종은 조회되지 않는다. [id] 는 선택 결과로 쓸 문자열.
+     */
+    fun species(id: (com.cobblemon.mod.common.pokemon.Species) -> String = { it.resourceIdentifier.toString() }): List<Option> =
+        com.wagyumon.feature.species.HoehwaDex.entries().map { Option(id(it.species), it.label) }
+
     fun teraTypes(): List<Option> = TeraTypes.map { Option(it.id.toString(), it.displayName.string) }
 
     fun items(): List<Option> = BuiltInRegistries.ITEM.entrySet()
@@ -66,6 +73,13 @@ object EditorOptions {
         val item = ResourceLocation.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }
         return item?.description?.string ?: id
     }
+
+    /**
+     * 이름 앞에 붙일 도감 번호. 회화도감 A 는 흰 숫자, B 는 노란 숫자. 끝에 §r 과 공백이 붙어 있어
+     * 바로 이름을 이어 쓰면 된다. 두 도감에 없는 종이면 빈 문자열.
+     */
+    fun dexNumber(id: String): String =
+        ResourceLocation.tryParse(id)?.let { com.wagyumon.feature.species.HoehwaDex.entry(it) }?.let { it.numberText + " " } ?: ""
 
     fun speciesName(id: String): String =
         ResourceLocation.tryParse(id)?.let(PokemonSpecies::getByIdentifier)?.translatedName?.string ?: id

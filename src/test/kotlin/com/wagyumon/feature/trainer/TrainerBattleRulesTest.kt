@@ -45,4 +45,40 @@ class TrainerBattleRulesTest {
         assertThrows(IllegalArgumentException::class.java) { TrainerBattleRules(partySize = 7).validate("t") }
         assertThrows(IllegalArgumentException::class.java) { TrainerBattleRules(raiseToCap = true).validate("t") }
     }
+
+    private fun member(name: String, dex: Int, types: List<String> = listOf("normal"), item: String? = null,
+                       legendary: Boolean = false, moves: List<String> = listOf("tackle")) =
+        TrainerBattleRules.Member(name, dex, types, item, legendary, moves)
+
+    @Test fun `no clauses never block`() {
+        val team = listOf(member("a", 1, item = "x", legendary = true, moves = listOf("fissure")), member("b", 1, item = "x"))
+        assertNull(TrainerBattleRules.clauseViolation(emptyList(), team))
+    }
+
+    @Test fun `species item and legendary clauses`() {
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("species"), listOf(member("a", 25), member("b", 25))))
+        assertNull(TrainerBattleRules.clauseViolation(listOf("species"), listOf(member("a", 25), member("b", 26))))
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("item"), listOf(member("a", 1, item = "cobblemon:leftovers"), member("b", 2, item = "cobblemon:leftovers"))))
+        assertNull(TrainerBattleRules.clauseViolation(listOf("item"), listOf(member("a", 1), member("b", 2))))
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("legendary"), listOf(member("a", 150, legendary = true))))
+    }
+
+    @Test fun `monotype needs one shared type`() {
+        val ok = listOf(member("a", 1, listOf("grass", "poison")), member("b", 2, listOf("Poison")))
+        assertNull(TrainerBattleRules.clauseViolation(listOf("monotype"), ok))
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("monotype"), ok + member("c", 3, listOf("fire"))))
+    }
+
+    @Test fun `move clauses match move ids`() {
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("ohko"), listOf(member("a", 1, moves = listOf("Sheer Cold")))))
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("evasion"), listOf(member("a", 1, moves = listOf("doubleteam")))))
+        assertNotNull(TrainerBattleRules.clauseViolation(listOf("batonpass"), listOf(member("a", 1, moves = listOf("batonpass")))))
+        assertNull(TrainerBattleRules.clauseViolation(listOf("ohko", "sleep", "bag"), listOf(member("a", 1))))
+    }
+
+    @Test fun `battle-time clauses go to the format and unknown clauses are rejected`() {
+        assertEquals(listOf("Sleep Clause Mod", "Bag Clause"), TrainerBattleRules(clauses = mutableListOf("sleep", "species", "bag")).formatRules())
+        assertThrows(IllegalArgumentException::class.java) { TrainerBattleRules(clauses = mutableListOf("nope")).validate("t") }
+        assertThrows(IllegalArgumentException::class.java) { TrainerBattleRules(clauses = mutableListOf("bag", "bag")).validate("t") }
+    }
 }

@@ -47,9 +47,9 @@ object SpeciesEditor {
         WagyumonNetwork.send(admin, SpeciesOpenPayload(focus, SpeciesOverrides.status()))
 
     private fun sendDetail(admin: ServerPlayer, id: String, message: String, success: Boolean) {
-        val live = SpeciesOverrides.live(id)
+        val live = SpeciesOverrides.live(id)?.takeIf { HoehwaDex.allows(id) }
         val payload = if (live == null) {
-            SpeciesDetailPayload(id, null, null, null, SpeciesOverrides.status(), "없는 종입니다: $id", false)
+            SpeciesDetailPayload(id, null, null, null, SpeciesOverrides.status(), "없는 종이거나 회화도감 A/B에 없는 종입니다: $id", false)
         } else {
             SpeciesDetailPayload(id, live, SpeciesOverrides.original(id), SpeciesOverrides.saved(id), SpeciesOverrides.status(), message, success)
         }
@@ -58,7 +58,7 @@ object SpeciesEditor {
 
     private fun handleSave(admin: ServerPlayer, payload: SpeciesSavePayload) {
         val id = payload.species
-        val before = SpeciesOverrides.saved(id) ?: SpeciesOverrides.original(id)
+        val before = (SpeciesOverrides.saved(id) ?: SpeciesOverrides.original(id))?.takeIf { HoehwaDex.allows(id) }
         if (before == null) {
             sendDetail(admin, id, "없는 종입니다: $id", false)
             return
