@@ -125,13 +125,15 @@ object PokemonEditor {
     fun optionsOf(pokemon: Pokemon): SpecOptions {
         val form = pokemon.form
         val abilities = form.abilities.toList()
+        val forms = pokemon.species.forms.ifEmpty { listOf(pokemon.species.standardForm) }
         return SpecOptions(
-            forms = pokemon.species.forms.map { it.name }.ifEmpty { listOf(pokemon.species.standardForm.name) },
+            forms = forms.map { it.name },
             genders = form.possibleGenders.map { it.name },
             abilities = abilities.map { it.template.name }.distinct(),
             // 우선순위로는 구분할 수 없다 (일반 특성 LOWEST, 숨겨진 특성 LOW). 클래스로 구분한다.
             hiddenAbilities = abilities.filterIsInstance<HiddenAbility>().map { it.template.name }.distinct(),
             legalMoves = form.moves.getAllLegalMoves().map { it.name }.distinct().sorted(),
+            formStats = forms.map { f -> STATS.map { f.baseStats[it] ?: 0 } },
         )
     }
 

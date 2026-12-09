@@ -149,6 +149,8 @@ data class SpecOptions(
     val abilities: List<String>,
     val hiddenAbilities: List<String>,
     val legalMoves: List<String>,
+    /** Base stats per entry of [forms] (HP, Atk, Def, SpA, SpD, Spe) for the editor's stat preview. */
+    val formStats: List<List<Int>> = emptyList(),
 ) {
     fun write(buf: RegistryFriendlyByteBuf) {
         buf.writeStrings(forms)
@@ -156,6 +158,8 @@ data class SpecOptions(
         buf.writeStrings(abilities)
         buf.writeStrings(hiddenAbilities)
         buf.writeStrings(legalMoves)
+        buf.writeVarInt(formStats.size)
+        formStats.forEach { stats -> stats.forEach(buf::writeVarInt) }
     }
 
     companion object {
@@ -165,6 +169,8 @@ data class SpecOptions(
             abilities = buf.readStrings(),
             hiddenAbilities = buf.readStrings(),
             legalMoves = buf.readStrings(),
+            formStats = buf.readVarInt().also { require(it in 0..256) { "폼 수가 너무 많습니다." } }
+                .let { count -> List(count) { List(6) { buf.readVarInt() } } },
         )
     }
 }

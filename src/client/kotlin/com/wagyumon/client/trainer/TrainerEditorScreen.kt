@@ -2,22 +2,28 @@ package com.wagyumon.client.trainer
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import com.wagyumon.client.editor.EditorScroll
+import com.wagyumon.client.editor.EditorTheme
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.trainer.*
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
+/**
+ * Trainer editor: trainer list on the left, categories along the top and one scrolling column of sections per
+ * category. The panel follows the window size (never larger than the screen); rows that do not fit scroll.
+ */
 class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")), com.wagyumon.client.editor.ThemedEditor {
     private val gson = TrainerEditorUi.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()
     private var tab = 0
-    private var page = 0
-    private var listPage = 0
     private var message = "같은 ID로 배치된 모든 NPC의 설정을 편집합니다."
     private var waiting = false
     private var waitTicks = 0
@@ -25,382 +31,396 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private var top = 0
     private var panelW = 0
     private var panelH = 0
-    private var rowsPerPage = 1
-    private data class Field(val label: String, val owner: JsonObject, val key: String, val limit: Int = 512, val editable: Boolean = true)
-    private val labels = mutableListOf<Triple<String, Int, Int>>()
+    private var sidebar = 0
+    private var cx = 0
+    private var cw = 0
+    private val content = EditorScroll()
+    private val list = EditorScroll(22)
+    private data class Label(val text: String, val x: Int, val y: Int, val width: Int, val header: Boolean = false)
+    private val labels = mutableListOf<Label>()
     private val tabs = listOf("기본", "대사", "파티", "배틀", "이동", "보상")
-    /** 대사 tab: 0 basic dialogue, 1 after-clear dialogue. 보상 tab: first items/commands, repeat items/commands. */
-    private var dialogueView = 0
-    private var rewardView = 0
-    /** 이동 tab: 0 route (경로), 1 behaviour (행동: wander/engage). */
-    private var moveView = 0
-    /** 배틀 tab: 0 music/rematch/messages, 1 level & battle rules ([05]·[06]). */
-    private var battleView = 0
-    private fun rules(): JsonObject = draft.getAsJsonObject("rules")
-        ?: gson.toJsonTree(TrainerBattleRules()).asJsonObject.also { draft.add("rules", it) }
+
     private val levelLabels = mapOf("fixed" to "레벨: 고정", "equal" to "레벨: 플레이어 +0", "common" to "레벨: 플레이어 +5",
         "uncommon" to "레벨: 플레이어 +10", "rare" to "레벨: 플레이어 +20", "haunted" to "레벨: 플레이어 +25",
         "epic" to "레벨: 플레이어 +30", "legendary" to "레벨: 플레이어 +40", "ultimate" to "레벨: 플레이어 +50", "drowned" to "레벨: 플레이어 +75")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
-    private fun behavior(): JsonObject = draft.getAsJsonObject("behavior")
-        ?: gson.toJsonTree(TrainerBehavior()).asJsonObject.also { draft.add("behavior", it) }
-    private val rewardViews = listOf("rewards" to "보기: 첫 승리 아이템", "rewardCommands" to "보기: 첫 승리 명령어",
-        "repeatRewards" to "보기: 반복 승리 아이템", "repeatRewardCommands" to "보기: 반복 승리 명령어")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
-    private fun listKey(): String? = when (tab) {
-        1 -> if (dialogueView == 0) "dialogue" else "clearedDialogue"
-        4 -> if (moveView == 0) "points" else null
-        5 -> rewardViews[rewardView].first
-        else -> null
-    }
+
+    private fun rules(): JsonObject = draft.getAsJsonObject("rules")
+        ?: gson.toJsonTree(TrainerBattleRules()).asJsonObject.also { draft.add("rules", it) }
+    private fun behavior(): JsonObject = draft.getAsJsonObject("behavior")
+        ?: gson.toJsonTree(TrainerBehavior()).asJsonObject.also { draft.add("behavior", it) }
+    private fun patrol(): JsonObject = draft.getAsJsonObject("patrol")
+        ?: gson.toJsonTree(TrainerPatrolConfig()).asJsonObject.also { draft.add("patrol", it) }
     /** Older drafts (e.g. from a preset written before these fields) may lack a list: create it on demand. */
     private fun array(owner: JsonObject, key: String): JsonArray =
         owner.getAsJsonArray(key) ?: JsonArray().also { owner.add(key, it) }
+    private fun flag(owner: JsonObject, key: String) = owner.get(key)?.takeIf { it.isJsonPrimitive }?.asString == "true"
 
-    private fun button(text: String, x: Int, y: Int, w: Int, action: () -> Unit): Button =
-        addRenderableWidget(Button.builder(Component.literal(text)) { action() }.bounds(x, y, w, 20).build())
+    // ------------------------------------------------------------------ widgets
+
+    private fun button(text: String, x: Int, y: Int, w: Int, tip: String? = null, active: Boolean = true, action: () -> Unit): Button {
+        val b = addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(text, w - 8))) { action() }.bounds(x, y, w, 20).build())
+        if (tip != null) b.tooltip = Tooltip.create(Component.literal(tip))
+        else if (font.width(text) > w - 8) b.tooltip = Tooltip.create(Component.literal(text))
+        b.active = active && !waiting
+        return b
+    }
+
+    private class Btn(val text: String, val tip: String? = null, val active: Boolean = true, val action: () -> Unit)
+
+    /** One row of evenly sized buttons. */
+    private fun buttons(vararg specs: Btn) {
+        val y = content.row(20) ?: return
+        val w = cw / specs.size
+        specs.forEachIndexed { i, s -> button(s.text, cx + i * w, y, (if (i == specs.lastIndex) cw - i * w else w) - 2, s.tip, s.active, s.action) }
+    }
+
+    private fun section(title: String) {
+        content.space(4)
+        val y = content.row(12, 3) ?: return
+        labels += Label(title, cx, y + 2, cw, header = true)
+    }
+
+    private fun note(text: String) {
+        val y = content.row(10, 4) ?: return
+        labels += Label(text, cx, y, cw)
+    }
+
+    private fun box(x: Int, y: Int, w: Int, owner: JsonObject, key: String, limit: Int, editable: Boolean = true, hint: String? = null): EditBox {
+        val box = addRenderableWidget(EditBox(font, x, y, w, 18, Component.literal(key)))
+        box.setMaxLength(limit)
+        box.value = owner.get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        box.setEditable(editable && !waiting)
+        if (hint != null) box.setHint(Component.literal(hint))
+        box.setResponder { owner.addProperty(key, it) }
+        return box
+    }
+
+    /** Full-width labelled text field. */
+    private fun text(label: String, owner: JsonObject, key: String, limit: Int = 512, editable: Boolean = true) {
+        val y = content.row(30) ?: return
+        labels += Label(label, cx, y, cw)
+        box(cx, y + 10, cw, owner, key, limit, editable)
+    }
+
+    private class Cell(val label: String, val owner: JsonObject, val key: String, val limit: Int = 16)
+
+    /** Several short labelled fields side by side; [remove] adds a delete button at the end of the row. */
+    private fun cells(vararg cells: Cell, remove: (() -> Unit)? = null) {
+        val y = content.row(30) ?: return
+        val usable = cw - (if (remove != null) 24 else 0)
+        val w = usable / cells.size
+        cells.forEachIndexed { i, c ->
+            val cellW = (if (i == cells.lastIndex) usable - i * w else w) - 3
+            labels += Label(c.label, cx + i * w, y, cellW)
+            box(cx + i * w, y + 10, cellW, c.owner, c.key, c.limit)
+        }
+        if (remove != null) button("×", cx + cw - 20, y + 9, 20, "이 항목 삭제", action = remove)
+    }
+
+    /** A string list element with a delete button. */
+    private fun listItem(label: String, values: JsonArray, index: Int, limit: Int, removable: Boolean) {
+        val y = content.row(30) ?: return
+        labels += Label(label, cx, y, cw)
+        val box = addRenderableWidget(EditBox(font, cx, y + 10, cw - 24, 18, Component.literal(label)))
+        box.setMaxLength(limit)
+        box.value = values[index].takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        box.setEditable(!waiting)
+        box.setResponder { if (index < values.size()) values.set(index, JsonPrimitive(it)) }
+        button("×", cx + cw - 20, y + 9, 20, "이 줄 삭제", removable) { values.remove(index); rebuildWidgets() }
+    }
+
+    // ------------------------------------------------------------------ layout
 
     override fun init() {
-        flushLists()
-        adapters.clear()
-        panelW = minOf(width - 12, 680).coerceAtLeast(300)
-        panelH = minOf(height - 12, 390).coerceAtLeast(220)
-        left = (width - panelW) / 2; top = (height - panelH) / 2
         labels.clear()
-        val sidebar = if (panelW < 440) 88 else 116
-        val x = left + sidebar + 12
-        val contentW = panelW - sidebar - 24
-        tabs.forEachIndexed { index, label ->
-            button(label, x + index * (contentW / tabs.size), top + 30, contentW / tabs.size - 2) {
-                tab = index; page = 0; rebuildWidgets()
-            }.active = index != tab && !waiting
+        panelW = (width - 8).coerceAtMost(760)
+        panelH = height - 8
+        left = (width - panelW) / 2; top = (height - panelH) / 2
+        sidebar = (panelW * 0.22).toInt().coerceIn(78, 130)
+        val footer = top + panelH - 24
+        val bodyTop = top + EditorTheme.HEADER_HEIGHT + 8
+        cx = left + sidebar + 14
+        cw = left + panelW - 14 - cx
+
+        // Sidebar: new, trainer list (wheel scroll), duplicate / preset.
+        val sx = left + 6
+        button("새로 만들기", sx, bodyTop, sidebar) { request("") }
+        list.begin(sx, bodyTop + 24, sidebar - 8, footer - 28)
+        view.trainers.forEach { trainer ->
+            val y = list.row(20, 2) ?: return@forEach
+            val current = trainer.id == view.originalId
+            button((if (current) "▶ " else "") + trainer.name, sx, y, sidebar - 8, "${trainer.name} · ${trainer.id}", !current) { request(trainer.id) }
         }
-        val listRows = ((panelH - 178) / 23).coerceAtLeast(1)
-        button("복제", left + 8, top + panelH - 112, sidebar - 8) { duplicate() }.active = !waiting
-        button("프리셋", left + 8, top + panelH - 89, sidebar - 8) {
-            flushLists()
-            minecraft!!.setScreen(TrainerPresetScreen(this, { flushLists(); draft.deepCopy() }, ::applyPreset))
-        }.active = !waiting
-        val listPages = ((view.trainers.size + listRows - 1) / listRows).coerceAtLeast(1)
-        listPage = listPage.coerceIn(0, listPages - 1)
-        view.trainers.drop(listPage * listRows).take(listRows).forEachIndexed { i, trainer ->
-            button(font.plainSubstrByWidth(trainer.name, sidebar - 18), left + 8, top + 57 + i * 23, sidebar - 8) {
-                request(trainer.id)
-            }.active = !waiting
+        val half = sidebar / 2
+        button("복제", sx, footer - 24, half - 1, "현재 초안을 새 ID의 트레이너로 복제합니다 (저장 전까지 반영 안 됨)") { duplicate() }
+        button("프리셋", sx + half + 1, footer - 24, sidebar - half - 1) {
+            minecraft!!.setScreen(TrainerPresetScreen(this, { draft.deepCopy() }, ::applyPreset))
         }
-        button("새로 만들기", left + 8, top + 30, sidebar - 8) { request("") }.active = !waiting
-        button("<", left + 8, top + panelH - 66, 30) { listPage--; rebuildWidgets() }.active = listPage > 0 && !waiting
-        button(">", left + sidebar - 30, top + panelH - 66, 30) { listPage++; rebuildWidgets() }.active = listPage < listPages - 1 && !waiting
-        val fields = fields()
-        if (tab == 0 || (tab == 3 && battleView == 0)) {
-            val id = draft.get("battleMusic")?.asString.orEmpty()
-            val name = view.music.firstOrNull { it.id == id }?.title ?: id.ifEmpty { "공통 곡" }
-            val musicW = (if (tab == 3) contentW / 3 else contentW / 2) - 3
-            button(font.plainSubstrByWidth("배틀 BGM 선택: $name", musicW - 8), x, top + 55, musicW) {
-                flushLists(); minecraft!!.setScreen(MusicPicker())
-            }.active = !waiting
-        }
-        if (tab == 3) button(if (battleView == 0) "보기: 대사" else "보기: 규칙", x + contentW * 2 / 3, top + 55, contentW - contentW * 2 / 3) {
-            battleView = 1 - battleView; page = 0; rebuildWidgets()
-        }.active = !waiting
-        if (tab == 3 && battleView == 1) {
-            val r = rules()
-            val third = contentW / 3
-            val levels = TrainerBattleRules.LEVEL_OFFSETS.keys.toList()
-            val level = r.get("levelMode")?.asString?.takeIf { it in levels } ?: "fixed"
-            button(font.plainSubstrByWidth(levelLabels.getValue(level), third - 11), x, top + 55, third - 3) {
-                r.addProperty("levelMode", levels[(levels.indexOf(level) + 1) % levels.size]); rebuildWidgets()
-            }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                "고정: 파티에 적은 레벨 그대로
-플레이어 +N: 도전자 파티 최고 레벨 + N에 맞춰 상대 파티 전체를 올리거나 내림 (멤버 간 레벨 차는 유지, 1~100)
-" +
-                "moves=를 적지 않은 포켓몬은 바뀐 레벨에 맞는 기술로 다시 배웁니다. 샘플 포켓몬은 기술을 유지합니다.")) }.active = !waiting
-            val formats = TrainerBattleRules.FORMATS
-            val format = r.get("format")?.asString?.takeIf { it in formats } ?: "singles"
-            val half = third / 2
-            button(formatLabels.getValue(format), x + third, top + 55, half - 3) {
-                r.addProperty("format", formats[(formats.indexOf(format) + 1) % formats.size]); rebuildWidgets()
-            }.active = !waiting
-            val heal = r.get("fullHeal")?.asBoolean ?: false
-            button(if (heal) "회복: 켬" else "회복: 끔", x + third + half, top + 55, third - half - 3) {
-                r.addProperty("fullHeal", !heal); rebuildWidgets()
-            }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                "켬: 배틀 시작 시 도전자의 포켓몬을 완전 회복합니다.
-참가 수·레벨 상한이 없으면 실제 파티가 회복됩니다.")) }.active = !waiting
-        }
-        if (tab == 3 && battleView == 0) {
-            val modes = TrainerDefinition.REMATCH_MODES
-            val current = draft.get("rematch")?.asString?.takeIf { it in modes } ?: "cooldown"
-            val b = button(font.plainSubstrByWidth(rematchLabels.getValue(current), contentW / 3 - 8), x + contentW / 3, top + 55, contentW / 3 - 3) {
-                draft.addProperty("rematch", modes[(modes.indexOf(current) + 1) % modes.size]); rebuildWidgets()
+
+        // Categories.
+        val tabW = cw / tabs.size
+        tabs.forEachIndexed { i, label ->
+            button(label, cx + i * tabW, bodyTop, (if (i == tabs.lastIndex) cw - i * tabW else tabW) - 2, active = i != tab) {
+                tab = i; content.reset(); rebuildWidgets()
             }
-            b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                "쿨타임: 승리 후 대기시간이 지나면 다시 도전\n1회: 승리한 플레이어에게 NPC가 보이지 않음 (OP는 보임)\n" +
-                "플레이어당 1회: NPC는 보이지만 다시 도전 불가\n게임/현실 하루 1회: 하루에 한 번 승리까지\n패배·도주는 횟수에 포함되지 않습니다."))
-            b.active = !waiting
         }
-        if (tab == 0) {
-            val skinFile = draft.get("skinFile")?.asString.orEmpty()
-            val slim = draft.get("skinModel")?.asString == "slim"
-            val label = if (skinFile.isEmpty()) "스킨 파일: 없음" else "스킨 파일: $skinFile${if (slim) " (슬림)" else ""}"
-            button(font.plainSubstrByWidth(label, contentW / 2 - 8), x + contentW / 2, top + 55, contentW / 2) {
-                flushLists()
-                minecraft!!.setScreen(TrainerSkinPicker(this, skinFile, if (slim) "slim" else "default") { id, model ->
-                    draft.addProperty("skinFile", id); draft.addProperty("skinModel", model)
-                    message = if (id.isEmpty()) "파일 스킨을 해제했습니다. 저장을 눌러 반영하세요."
-                        else "스킨 파일을 선택했습니다. 저장을 눌러 반영하세요. (파일 스킨이 플레이어 스킨보다 우선)"
-                })
-            }.active = !waiting
+
+        content.begin(cx, bodyTop + 26, cw, footer - 6)
+        when (tab) {
+            0 -> basicTab()
+            1 -> dialogueTab()
+            2 -> partyTab()
+            3 -> battleTab()
+            4 -> movementTab()
+            else -> rewardTab()
         }
-        val collection = listKey()
-        if (collection != null) {
-            val owner = if (tab == 4) draft.getAsJsonObject("patrol") else draft
-            val list = array(owner, collection)
-            val commands = collection.endsWith("Commands")
-            val maximum = when { tab == 1 -> 12; tab == 4 -> 32; commands -> 8; else -> 16 }
-            val slot = if (tab == 5 || tab == 4) contentW / 4 else contentW / 3
-            button("+ 추가", x, top + 55, slot - 3) {
-                when {
-                    tab == 1 -> list.add("새 대사")
-                    tab == 4 -> list.add(gson.toJsonTree(TrainerWaypoint()))
-                    commands -> list.add("give {player} minecraft:emerald 1")
-                    else -> list.add(gson.toJsonTree(TrainerReward()))
-                }
-                page = Int.MAX_VALUE; rebuildWidgets()
-            }.active = list.size() < maximum && !waiting
-            button("끝 삭제", x + slot, top + 55, slot - 3) {
-                list.remove(list.size() - 1)
-                if (tab == 4 && list.size() == 0) owner.addProperty("enabled", false)
-                rebuildWidgets()
-            }.active = list.size() > (if (collection == "dialogue") 1 else 0) && !waiting
+
+        // Footer.
+        button("닫기", left + panelW - 58, footer, 52) { onClose() }.active = true
+        button(if (waiting) "대기 중…" else "저장", left + panelW - 114, footer, 52) { save() }
+        button("불러오기", left + panelW - 184, footer, 66, "서버에 저장된 값으로 다시 불러옵니다") { request(view.originalId) }
+
+        if (content.finish() or list.finish()) rebuildWidgets()
+    }
+
+    private fun basicTab() {
+        section("기본 정보")
+        text("ID (소문자·숫자·_·-, 저장 후 변경 불가)", draft, "id", 48, editable = view.originalId.isEmpty())
+        text("이름 (유저 닉네임 규칙)", draft, "name", 64)
+        text("NPC 클래스", draft, "npcClass", 128)
+        section("외형")
+        val skinFile = draft.get("skinFile")?.asString.orEmpty()
+        val slim = draft.get("skinModel")?.asString == "slim"
+        buttons(Btn(if (skinFile.isEmpty()) "스킨 파일: 없음" else "스킨 파일: $skinFile${if (slim) " (슬림)" else ""}",
+            "trainer_skins 폴더의 스킨을 고릅니다. 파일 스킨이 플레이어 스킨보다 우선합니다.") {
+            minecraft!!.setScreen(TrainerSkinPicker(this, skinFile, if (slim) "slim" else "default") { id, model ->
+                draft.addProperty("skinFile", id); draft.addProperty("skinModel", model)
+                message = if (id.isEmpty()) "파일 스킨을 해제했습니다. 저장을 눌러 반영하세요."
+                    else "스킨 파일을 선택했습니다. 저장을 눌러 반영하세요. (파일 스킨이 플레이어 스킨보다 우선)"
+            })
+        })
+        text("스킨 플레이어 이름 (파일 스킨이 없을 때 사용, 빈칸: 기본)", draft, "skinPlayer", 16)
+        section("배틀 음악")
+        musicButton()
+    }
+
+    private fun musicButton() {
+        val id = draft.get("battleMusic")?.asString.orEmpty()
+        val name = view.music.firstOrNull { it.id == id }?.title ?: id.ifEmpty { "공통 곡" }
+        buttons(Btn("배틀 BGM: $name") { minecraft!!.setScreen(MusicPicker()) })
+    }
+
+    private fun dialogueTab() {
+        for ((key, title) in listOf("dialogue" to "기본 대사", "clearedDialogue" to "클리어 후 대사 (비우면 기본 대사 사용)")) {
+            val values = array(draft, key)
+            section("$title · ${values.size()}/12줄")
+            for (i in 0 until values.size()) listItem("${i + 1}번째 줄", values, i, 512, key != "dialogue" || values.size() > 1)
+            buttons(Btn("+ 줄 추가", active = values.size() < 12) { values.add("새 대사"); rebuildWidgets() })
         }
-        if (tab == 1) button(if (dialogueView == 0) "보기: 기본 대사" else "보기: 클리어 후 대사", x + contentW * 2 / 3, top + 55, contentW / 3) {
-            dialogueView = 1 - dialogueView; page = 0; rebuildWidgets()
-        }.active = !waiting
-        if (tab == 4) {
-            val quarter = contentW / 4
-            val patrol = draft.getAsJsonObject("patrol")
-            if (moveView == 0) {
-                button(if (patrol.get("enabled").asBoolean) "경로: 켜짐" else "경로: 꺼짐", x + quarter * 2, top + 55, quarter - 3) {
-                    patrol.addProperty("enabled", !patrol.get("enabled").asBoolean); rebuildWidgets()
-                }.active = !waiting
-            } else {
-                val b = behavior()
-                fun flag(key: String) = b.get(key)?.asBoolean ?: false
-                val modes = listOf(false to false, false to true, true to false, true to true)
-                val modeLabels = listOf("행동: 제자리", "행동: 제자리+감지", "행동: 배회", "행동: 배회+감지")
-                val current = modes.indexOf(flag("wander") to flag("engage")).coerceAtLeast(0)
-                button(font.plainSubstrByWidth(modeLabels[current], quarter * 2 - 11), x, top + 55, quarter * 2 - 3) {
-                    val (wander, engage) = modes[(current + 1) % modes.size]
-                    b.addProperty("wander", wander); b.addProperty("engage", engage); rebuildWidgets()
-                }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                    "제자리: 배치 지점에 서 있음 / 배회: 반경 안을 무작위로 걸어 다님\n감지: 시야 거리 안에서 도전 가능한 플레이어를 발견하면 \"!\" 후 배틀 신청\n" +
-                    "경로 이동이 켜져 있으면 경로가 우선하며, 감지는 경로 이동 중에도 동작합니다.")) }.active = !waiting
-                button(if (flag("approach")) "다가오기: 켬" else "다가오기: 끔", x + quarter * 2, top + 55, quarter - 3) {
-                    b.addProperty("approach", !flag("approach")); rebuildWidgets()
-                }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                    "켬: 발견한 플레이어에게 걸어와서 말을 겁니다 (제자리 트레이너는 대화 후 원위치로 복귀)\n끔: 그 자리에서 바로 대화창을 띄웁니다.")) }
-                    .active = !waiting && flag("engage")
-            }
-            button(if (moveView == 0) "보기: 경로" else "보기: 행동", x + quarter * 3, top + 55, contentW - quarter * 3) {
-                moveView = 1 - moveView; page = 0; rebuildWidgets()
-            }.active = !waiting
-        }
-        if (tab == 2) {
-            val party = draft.getAsJsonArray("party")
-            val fifth = contentW / 5
-            button("+ 샘플", x, top + 55, fifth - 3) { pickSample(null) }.active = !waiting && party.size() < 6
-            button("+ 직접", x + fifth, top + 55, fifth - 3) {
-                changeParty { it.add("pidgey level=5"); page = it.size() - 1 }
-            }.active = !waiting && party.size() < 6
-            button("무작위", x + fifth * 2, top + 55, fifth - 3) {
-                flushLists()
+    }
+
+    private fun partyTab() {
+        val party = draft.getAsJsonArray("party") ?: JsonArray().also { draft.add("party", it) }
+        buttons(
+            Btn("+ 샘플", "저장된 포켓몬 샘플을 파티에 추가합니다", party.size() < 6) { pickSample(null) },
+            Btn("+ 직접", "속성 문자열로 직접 입력할 칸을 추가합니다", party.size() < 6) { changeParty { it.add("pidgey level=5") } },
+            Btn("무작위", "저장된 샘플에서 타입·마릿수를 정해 무작위로 파티를 구성합니다. 미리보기 후 적용하며, 저장한 파티로 매 배틀을 진행합니다.") {
                 minecraft!!.setScreen(TrainerPartyDrawScreen(this) { ids ->
-                    changeParty { list ->
-                        while (list.size() > 0) list.remove(0)
-                        ids.forEach { list.add(TrainerParty.SAMPLE_PREFIX + it) }
-                        page = 0
-                    }
+                    changeParty { list -> while (list.size() > 0) list.remove(0); ids.forEach { list.add(TrainerParty.SAMPLE_PREFIX + it) } }
                     message = "무작위 샘플 ${ids.size}마리로 파티 초안을 바꿨습니다. 저장을 눌러 반영하세요."
                 })
-            }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal("저장된 샘플에서 타입·마릿수를 정해 무작위로 파티를 구성합니다. 미리보기 후 적용하며, 저장한 파티로 매 배틀을 진행합니다.")) }
-                .active = !waiting
-            button("초기화", x + fifth * 3, top + 55, fifth - 3) {
-                flushLists()
+            },
+            Btn("초기화") {
                 minecraft!!.setScreen(ConfirmScreen({ yes ->
                     minecraft!!.setScreen(this)
                     if (yes) {
-                        changeParty { list -> while (list.size() > 0) list.remove(0); list.add("pidgey level=5"); page = 0 }
+                        changeParty { list -> while (list.size() > 0) list.remove(0); list.add("pidgey level=5") }
                         message = "파티 초안을 초기화했습니다 (구구 5레벨 1마리). 저장 전까지는 반영되지 않습니다."
                     }
                 }, Component.literal("파티 초기화"), Component.literal("파티를 구구 5레벨 1마리로 초기화할까요? 저장하기 전에는 불러오기로 되돌릴 수 있습니다.")))
-            }.active = !waiting
-            button("샘플 관리", x + fifth * 4, top + 55, contentW - fifth * 4) {
-                flushLists()
-                com.wagyumon.client.samples.PokemonSampleScreen.open(this)
-            }.active = !waiting
-        }
-        if (tab == 5) {
-            val quarter = contentW / 4
-            button(if (draft.get("rewardOnce").asBoolean) "첫 보상: 1회만" else "첫 보상: 매 승리", x + quarter * 2, top + 55, quarter - 3) {
-                draft.addProperty("rewardOnce", !draft.get("rewardOnce").asBoolean); rebuildWidgets()
-            }.also {
-                it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                    "1회만: 첫 승리에 첫 보상, 이후 승리에는 반복 보상 지급\n매 승리: 모든 승리에 첫 보상 지급 (반복 보상은 사용 안 함)"))
-            }.active = !waiting
-            button(font.plainSubstrByWidth(rewardViews[rewardView].second, contentW - quarter * 3 - 8), x + quarter * 3, top + 55, contentW - quarter * 3) {
-                rewardView = (rewardView + 1) % rewardViews.size; page = 0; rebuildWidgets()
-            }.active = !waiting
-        }
-        rowsPerPage = ((panelH - 151) / 36).coerceAtLeast(1)
-        val pages = if (tab == 2) draft.getAsJsonArray("party").size().coerceAtLeast(1)
-            else ((fields.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
-        page = page.coerceIn(0, pages - 1)
-        if (tab == 2) initPartySlot(x, contentW)
-        fields.drop(page * rowsPerPage).take(rowsPerPage).forEachIndexed { i, field ->
-            val y = top + 82 + i * 36
-            labels += Triple(field.label, x, y)
-            val box = addRenderableWidget(EditBox(font, x, y + 11, contentW, 18, Component.literal(field.label)))
-            box.setMaxLength(field.limit)
-            box.value = field.owner.get(field.key)?.asString.orEmpty()
-            box.setEditable(field.editable && !waiting)
-            box.setResponder { field.owner.addProperty(field.key, it) }
-        }
-        button("<", x, top + panelH - 61, 28) { page--; rebuildWidgets() }.active = page > 0 && !waiting
-        button(">", x + 32, top + panelH - 61, 28) { page++; rebuildWidgets() }.active = page < pages - 1 && !waiting
-        labels += Triple("${page + 1}/$pages", x + 64, top + panelH - 55)
-        button("불러오기", x + contentW - 76, top + panelH - 61, 76) { request(view.originalId) }.active = !waiting
-        button(if (waiting) "대기 중…" else "저장", left + panelW - 130, top + panelH - 27, 58) { save() }.active = !waiting
-        button("닫기", left + panelW - 66, top + panelH - 27, 58) { onClose() }
-    }
-
-    private fun fields(): List<Field> = buildList {
-        fun field(label: String, key: String, owner: JsonObject = draft, limit: Int = 512, editable: Boolean = true) {
-            add(Field(label, owner, key, limit, editable))
-        }
-        when (tab) {
-            0 -> {
-                field("ID (저장 후 변경 불가)", "id", limit = 48, editable = view.originalId.isEmpty())
-                field("이름", "name", limit = 64); field("스킨 플레이어 이름 (파일 스킨이 없을 때 사용, 빈칸: 기본)", "skinPlayer", limit = 16)
-                field("NPC 클래스", "npcClass", limit = 128)
+            },
+            Btn("샘플 관리") { com.wagyumon.client.samples.PokemonSampleScreen.open(this) },
+        )
+        if (party.size() == 0) { note("샘플 또는 직접 입력으로 포켓몬을 추가하세요."); return }
+        for (index in 0 until party.size()) {
+            val value = party[index].asString
+            section("파티 ${index + 1}/${party.size()} · ${if (value.startsWith(TrainerParty.SAMPLE_PREFIX)) "샘플 참조" else "속성 직접 입력"}")
+            // The entry and its size suffix are edited separately; each responder re-joins with the other's current value.
+            val (base, scale) = TrainerParty.split(value)
+            content.row(18)?.let { y ->
+                val entry = addRenderableWidget(EditBox(font, cx, y, cw, 18, Component.literal("포켓몬 속성 또는 @sample:ID")))
+                entry.setMaxLength(2000); entry.value = base; entry.setEditable(!waiting)
+                entry.setHint(Component.literal("예: pikachu level=20 moves=thunderbolt"))
+                entry.setResponder { party.set(index, JsonPrimitive(TrainerParty.join(it, TrainerParty.split(party[index].asString).second))) }
             }
-            1 -> {
-                // Wrap list elements for EditBox bindings; responders update the backing array below.
-                val list = array(draft, listKey()!!)
-                val adapter = listAdapter(list)
-                val prefix = if (dialogueView == 0) "대사" else "클리어 후 대사 (빈 목록: 기본 대사 사용)"
-                list.forEachIndexed { index, _ ->
-                    field("$prefix ${index + 1}", "$index", adapter, 512)
+            content.row(20)?.let { y ->
+                val scaleW = (cw / 4).coerceAtLeast(50)
+                labels += Label("크기", cx, y + 6, 24)
+                val scaleBox = addRenderableWidget(EditBox(font, cx + 26, y + 1, scaleW - 28, 18, Component.literal("크기 배율")))
+                scaleBox.setMaxLength(8); scaleBox.value = scale.orEmpty(); scaleBox.setEditable(!waiting)
+                scaleBox.setHint(Component.literal("1.0"))
+                scaleBox.tooltip = Tooltip.create(Component.literal("크기 배율 ${TrainerParty.MIN_SCALE}~${TrainerParty.MAX_SCALE}, 빈칸: 기본 크기"))
+                scaleBox.setResponder { party.set(index, JsonPrimitive(TrainerParty.join(TrainerParty.split(party[index].asString).first, it))) }
+                val rest = cw - scaleW
+                val q = rest / 4
+                button("샘플 선택", cx + scaleW, y, q - 2, "샘플로 교체합니다 (크기 설정 유지)") { pickSample(index) }
+                button("▲ 앞으로", cx + scaleW + q, y, q - 2, active = index > 0) {
+                    changeParty { val s = it[index]; it.set(index, it[index - 1]); it.set(index - 1, s) }
                 }
-            }
-            3 -> if (battleView == 1) {
-                val r = rules()
-                field("배틀 난이도 (0~5)", "skill", limit = 8)
-                field("참가 수 제한 (0: 제한 없음, 1~6: 파티 앞에서부터 싸울 수 있는 포켓몬)", "partySize", r, 2)
-                field("도전자 레벨 상한 (0: 없음, 1~100: 넘는 포켓몬은 상한 레벨로 배틀)", "levelCap", r, 3)
-                field("상한까지 레벨 올리기: true / false (상한 필요)", "raiseToCap", r, 5)
-            } else {
-                field("배틀 난이도 (0~5)", "skill", limit = 8); field("재도전 대기시간 (초, 쿨타임 방식)", "cooldownSeconds", limit = 10)
-                field("배틀 시작 시 대사 (빈칸: 없음)", "battleStartMessage")
-                field("플레이어 승리 시 대사", "winMessage"); field("재승리 시 대사 (빈칸: 승리 대사 사용)", "rematchWinMessage")
-                field("플레이어 패배 시 대사", "loseMessage")
-                field("대기 중 안내 ({time}=남은 시간, 빈칸: 기본 문구)", "waitMessage", limit = 200)
-                field("더 이상 도전할 수 없을 때 대사 (빈칸: 기본 문구)", "doneMessage")
-            }
-            4 -> if (moveView == 1) {
-                val b = behavior()
-                field("배회 반경 (2~16블록, 배치 지점 기준)", "wanderRadius", b, 8)
-                field("감지 거리 (2~16블록, 시야가 트인 플레이어만)", "sightRange", b, 4)
-                field("같은 플레이어 재감지 대기 (0~3600초)", "reengageSeconds", b, 6)
-                field("플레이어 바라보기: true / false", "lookAtPlayers", b, 5)
-                field("이동 속도 (0.1~2.0, 배회·접근에도 사용)", "speed", draft.getAsJsonObject("patrol"), 16)
-            } else {
-                val patrol = draft.getAsJsonObject("patrol")
-                field("이동 속도 (0.1~2.0)", "speed", patrol, 16)
-                field("이동 방식: loop / ping_pong", "mode", patrol, 16)
-                patrol.getAsJsonArray("points").forEachIndexed { i, point ->
-                    listOf("x", "y", "z", "waitTicks").forEach { key ->
-                        field("지점 ${i + 1} · ${if (key == "waitTicks") "대기 틱" else "상대 $key"} (최초 배치점 기준)", key, point.asJsonObject, 24)
-                    }
+                button("▼ 뒤로", cx + scaleW + q * 2, y, q - 2, active = index + 1 < party.size()) {
+                    changeParty { val s = it[index]; it.set(index, it[index + 1]); it.set(index + 1, s) }
                 }
-            }
-            5 -> {
-                val key = listKey()!!
-                val repeat = key.startsWith("repeat")
-                val kind = if (repeat) "반복 승리" else "첫 승리"
-                val list = array(draft, key)
-                if (key.endsWith("Commands")) {
-                    val adapter = listAdapter(list)
-                    list.forEachIndexed { index, _ ->
-                        field("$kind 명령어 ${index + 1} ({player}=이름, {uuid}, 서버 권한 실행)", "$index", adapter, 256)
-                    }
-                } else {
-                    field("$kind Minecraft 경험치 (0~10000)", if (repeat) "repeatExperience" else "experience", limit = 10)
-                    list.forEachIndexed { i, reward ->
-                        field("$kind 보상 ${i + 1} · 아이템 ID", "item", reward.asJsonObject, 128)
-                        field("$kind 보상 ${i + 1} · 수량 (1~64)", "count", reward.asJsonObject, 8)
-                    }
-                }
+                button("제거", cx + scaleW + q * 3, y, rest - q * 3 - 2, active = party.size() > 1) { changeParty { it.remove(index) } }
             }
         }
     }
 
-    private val adapters = mutableListOf<Pair<JsonArray, JsonObject>>()
+    private fun battleTab() {
+        section("진행")
+        musicButton()
+        val modes = TrainerDefinition.REMATCH_MODES
+        val current = draft.get("rematch")?.asString?.takeIf { it in modes } ?: "cooldown"
+        buttons(Btn(rematchLabels.getValue(current),
+            "쿨타임: 승리 후 대기시간이 지나면 다시 도전\n1회: 승리한 플레이어에게 NPC가 보이지 않음 (OP는 보임)\n" +
+            "플레이어당 1회: NPC는 보이지만 다시 도전 불가\n게임/현실 하루 1회: 하루에 한 번 승리까지\n패배·도주는 횟수에 포함되지 않습니다.") {
+            draft.addProperty("rematch", modes[(modes.indexOf(current) + 1) % modes.size]); rebuildWidgets()
+        })
+        cells(Cell("배틀 난이도 (0~5)", draft, "skill", 1), Cell("재도전 대기 (초, 쿨타임 방식)", draft, "cooldownSeconds", 10))
+
+        section("레벨·배틀 규칙")
+        val r = rules()
+        val levels = TrainerBattleRules.LEVEL_OFFSETS.keys.toList()
+        val level = r.get("levelMode")?.asString?.takeIf { it in levels } ?: "fixed"
+        val formats = TrainerBattleRules.FORMATS
+        val format = r.get("format")?.asString?.takeIf { it in formats } ?: "singles"
+        buttons(
+            Btn(levelLabels.getValue(level),
+                "고정: 파티에 적은 레벨 그대로\n플레이어 +N: 도전자 파티 최고 레벨 + N에 맞춰 상대 파티 전체를 올리거나 내림 (멤버 간 레벨 차는 유지, 1~100)\n" +
+                "moves=를 적지 않은 포켓몬은 바뀐 레벨에 맞는 기술로 다시 배웁니다. 샘플 포켓몬은 기술을 유지합니다.") {
+                r.addProperty("levelMode", levels[(levels.indexOf(level) + 1) % levels.size]); rebuildWidgets()
+            },
+            Btn(formatLabels.getValue(format)) { r.addProperty("format", formats[(formats.indexOf(format) + 1) % formats.size]); rebuildWidgets() },
+        )
+        val heal = flag(r, "fullHeal")
+        val raise = flag(r, "raiseToCap")
+        buttons(
+            Btn(if (heal) "시작 시 회복: 켬" else "시작 시 회복: 끔",
+                "켬: 배틀 시작 시 도전자의 포켓몬을 완전 회복합니다.\n참가 수·레벨 상한이 없으면 실제 파티가 회복됩니다.") {
+                r.addProperty("fullHeal", !heal); rebuildWidgets()
+            },
+            Btn(if (raise) "상한까지 올리기: 켬" else "상한까지 올리기: 끔", "켬: 레벨 상한보다 낮은 포켓몬도 상한 레벨로 배틀합니다 (레벨 상한 필요)") {
+                r.addProperty("raiseToCap", !raise); rebuildWidgets()
+            },
+        )
+        cells(Cell("참가 수 (0: 제한 없음, 1~6)", r, "partySize", 1), Cell("도전자 레벨 상한 (0: 없음)", r, "levelCap", 3))
+        note("§7참가 수·레벨 상한을 쓰면 복사본으로 배틀합니다 (경험치·HP 변화 없음).")
+
+        section("대사")
+        text("배틀 시작 시 대사 (빈칸: 없음)", draft, "battleStartMessage")
+        text("플레이어 승리 시 대사", draft, "winMessage")
+        text("재승리 시 대사 (빈칸: 승리 대사 사용)", draft, "rematchWinMessage")
+        text("플레이어 패배 시 대사", draft, "loseMessage")
+        text("대기 중 안내 ({time}=남은 시간, 빈칸: 기본 문구)", draft, "waitMessage", 200)
+        text("더 이상 도전할 수 없을 때 대사 (빈칸: 기본 문구)", draft, "doneMessage")
+    }
+
+    private fun movementTab() {
+        val b = behavior()
+        val p = patrol()
+        section("행동 (경로 이동이 꺼져 있을 때)")
+        val modes = listOf(false to false, false to true, true to false, true to true)
+        val modeLabels = listOf("행동: 제자리", "행동: 제자리+감지", "행동: 배회", "행동: 배회+감지")
+        val current = modes.indexOf(flag(b, "wander") to flag(b, "engage")).coerceAtLeast(0)
+        buttons(
+            Btn(modeLabels[current], "제자리: 배치 지점에 서 있음 / 배회: 반경 안을 무작위로 걸어 다님\n감지: 시야 거리 안에서 도전 가능한 플레이어를 발견하면 \"!\" 후 배틀 신청\n" +
+                "경로 이동이 켜져 있으면 경로가 우선하며, 감지는 경로 이동 중에도 동작합니다.") {
+                val (wander, engage) = modes[(current + 1) % modes.size]
+                b.addProperty("wander", wander); b.addProperty("engage", engage); rebuildWidgets()
+            },
+            Btn(if (flag(b, "approach")) "다가오기: 켬" else "다가오기: 끔",
+                "켬: 발견한 플레이어에게 걸어와서 말을 겁니다 (제자리 트레이너는 대화 후 원위치로 복귀)\n끔: 그 자리에서 바로 대화창을 띄웁니다.", flag(b, "engage")) {
+                b.addProperty("approach", !flag(b, "approach")); rebuildWidgets()
+            },
+            Btn(if (flag(b, "lookAtPlayers")) "바라보기: 켬" else "바라보기: 끔", "가까운 플레이어를 바라봅니다") {
+                b.addProperty("lookAtPlayers", !flag(b, "lookAtPlayers")); rebuildWidgets()
+            },
+        )
+        cells(Cell("배회 반경 (2~16)", b, "wanderRadius", 8), Cell("감지 거리 (2~16)", b, "sightRange", 4), Cell("재감지 대기 (0~3600초)", b, "reengageSeconds", 6))
+
+        section("경로 이동")
+        val points = array(p, "points")
+        val loop = (p.get("mode")?.asString ?: "loop") == "loop"
+        buttons(
+            Btn(if (flag(p, "enabled")) "경로: 켜짐" else "경로: 꺼짐", "켜면 아래 지점을 순서대로 이동합니다 (지점 1개 이상 필요)", points.size() > 0 || flag(p, "enabled")) {
+                p.addProperty("enabled", !flag(p, "enabled")); rebuildWidgets()
+            },
+            Btn(if (loop) "방식: 순환" else "방식: 왕복", "순환: 마지막 지점 다음 첫 지점으로 / 왕복: 끝에서 되돌아옴") {
+                p.addProperty("mode", if (loop) "ping_pong" else "loop"); rebuildWidgets()
+            },
+        )
+        cells(Cell("이동 속도 (0.1~2.0, 배회·접근에도 사용)", p, "speed", 16))
+        note("§7지점 좌표는 최초 배치 지점 기준 상대값입니다. 대기 단위는 틱 (20틱 = 1초).")
+        for (i in 0 until points.size()) {
+            val point = points[i].asJsonObject
+            cells(Cell("${i + 1} · X", point, "x", 24), Cell("Y", point, "y", 24), Cell("Z", point, "z", 24), Cell("대기 틱", point, "waitTicks", 6)) {
+                points.remove(i)
+                if (points.size() == 0) p.addProperty("enabled", false)
+                rebuildWidgets()
+            }
+        }
+        buttons(Btn("+ 지점 추가 (${points.size()}/32)", active = points.size() < 32) { points.add(gson.toJsonTree(TrainerWaypoint())); rebuildWidgets() })
+    }
+
+    private fun rewardTab() {
+        val once = flag(draft, "rewardOnce")
+        buttons(Btn(if (once) "첫 승리 보상: 1회만" else "첫 승리 보상: 매 승리",
+            "1회만: 첫 승리에 첫 승리 보상, 이후 승리에는 반복 보상 지급\n매 승리: 모든 승리에 첫 승리 보상 지급 (반복 보상은 사용 안 함)") {
+            draft.addProperty("rewardOnce", !once); rebuildWidgets()
+        })
+        for (repeat in listOf(false, true)) {
+            val kind = if (repeat) "반복 승리" else "첫 승리"
+            section(if (repeat) "반복 승리 보상${if (once) "" else " §7(매 승리 모드에서는 사용 안 함)"}" else "첫 승리 보상")
+            cells(Cell("$kind Minecraft 경험치 (0~10000)", draft, if (repeat) "repeatExperience" else "experience", 10))
+            val items = array(draft, if (repeat) "repeatRewards" else "rewards")
+            for (i in 0 until items.size()) {
+                val reward = items[i].asJsonObject
+                cells(Cell("아이템 ${i + 1} · ID", reward, "item", 128), Cell("수량 (1~64)", reward, "count", 2)) { items.remove(i); rebuildWidgets() }
+            }
+            val commands = array(draft, if (repeat) "repeatRewardCommands" else "rewardCommands")
+            for (i in 0 until commands.size()) listItem("명령어 ${i + 1} ({player}=이름, {uuid}, 서버 권한 실행)", commands, i, 256, true)
+            buttons(
+                Btn("+ 아이템 (${items.size()}/16)", active = items.size() < 16) { items.add(gson.toJsonTree(TrainerReward())); rebuildWidgets() },
+                Btn("+ 명령어 (${commands.size()}/8)", active = commands.size() < 8) { commands.add("give {player} minecraft:emerald 1"); rebuildWidgets() },
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
     private fun changeParty(change: (JsonArray) -> Unit) {
-        flushLists(); adapters.clear()
-        change(draft.getAsJsonArray("party"))
+        change(draft.getAsJsonArray("party") ?: JsonArray().also { draft.add("party", it) })
         message = "파티 초안을 변경했습니다. 저장을 눌러 반영하세요."
         rebuildWidgets()
     }
     private fun pickSample(index: Int?) {
-        flushLists(); adapters.clear()
         com.wagyumon.client.samples.PokemonSampleScreen.pick(this) { id ->
             changeParty { party ->
-                val reference = com.google.gson.JsonPrimitive(TrainerParty.SAMPLE_PREFIX + id)
+                val reference = TrainerParty.SAMPLE_PREFIX + id
                 if (index == null) {
-                    if (party.size() < 6) { party.add(reference); page = party.size() - 1 }
+                    if (party.size() < 6) party.add(reference)
                 } else if (index in 0 until party.size()) {
                     // Replacing the Pokémon keeps the slot's size setting.
-                    party.set(index, com.google.gson.JsonPrimitive(TrainerParty.join(reference.asString, TrainerParty.split(party[index].asString).second)))
+                    party.set(index, JsonPrimitive(TrainerParty.join(reference, TrainerParty.split(party[index].asString).second)))
                 }
             }
         }
     }
-    private fun initPartySlot(x: Int, contentW: Int) {
-        val party = draft.getAsJsonArray("party")
-        if (party.size() == 0) {
-            labels += Triple("샘플 또는 직접 입력으로 포켓몬을 추가하세요.", x, top + 83)
-            return
-        }
-        val index = page
-        val value = party[index].asString
-        labels += Triple("파티 ${index + 1}/${party.size()} · ${if (value.startsWith(TrainerParty.SAMPLE_PREFIX)) "샘플 참조" else "속성 직접 입력"}", x, top + 82)
-        // The entry and its size suffix are edited separately; each responder re-joins with the other's current value.
-        val (base, scale) = TrainerParty.split(value)
-        val box = addRenderableWidget(EditBox(font, x, top + 93, contentW, 18, Component.literal("포켓몬 속성 또는 @sample:ID")))
-        box.setMaxLength(2000); box.value = base; box.setEditable(!waiting)
-        box.setResponder { party.set(index, com.google.gson.JsonPrimitive(TrainerParty.join(it, TrainerParty.split(party[index].asString).second))) }
-        labels += Triple("크기 배율 (${TrainerParty.MIN_SCALE}~${TrainerParty.MAX_SCALE}, 빈칸: 기본 크기)", x, top + 145)
-        val scaleBox = addRenderableWidget(EditBox(font, x, top + 156, contentW / 3, 18, Component.literal("크기 배율")))
-        scaleBox.setMaxLength(8); scaleBox.value = scale.orEmpty(); scaleBox.setEditable(!waiting)
-        scaleBox.setHint(Component.literal("예: 1.2"))
-        scaleBox.setResponder { party.set(index, com.google.gson.JsonPrimitive(TrainerParty.join(TrainerParty.split(party[index].asString).first, it))) }
-        val quarter = contentW / 4
-        button("샘플 선택", x, top + 119, quarter - 2) { pickSample(index) }.active = !waiting
-        button("앞으로", x + quarter, top + 119, quarter - 2) {
-            changeParty { val selected = it[index]; it.set(index, it[index - 1]); it.set(index - 1, selected); page-- }
-        }.active = !waiting && index > 0
-        button("뒤로", x + quarter * 2, top + 119, quarter - 2) {
-            changeParty { val selected = it[index]; it.set(index, it[index + 1]); it.set(index + 1, selected); page++ }
-        }.active = !waiting && index + 1 < party.size()
-        button("제거", x + quarter * 3, top + 119, quarter - 2) {
-            changeParty { it.remove(index) }
-        }.active = !waiting && party.size() > 1
-    }
     private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.ThemedEditor {
         private var query = ""
-        private var musicPage = 0
+        private val scroll = EditorScroll(23)
         override fun init() {
             val w = minOf(width - 24, 440)
             val x = (width - w) / 2
@@ -408,7 +428,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             search.setMaxLength(64); search.value = query
             search.setHint(Component.literal("곡명 / ID 검색"))
             // Refresh only results so typing retains focus and cursor position.
-            search.setResponder { query = it; musicPage = 0; results() }
+            search.setResponder { query = it; scroll.reset(); results() }
             results()
         }
         private val resultButtons = mutableListOf<Button>()
@@ -417,21 +437,22 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             val w = minOf(width - 24, 440); val x = (width - w) / 2
             fun choice(label: String, y: Int, action: () -> Unit): Button {
                 val b = addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(label, w - 12))) { action() }.bounds(x, y, w, 20).build())
-                b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(label))
+                b.tooltip = Tooltip.create(Component.literal(label))
                 resultButtons.add(b); return b
             }
             val defaultName = view.music.firstOrNull { it.id == view.defaultMusic }?.title ?: view.defaultMusic.ifEmpty { "미지정" }
             choice("공통 배틀 곡 사용: $defaultName", 55) { select("") }
-            val matches = view.music.filter { it.id.contains(query, true) || it.title.contains(query, true) }
-            val rows = ((height - 154) / 23).coerceAtLeast(1)
-            val pages = ((matches.size + rows - 1) / rows).coerceAtLeast(1)
-            musicPage = musicPage.coerceIn(0, pages - 1)
-            matches.drop(musicPage * rows).take(rows).forEachIndexed { i, track ->
-                choice("${if (draft["battleMusic"].asString == track.id) "✓ " else ""}${track.title} · ${track.id}", 80 + i * 23) { select(track.id) }
+            scroll.begin(x, 80, w - 8, height - 28)
+            view.music.filter { it.id.contains(query, true) || it.title.contains(query, true) }.forEach { track ->
+                val y = scroll.row(20, 3) ?: return@forEach
+                choice("${if (draft.get("battleMusic")?.asString == track.id) "✓ " else ""}${track.title} · ${track.id}", y) { select(track.id) }
             }
-            choice("이전 페이지 (${musicPage + 1}/$pages)", height - 68) { musicPage--; results() }.active = musicPage > 0
-            choice("다음 페이지", height - 45) { musicPage++; results() }.active = musicPage + 1 < pages
-            choice("취소 · 돌아가기", height - 22) { onClose() }
+            choice("취소 · 돌아가기", height - 24) { onClose() }
+            if (scroll.finish()) results()
+        }
+        override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+            if (scroll.contains(mouseX, mouseY) && scroll.scroll(scrollY)) { results(); return true }
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
         }
         private fun select(id: String) {
             draft.addProperty("battleMusic", id)
@@ -443,43 +464,33 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             super.renderBackground(g, mx, my, delta)
             val w = minOf(width - 24, 440)
-            com.wagyumon.client.editor.EditorTheme.frame(g, (width - w) / 2 - 6, 4, (width + w) / 2 + 6, height - 1)
+            EditorTheme.frame(g, (width - w) / 2 - 6, 4, (width + w) / 2 + 6, height - 1)
         }
         override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             super.render(g, mx, my, delta)
             g.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF)
+            scroll.renderBar(g)
             if (view.music.isEmpty()) g.drawCenteredString(font, "등록된 곡이 없습니다. 음악 설정을 먼저 등록·리로드하세요.", width / 2, 85, 0xFFDD99)
         }
     }
-    private fun listAdapter(list: JsonArray): JsonObject = JsonObject().also { obj ->
-        list.forEachIndexed { index, element -> obj.add("$index", element) }; adapters += list to obj
-    }
-    private fun flushLists() {
-        adapters.forEach { (list, values) -> values.entrySet().forEach { (key, value) ->
-            val index = key.toInt(); if (index < list.size()) list.set(index, value)
-        } }
-    }
     private fun discard(action: () -> Unit) {
-        flushLists()
         if (draft.toString() == baseline) action() else minecraft?.setScreen(ConfirmScreen({ yes ->
             if (yes) action() else minecraft?.setScreen(this)
         }, Component.literal("변경사항 버리기"), Component.literal("저장하지 않은 변경사항을 버릴까요?")))
     }
     /** Copy the current draft into a new, unsaved trainer; the server assigns nothing until a new ID is saved. */
     private fun duplicate() {
-        flushLists(); adapters.clear()
         draft = draft.deepCopy().apply { addProperty("id", "") }
         view = view.copy(originalId = "")
-        tab = 0; page = 0
+        tab = 0; content.reset()
         message = "복제한 새 트레이너 초안입니다. 새 ID를 입력하고 저장하세요. (월드에 배치된 NPC는 복제되지 않습니다)"
         rebuildWidgets()
     }
     /** Replace every field except this trainer's ID with the preset's values. Not saved until 저장. */
     private fun applyPreset(trainer: JsonObject, note: String) {
-        adapters.clear()
         val merged = trainer.deepCopy().apply { add("id", draft.get("id")) }
         draft = gson.toJsonTree(gson.fromJson(merged, TrainerDefinition::class.java)).asJsonObject
-        page = 0
+        content.reset()
         message = note
     }
     private fun request(id: String) = discard {
@@ -489,7 +500,6 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         } else message = "서버가 편집 화면을 지원하지 않습니다."
     }
     private fun save() {
-        flushLists()
         try {
             val parsed = gson.fromJson(draft, TrainerDefinition::class.java)
             val json = gson.toJson(parsed)
@@ -502,7 +512,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     fun accept(next: TrainerEditorView) {
         waiting = false
         if (next.result != "error") {
-            adapters.clear(); view = next; draft = gson.toJsonTree(next.draft).asJsonObject; baseline = draft.toString()
+            if (next.originalId != view.originalId) content.reset()
+            view = next; draft = gson.toJsonTree(next.draft).asJsonObject; baseline = draft.toString()
         }
         message = next.message
         rebuildWidgets()
@@ -510,16 +521,41 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     override fun tick() { if (waiting && ++waitTicks > 200) { waiting = false; message = "응답 대기 시간 초과. 다시 불러와 저장 여부를 확인하세요."; rebuildWidgets() } }
     override fun onClose() { if (!waiting) discard { minecraft?.setScreen(null) } }
     override fun isPauseScreen() = false
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        val target = when {
+            content.contains(mouseX, mouseY) -> content
+            list.contains(mouseX, mouseY) -> list
+            else -> return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        }
+        if (target.scroll(scrollY)) rebuildWidgets()
+        return true
+    }
+
+    // ------------------------------------------------------------------ drawing
+
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.renderBackground(g, mouseX, mouseY, partialTick)
-        com.wagyumon.client.editor.EditorTheme.frame(g, left - 4, top - 4, left + panelW + 4, top + panelH + 4)
+        EditorTheme.frame(g, left, top, left + panelW, top + panelH)
+        val bodyTop = top + EditorTheme.HEADER_HEIGHT + 5
+        EditorTheme.inset(g, left + 3, bodyTop, left + sidebar + 9, top + panelH - 30)
     }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawString(font, "트레이너 편집 · ${view.originalId.ifEmpty { "새 트레이너" }}", left + 8, top + 5, 0xFFFFFF, false)
-        labels.forEach { (label, x, y) -> g.drawString(font, font.plainSubstrByWidth(label, panelW - 145), x, y, 0xBBD0DE, false) }
-        g.drawString(font, font.plainSubstrByWidth(message, panelW - 154), left + 10, top + panelH - 21, 0xE7C48C, false)
-        if (mouseY in top + panelH - 29..top + panelH - 8 && mouseX < left + panelW - 140)
+        val changed = if (draft.toString() != baseline) " §6● 저장 안 됨" else ""
+        g.drawString(font, font.plainSubstrByWidth("트레이너 편집 · ${view.originalId.ifEmpty { "새 트레이너" }}", panelW - 120) + changed, left + 10, top + 6, 0xFFFFFF, false)
+        labels.forEach { l ->
+            if (l.header) {
+                EditorTheme.accentMark(g, l.x, l.y - 1, 9)
+                g.drawString(font, font.plainSubstrByWidth(l.text, l.width - 6), l.x + 5, l.y, EditorTheme.TEXT, false)
+                g.fill(l.x + 5 + minOf(font.width(l.text), l.width - 6) + 4, l.y + 4, l.x + l.width, l.y + 5, EditorTheme.DIVIDER)
+            } else g.drawString(font, font.plainSubstrByWidth(l.text, l.width), l.x, l.y, 0xBBD0DE, false)
+        }
+        content.renderBar(g)
+        list.renderBar(g)
+        val messageW = panelW - 200
+        g.drawString(font, font.plainSubstrByWidth(message, messageW), left + 8, top + panelH - 18, 0xE7C48C, false)
+        if (mouseY in top + panelH - 24..top + panelH - 4 && mouseX in left..left + messageW && font.width(message) > messageW)
             g.renderTooltip(font, font.split(Component.literal(message), minOf(360, width - 20)), mouseX, mouseY)
     }
 }

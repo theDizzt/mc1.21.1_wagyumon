@@ -1,5 +1,8 @@
 package com.wagyumon.client.editor
 
+import com.cobblemon.mod.common.api.pokemon.Natures
+import com.cobblemon.mod.common.api.pokemon.stats.Stat
+import com.cobblemon.mod.common.api.pokemon.stats.Stats
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.editor.EditorApplyPayload
 import com.wagyumon.feature.editor.EditorDetailPayload
@@ -8,12 +11,14 @@ import com.wagyumon.feature.editor.EditorOpenPayload
 import com.wagyumon.feature.editor.EditorSelectPayload
 import com.wagyumon.feature.editor.PokemonSpec
 import com.wagyumon.feature.editor.SpecOptions
+import com.wagyumon.feature.editor.StatCalc
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 import java.util.UUID
 import kotlin.math.sign
 
@@ -83,12 +88,21 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     private fun entries(): List<EditorEntry> = data.entries.filter { it.box == source }.sortedBy { it.slot }
 
-    /** 능력치 탭에서 노력치 합계를 그릴 위치 (능력치 탭이 아니면 null). */
+    /** 오른쪽 상세 영역: 카테고리별로 한 열에 쌓고 넘치면 스크롤한다. */
+    private val detail = EditorScroll()
+    private val sections = ArrayList<Triple<String, Int, Int>>()
+    /** 실시간으로 다시 그리는 줄: 노력치 합계, 능력치 미리보기 (보이지 않으면 null). */
     private var evTotalPos: Pair<Int, Int>? = null
+    private var statColumns: List<Int> = emptyList()
+    private val statRows = ArrayList<Pair<Int, Int>>()
+    private var statSummaryY: Int? = null
 
     override fun init() {
         labels.clear()
+        sections.clear()
+        statRows.clear()
         evTotalPos = null
+        statSummaryY = null
         initList()
         initDetail()
     }
@@ -128,6 +142,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     }
 
     private fun select(entry: EditorEntry) {
+        if (entry.uuid != selected) detail.reset()
         selected = entry.uuid
         spec = null
         options = null
@@ -138,6 +153,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         rebuildWidgets()
     }
 
+    private val contentW get() = rightWidth - 10
+    private val fieldX get() = rightX + LABEL_W
+    private val fieldW get() = (contentW - LABEL_W).coerceAtLeast(40)
+
     private fun initDetail() {
         val x = rightX
         val bottom = height - 26
@@ -147,20 +166,21 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         val opts = options ?: return
 
         val tabNames = listOf("능력치", "기술", "외형", "기타")
-        val tabWidth = ((rightWidth - 6) / tabNames.size).coerceAtMost(80)
+        val tabWidth = ((contentW - 6) / tabNames.size).coerceAtMost(80)
         tabNames.forEachIndexed { i, name ->
             addRenderableWidget(Button.builder(Component.literal(if (i == tab) "§e$name" else name)) {
                 tab = i
+                detail.reset()
                 rebuildWidgets()
             }.bounds(x + i * (tabWidth + 2), 22, tabWidth, 20).build())
         }
 
-        val top = 50
+        detail.begin(x, 48, contentW, height - 46)
         when (tab) {
-            0 -> initStatsTab(d, opts, x, top)
-            1 -> initMovesTab(d, opts, x, top)
-            2 -> initLooksTab(d, opts, x, top)
-            else -> initMiscTab(d, x, top)
+            0 -> initStatsTab(d, opts)
+            1 -> initMovesTab(d, opts)
+            2 -> initLooksTab(d, opts)
+            else -> initMiscTab(d)
         }
 
         addRenderableWidget(Button.builder(Component.literal("적용")) { applyDraft() }
@@ -171,142 +191,159 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             statusOk = true
             rebuildWidgets()
         }.bounds(x + 74, bottom, 70, 20).build())
+        if (detail.finish()) rebuildWidgets()
     }
 
-    // --- 탭: 능력치
-    private fun initStatsTab(d: Draft, opts: SpecOptions, x: Int, top: Int) {
-        val labelW = 56
-        var y = top
-        label("레벨", x, y)
-        numberBox(x + labelW, y, 40, d.level) { d.level = it }
-        y += 24
-        label("성격", x, y)
-        picker(x + labelW, y, 160, EditorOptions.natureName(d.nature)) {
-            open("성격", EditorOptions.natures, d.nature) { d.nature = it }
-        }
-        y += 24
-        label("민트 성격", x, y)
-        picker(x + labelW, y, 160, EditorOptions.natureName(d.mintedNature)) {
-            open("민트 성격 (능력치 보정만 바꿈)", listOf(EditorOptions.NONE) + EditorOptions.natures, d.mintedNature) { d.mintedNature = it }
-        }
-        y += 24
-        label("특성", x, y)
-        val hidden = if (d.ability in opts.hiddenAbilities) " §7(숨겨진 특성)" else ""
-        val foreign = if (d.ability !in opts.abilities) " §c(이 종 특성 아님)" else ""
-        picker(x + labelW, y, 220, EditorOptions.abilityName(d.ability) + hidden + foreign) {
-            open("특성", EditorOptions.abilities(), d.ability, opts.abilities.toSet(), "이 종의 특성만") { d.ability = it }
-        }
-        y += 30
+    private fun section(title: String) {
+        detail.space(4)
+        detail.row(12, 3)?.let { sections += Triple(title, rightX, it + 2) }
+    }
 
-        val statNames = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
-        val boxW = 34
-        statNames.forEachIndexed { i, name -> label(name, x + labelW + i * (boxW + 4) + 2, y) }
-        y += 12
-        label("개체값", x, y)
-        statNames.indices.forEach { i -> numberBox(x + labelW + i * (boxW + 4), y, boxW, d.ivs[i]) { d.ivs[i] = it } }
-        y += 24
-        label("노력치", x, y)
-        statNames.indices.forEach { i -> numberBox(x + labelW + i * (boxW + 4), y, boxW, d.evs[i]) { d.evs[i] = it } }
-        addRenderableWidget(Button.builder(Component.literal("개체값 최대")) {
-            d.ivs.indices.forEach { d.ivs[it] = "31" }
-            rebuildWidgets()
-        }.bounds(x + labelW, y + 24, 80, 18).build())
-        evTotalPos = (x + labelW + 90) to (y + 29)
+    /** 왼쪽에 이름표가 붙는 한 줄. 보이지 않으면 [content] 를 부르지 않는다. */
+    private fun line(label: String, content: (y: Int) -> Unit) {
+        val y = detail.row(20) ?: return
+        label(label, rightX, y)
+        content(y)
+    }
+
+    private fun boxWidth() = (fieldW / 6 - 4).coerceIn(22, 40)
+    private fun column(i: Int) = fieldX + i * (boxWidth() + 4)
+
+    // --- 탭: 능력치
+    private fun initStatsTab(d: Draft, opts: SpecOptions) {
+        section("기본")
+        line("레벨") { y -> numberBox(fieldX, y, 40, d.level) { d.level = it } }
+        line("성격") { y ->
+            picker(fieldX, y, minOf(160, fieldW), EditorOptions.natureName(d.nature)) {
+                open("성격", EditorOptions.natures, d.nature) { d.nature = it }
+            }
+        }
+        line("민트 성격") { y ->
+            picker(fieldX, y, minOf(160, fieldW), EditorOptions.natureName(d.mintedNature)) {
+                open("민트 성격 (능력치 보정만 바꿈)", listOf(EditorOptions.NONE) + EditorOptions.natures, d.mintedNature) { d.mintedNature = it }
+            }
+        }
+        line("특성") { y ->
+            val hidden = if (d.ability in opts.hiddenAbilities) " §7(숨겨진 특성)" else ""
+            val foreign = if (d.ability !in opts.abilities) " §c(이 종 특성 아님)" else ""
+            picker(fieldX, y, minOf(240, fieldW), EditorOptions.abilityName(d.ability) + hidden + foreign) {
+                open("특성", EditorOptions.abilities(), d.ability, opts.abilities.toSet(), "이 종의 특성만") { d.ability = it }
+            }
+        }
+
+        section("개체값 · 노력치")
+        val boxW = boxWidth()
+        detail.row(10, 2)?.let { y -> STAT_NAMES.forEachIndexed { i, name -> labels += Triple(name, column(i) + 2, y) } }
+        line("개체값") { y -> d.ivs.indices.forEach { i -> numberBox(column(i), y, boxW, d.ivs[i]) { d.ivs[i] = it } } }
+        line("노력치") { y -> d.evs.indices.forEach { i -> numberBox(column(i), y, boxW, d.evs[i]) { d.evs[i] = it } } }
+        detail.row(18)?.let { y ->
+            addRenderableWidget(Button.builder(Component.literal("개체값 최대")) {
+                d.ivs.indices.forEach { d.ivs[it] = "31" }
+                rebuildWidgets()
+            }.bounds(fieldX, y, 80, 18).build())
+            evTotalPos = (fieldX + 88) to (y + 5)
+        }
+
+        // 숫자는 render 에서 초안 값으로 매번 다시 계산한다 (입력하는 동안 바로 반영).
+        section("능력치 미리보기")
+        statColumns = (0 until 6).map(::column)
+        detail.row(10, 2)?.let { y -> STAT_NAMES.forEachIndexed { i, name -> labels += Triple(name, column(i) + 2, y) } }
+        listOf("종족값", "실능치", "Lv.50").forEachIndexed { kind, name ->
+            detail.row(10, 3)?.let { y -> label(name, rightX, y - 6); statRows += kind to y }
+        }
+        detail.row(10, 4)?.let { statSummaryY = it }
     }
 
     // --- 탭: 기술
-    private fun initMovesTab(d: Draft, opts: SpecOptions, x: Int, top: Int) {
+    private fun initMovesTab(d: Draft, opts: SpecOptions) {
         val legal = opts.legalMoves.toSet()
         d.moves.indices.forEach { i ->
-            val y = top + i * 26
-            label("기술 ${i + 1}", x, y)
-            val name = d.moves[i]
-            val mark = when {
-                name.isEmpty() -> ""
-                name in legal -> " §7(배울 수 있음)"
-                else -> " §6(이 종이 배우지 않는 기술)"
-            }
-            picker(x + 56, y, 240, EditorOptions.moveName(name) + mark) {
-                open("기술 ${i + 1}", listOf(EditorOptions.NONE) + EditorOptions.moves(), name, legal, "배울 수 있는 기술만") { d.moves[i] = it }
+            line("기술 ${i + 1}") { y ->
+                val name = d.moves[i]
+                val mark = when {
+                    name.isEmpty() -> ""
+                    name in legal -> " §7(배울 수 있음)"
+                    else -> " §6(이 종이 배우지 않는 기술)"
+                }
+                picker(fieldX, y, minOf(240, fieldW), EditorOptions.moveName(name) + mark) {
+                    open("기술 ${i + 1}", listOf(EditorOptions.NONE) + EditorOptions.moves(), name, legal, "배울 수 있는 기술만") { d.moves[i] = it }
+                }
             }
         }
         // 배울 수 있는 기술 중에서 겹치지 않게 무작위로 채운다 (적용 전까지는 초안만 바뀜).
-        addRenderableWidget(Button.builder(Component.literal("랜덤 배치")) {
-            val picks = opts.legalMoves.distinct().shuffled()
-            if (picks.isEmpty()) {
-                status = "이 종이 배울 수 있는 기술이 없습니다."
-                statusOk = false
-            } else {
-                d.moves.indices.forEach { d.moves[it] = picks.getOrElse(it) { "" } }
-                status = "배울 수 있는 기술로 무작위 배치했습니다. 적용을 눌러 저장하세요."
-                statusOk = true
-            }
-            rebuildWidgets()
-        }.bounds(x + 56, top + d.moves.size * 26, 80, 20).build())
+        detail.row(20)?.let { y ->
+            addRenderableWidget(Button.builder(Component.literal("랜덤 배치")) {
+                val picks = opts.legalMoves.distinct().shuffled()
+                if (picks.isEmpty()) {
+                    status = "이 종이 배울 수 있는 기술이 없습니다."
+                    statusOk = false
+                } else {
+                    d.moves.indices.forEach { d.moves[it] = picks.getOrElse(it) { "" } }
+                    status = "배울 수 있는 기술로 무작위 배치했습니다. 적용을 눌러 저장하세요."
+                    statusOk = true
+                }
+                rebuildWidgets()
+            }.bounds(fieldX, y, 80, 20).build())
+        }
     }
 
     // --- 탭: 외형·정체성
-    private fun initLooksTab(d: Draft, opts: SpecOptions, x: Int, top: Int) {
-        val labelW = 56
-        var y = top
-        label("색이 다름", x, y)
-        addRenderableWidget(Button.builder(Component.literal(if (d.shiny) "§d예 ✦" else "아니오")) {
-            d.shiny = !d.shiny
-            rebuildWidgets()
-        }.bounds(x + labelW, y - 4, 80, 20).build())
-        y += 24
-        label("성별", x, y)
-        picker(x + labelW, y, 120, EditorOptions.genderName(d.gender)) {
-            open("성별", opts.genders.map { Option(it, EditorOptions.genderName(it)) }, d.gender) { d.gender = it }
+    private fun initLooksTab(d: Draft, opts: SpecOptions) {
+        line("색이 다름") { y ->
+            addRenderableWidget(Button.builder(Component.literal(if (d.shiny) "§d예 ✦" else "아니오")) {
+                d.shiny = !d.shiny
+                rebuildWidgets()
+            }.bounds(fieldX, y, 80, 20).build())
         }
-        y += 24
-        label("폼", x, y)
-        picker(x + labelW, y, 160, d.form) {
-            open("폼", opts.forms.map { Option(it, it) }, d.form) { d.form = it }
+        line("성별") { y ->
+            picker(fieldX, y, minOf(120, fieldW), EditorOptions.genderName(d.gender)) {
+                open("성별", opts.genders.map { Option(it, EditorOptions.genderName(it)) }, d.gender) { d.gender = it }
+            }
         }
-        y += 24
-        label("별명", x, y)
-        textBox(x + labelW, y, 160, d.nickname, 32, "비우면 별명 없음") { d.nickname = it }
-        y += 24
-        label("볼", x, y)
-        picker(x + labelW, y, 160, EditorOptions.ballName(d.ball)) {
-            open("포획한 볼", EditorOptions.balls(), d.ball) { d.ball = it }
+        line("폼") { y ->
+            picker(fieldX, y, minOf(160, fieldW), d.form) {
+                open("폼", opts.forms.map { Option(it, it) }, d.form) { d.form = it }
+            }
+        }
+        line("별명") { y -> textBox(fieldX, y, minOf(160, fieldW), d.nickname, 32, "비우면 별명 없음") { d.nickname = it } }
+        line("볼") { y ->
+            picker(fieldX, y, minOf(160, fieldW), EditorOptions.ballName(d.ball)) {
+                open("포획한 볼", EditorOptions.balls(), d.ball) { d.ball = it }
+            }
         }
     }
 
     // --- 탭: 기타
-    private fun initMiscTab(d: Draft, x: Int, top: Int) {
-        val labelW = 56
-        var y = top
-        label("지닌 물건", x, y)
-        picker(x + labelW, y, 200, EditorOptions.itemName(d.heldItem)) {
-            open("지닌 물건", listOf(EditorOptions.NONE) + EditorOptions.items(), d.heldItem) { d.heldItem = it }
+    private fun initMiscTab(d: Draft) {
+        line("지닌 물건") { y ->
+            picker(fieldX, y, minOf(200, fieldW), EditorOptions.itemName(d.heldItem)) {
+                open("지닌 물건", listOf(EditorOptions.NONE) + EditorOptions.items(), d.heldItem) { d.heldItem = it }
+            }
         }
-        y += 24
-        label("친밀도", x, y)
-        numberBox(x + labelW, y, 40, d.friendship) { d.friendship = it }
-        y += 24
-        label("테라 타입", x, y)
-        picker(x + labelW, y, 120, EditorOptions.teraName(d.teraType)) {
-            open("테라 타입", EditorOptions.teraTypes(), d.teraType) { d.teraType = it }
+        line("친밀도") { y -> numberBox(fieldX, y, 40, d.friendship) { d.friendship = it } }
+        line("테라 타입") { y ->
+            picker(fieldX, y, minOf(120, fieldW), EditorOptions.teraName(d.teraType)) {
+                open("테라 타입", EditorOptions.teraTypes(), d.teraType) { d.teraType = it }
+            }
         }
-        y += 24
-        label("어버이", x, y)
-        textBox(x + labelW, y, 160, d.originalTrainer, 32, "접속 중인 플레이어 이름 또는 임의 이름") { d.originalTrainer = it }
+        line("어버이") { y -> textBox(fieldX, y, minOf(160, fieldW), d.originalTrainer, 32, "접속 중인 플레이어 이름 또는 임의 이름") { d.originalTrainer = it } }
     }
 
     // ------------------------------------------------------------------ 위젯 도우미
 
     private fun label(text: String, x: Int, y: Int) {
-        labels += Triple(text, x, y + 4)
+        labels += Triple(text, x, y + 6)
     }
 
     private fun picker(x: Int, y: Int, w: Int, text: String, onPress: () -> Unit) {
-        addRenderableWidget(Button.builder(Component.literal(text)) { onPress() }.bounds(x, y - 4, w, 20).build())
+        val shown = font.plainSubstrByWidth(text, w - 8)
+        val button = Button.builder(Component.literal(shown)) { onPress() }.bounds(x, y, w, 20).build()
+        if (shown != text) button.setTooltip(Tooltip.create(Component.literal(text)))
+        addRenderableWidget(button)
     }
 
     private fun numberBox(x: Int, y: Int, w: Int, value: String, onChange: (String) -> Unit) {
-        val box = EditBox(font, x, y - 3, w, 18, Component.empty())
+        val box = EditBox(font, x, y + 1, w, 18, Component.empty())
         box.setMaxLength(4)
         box.setFilter { it.all(Char::isDigit) }
         box.value = value
@@ -315,7 +352,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     }
 
     private fun textBox(x: Int, y: Int, w: Int, value: String, max: Int, hint: String, onChange: (String) -> Unit) {
-        val box = EditBox(font, x, y - 3, w, 18, Component.empty())
+        val box = EditBox(font, x, y + 1, w, 18, Component.empty())
         box.setMaxLength(max)
         box.value = value
         box.setHint(Component.literal("§7$hint"))
@@ -347,7 +384,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     // ------------------------------------------------------------------ 그리기·입력
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        com.wagyumon.client.editor.EditorTheme.split(g, width, height, leftWidth + 9)
+        EditorTheme.split(g, width, height, leftWidth + 9)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -365,12 +402,59 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                 val color = if (total > 510) "§c" else "§7"
                 graphics.drawString(font, "${color}노력치 합계 $total / 510", totalPos.first, totalPos.second, 0xFFFFFF)
             }
+            if (d != null && tab == 0) renderStats(graphics, s, d)
             if (d != null && d.toSpec(s.species) != s) {
-                graphics.drawString(font, "§6● 적용하지 않은 변경이 있습니다", rightX + 150, height - 20, 0xFFFFFF)
+                val x = rightX + 150
+                graphics.drawString(font, font.plainSubstrByWidth("§6● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFFFFF)
             }
         }
+        sections.forEach { (title, x, y) ->
+            EditorTheme.accentMark(graphics, x, y - 1, 9)
+            graphics.drawString(font, title, x + 5, y, EditorTheme.TEXT, false)
+            graphics.fill(x + 9 + font.width(title), y + 4, x + contentW, y + 5, EditorTheme.DIVIDER)
+        }
         labels.forEach { (text, x, y) -> graphics.drawString(font, text, x, y, 0xD0D0D0) }
+        detail.renderBar(graphics)
         graphics.drawString(font, (if (statusOk) "§a" else "§c") + status, rightX, height - 40, 0xFFFFFF)
+    }
+
+    /** 종족값 / 현재 레벨 실능치 / 50레벨 기준 능력치. 초안의 레벨·개체값·노력치·성격(민트 우선)·폼으로 계산한다. */
+    private fun renderStats(g: GuiGraphics, s: PokemonSpec, d: Draft) {
+        if (statRows.isEmpty() && statSummaryY == null) return
+        val base = options?.let { o -> o.formStats.getOrNull(o.forms.indexOf(d.form)) ?: o.formStats.getOrNull(o.forms.indexOf(s.form)) }
+        if (base == null || base.size != 6) {
+            statSummaryY?.let { g.drawString(font, "§7이 폼의 종족값 정보가 없습니다 (서버와 모드 버전을 맞춰 주세요).", rightX, it, 0xFFFFFF) }
+            return
+        }
+        val nature = (d.mintedNature.ifEmpty { d.nature }).let { id -> ResourceLocation.tryParse(id)?.let { Natures.getNature(it) } }
+        val raised = nature?.increasedStat?.let { STATS.indexOf(it) }?.takeIf { it >= 0 }
+        val lowered = nature?.decreasedStat?.let { STATS.indexOf(it) }?.takeIf { it >= 0 }
+        val ivs = d.ivs.map { it.toIntOrNull() ?: 0 }
+        val evs = d.evs.map { it.toIntOrNull() ?: 0 }
+        val level = (d.level.toIntOrNull() ?: 1).coerceIn(1, 100)
+        val single = s.species.substringAfter(':') == "shedinja"
+        val values = listOf(
+            base,
+            StatCalc.stats(base, ivs, evs, level, raised, lowered, single),
+            StatCalc.stats(base, ivs, evs, 50, raised, lowered, single),
+        )
+        statRows.forEach { (kind, y) ->
+            values[kind].forEachIndexed { i, value ->
+                val color = when {
+                    kind == 0 || raised == lowered -> 0xE6EBF1
+                    i == raised -> 0xFF8A80
+                    i == lowered -> 0x82B1FF
+                    else -> 0xE6EBF1
+                }
+                g.drawString(font, value.toString(), statColumns[i] + 2, y, color, false)
+            }
+        }
+        statSummaryY?.let { y ->
+            val effect = if (raised == null || raised == lowered) "무보정"
+                else "${STAT_NAMES[raised]}↑ ${lowered?.let { STAT_NAMES[it] } ?: ""}↓"
+            val text = "§7종족값 합계 ${base.sum()} · 실능치는 Lv.$level · 성격 $effect${if (d.mintedNature.isNotEmpty()) " (민트)" else ""}"
+            g.drawString(font, font.plainSubstrByWidth(text, contentW), rightX, y, 0xFFFFFF)
+        }
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
@@ -379,10 +463,20 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             rebuildWidgets()
             return true
         }
+        if (detail.contains(mouseX, mouseY)) {
+            if (detail.scroll(scrollY)) rebuildWidgets()
+            return true
+        }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
     }
 
     override fun isPauseScreen() = false
+
+    private companion object {
+        const val LABEL_W = 60
+        val STAT_NAMES = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
+        val STATS: List<Stat> = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
+    }
 
     /** 화면에서 고치는 중인 값. 숫자 칸은 입력 중 빈 칸을 허용하려고 문자열로 들고 있다. */
     private class Draft(spec: PokemonSpec) {
