@@ -63,6 +63,12 @@ data class TrainerDefinition(
     /** Difficulty: healing items the NPC may use per battle (0 = none) and which Cobblemon bag item. */
     var healItems: Int = 0,
     var healItem: String = "cobblemon:hyper_potion",
+    /** [13] Conditions to challenge this trainer (all must pass). See TrainerEvents. */
+    var requirements: MutableList<NpcCondition> = mutableListOf(),
+    /** Shown when [requirements] fail (empty: list of unmet conditions). */
+    var requirementMessage: String = "",
+    /** [12]·[14] Events: on interact / win / lose, run actions when their conditions pass. */
+    var events: MutableList<NpcEvent> = mutableListOf(),
 ) {
     companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
 }
@@ -124,6 +130,10 @@ object TrainerConfig {
             require(t.healItems in 0..10) { "${t.id}: 회복 아이템 사용 횟수는 0~10" }
             val heal = ResourceLocation.tryParse(t.healItem ?: "")
             require(heal != null && BuiltInRegistries.ITEM.containsKey(heal)) { "${t.id}: 알 수 없는 회복 아이템: ${t.healItem}" }
+            val itemExists = { id: String -> ResourceLocation.tryParse(id)?.let { it != ResourceLocation.withDefaultNamespace("air") && BuiltInRegistries.ITEM.containsKey(it) } == true }
+            TrainerEvents.validateConditions("${t.id} 도전", requireNotNull(t.requirements) { "${t.id}: requirements가 비었습니다." }, itemExists)
+            require((t.requirementMessage ?: "").length <= 512) { "${t.id}: 조건 미충족 대사는 최대 512자" }
+            TrainerEvents.validateEvents(t.id, requireNotNull(t.events) { "${t.id}: events가 비었습니다." }, itemExists)
             for (commands in listOf(t.rewardCommands, t.repeatRewardCommands)) {
                 require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) {
                     "${t.id}: 보상 명령어는 최대 8개, 각 1~256자"

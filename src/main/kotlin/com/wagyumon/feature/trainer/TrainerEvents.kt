@@ -1,0 +1,139 @@
+package com.wagyumon.feature.trainer
+
+/**
+ * [13] 조건, [14] 결과, [12] 이벤트 (1단계). Minecraft 타입 없음: 검사·설명·검증만 하고 단위 테스트한다.
+ *
+ * - 조건 [NpcCondition]: badge(배지 보유) · badge_count(배지 N개 이상) · trainer(트레이너에게 N번 이상 승리) ·
+ *   flag(플래그 값, value 가 비면 "켜짐") · item(아이템 N개 이상 소지). negate 면 반대.
+ * - 결과 [NpcAction]: message(대사) · item(아이템 지급) · command(서버 권한 명령) · flag(플래그 설정, 값 "-" 는 지움) · heal(파티 회복).
+ * - 이벤트 [NpcEvent]: trigger(interact 말 걸기 · win 플레이어 승리 · lose 플레이어 패배) 때 조건이 모두 맞으면 결과를 차례로 실행.
+ *   once 면 플레이어마다 한 번.
+ *
+ * 플래그는 플레이어 데이터의 `custom.<키>` 에 저장해 시스템 기록(trainer.* 등)과 섞이지 않는다.
+ */
+data class NpcCondition(
+    var type: String = "badge",
+    var id: String = "",
+    var value: String = "",
+    var count: Int = 1,
+    var negate: Boolean = false,
+)
+
+data class NpcAction(
+    var type: String = "message",
+    var id: String = "",
+    var value: String = "",
+    var count: Int = 1,
+)
+
+data class NpcEvent(
+    var trigger: String = "interact",
+    var once: Boolean = false,
+    var conditions: MutableList<NpcCondition> = mutableListOf(),
+    var actions: MutableList<NpcAction> = mutableListOf(),
+)
+
+/** 조건 검사에 필요한 플레이어 정보. */
+interface NpcFacts {
+    fun badges(): Set<String>
+    fun trainerWins(id: String): Long
+    /** `custom.<key>` 값, 없으면 null. */
+    fun flag(key: String): String?
+    fun items(id: String): Int
+}
+
+object TrainerEvents {
+    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item")
+    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal")
+    val TRIGGERS = listOf("interact", "win", "lose")
+    val FLAG_KEY = Regex("[a-z0-9_.:-]{1,64}")
+    private val ID = Regex("[a-z0-9_-]{1,48}")
+    const val FLAG_PREFIX = "custom."
+    const val MAX_CONDITIONS = 8
+    const val MAX_ACTIONS = 8
+    const val MAX_EVENTS = 16
+
+    fun test(c: NpcCondition, facts: NpcFacts): Boolean {
+        val result = when (c.type) {
+            "badge" -> c.id in facts.badges()
+            "badge_count" -> facts.badges().size >= c.count
+            "trainer" -> facts.trainerWins(c.id) >= c.count.coerceAtLeast(1)
+            "flag" -> facts.flag(c.id).let { v -> if (c.value.isEmpty()) v != null && v.isNotEmpty() && v != "false" else v == c.value }
+            "item" -> facts.items(c.id) >= c.count
+            else -> false
+        }
+        return result != c.negate
+    }
+
+    /** 맞지 않는 조건들 (모두 맞으면 빈 목록). */
+    fun unmet(conditions: List<NpcCondition>, facts: NpcFacts): List<NpcCondition> = conditions.filterNot { test(it, facts) }
+
+    /** 플레이어에게 보여 줄 조건 설명. [badgeName]·[trainerName]·[itemName] 으로 ID 를 이름으로 바꾼다. */
+    fun describe(
+        c: NpcCondition,
+        badgeName: (String) -> String = { it },
+        trainerName: (String) -> String = { it },
+        itemName: (String) -> String = { it },
+    ): String {
+        val no = c.negate
+        return when (c.type) {
+            "badge" -> "${badgeName(c.id)} ${if (no) "없음" else "보유"}"
+            "badge_count" -> if (no) "배지 ${c.count}개 미만" else "배지 ${c.count}개 이상"
+            "trainer" -> "${trainerName(c.id)}에게 ${if (no) "승리하지 않음" else if (c.count > 1) "${c.count}번 승리" else "승리"}"
+            "flag" -> "진행 조건(${c.id}${if (c.value.isEmpty()) "" else "=${c.value}"}) ${if (no) "아님" else "충족"}"
+            "item" -> "${itemName(c.id)} ${c.count}개 ${if (no) "미만" else "이상"}"
+            else -> c.type
+        }
+    }
+
+    /** 잘못된 값이 있으면 IllegalArgumentException. [itemExists] 는 아이템 ID 확인 (서버에서 레지스트리로). */
+    fun validateConditions(where: String, conditions: List<NpcCondition>, itemExists: (String) -> Boolean) {
+        require(conditions.size <= MAX_CONDITIONS) { "$where: 조건은 최대 $MAX_CONDITIONS 개" }
+        conditions.forEachIndexed { i, c ->
+            val at = "$where 조건 ${i + 1}"
+            require(c.type in CONDITION_TYPES) { "$at: 종류는 ${CONDITION_TYPES.joinToString("/")}" }
+            require(c.count in 0..10000) { "$at: 수량은 0~10000" }
+            require(c.value.length <= 64 && c.value.none { it.isISOControl() }) { "$at: 값은 최대 64자" }
+            when (c.type) {
+                "badge", "trainer" -> require(c.id.matches(ID)) { "$at: ID는 소문자·숫자·_·- 1~48자" }
+                "flag" -> require(c.id.matches(FLAG_KEY)) { "$at: 플래그 키는 소문자·숫자·_.:- 1~64자" }
+                "item" -> require(itemExists(c.id)) { "$at: 알 수 없는 아이템 ${c.id}" }
+            }
+        }
+    }
+
+    fun validateEvents(where: String, events: List<NpcEvent>, itemExists: (String) -> Boolean) {
+        require(events.size <= MAX_EVENTS) { "$where: 이벤트는 최대 $MAX_EVENTS 개" }
+        events.forEachIndexed { i, e ->
+            val at = "$where 이벤트 ${i + 1}"
+            require(e.trigger in TRIGGERS) { "$at: 시점은 ${TRIGGERS.joinToString("/")}" }
+            validateConditions(at, requireNotNull(e.conditions) { "$at: conditions가 비었습니다." }, itemExists)
+            val actions = requireNotNull(e.actions) { "$at: actions가 비었습니다." }
+            require(actions.size <= MAX_ACTIONS) { "$at: 결과는 최대 $MAX_ACTIONS 개" }
+            actions.forEachIndexed { j, a ->
+                val ap = "$at 결과 ${j + 1}"
+                require(a.type in ACTION_TYPES) { "$ap: 종류는 ${ACTION_TYPES.joinToString("/")}" }
+                require(a.value.length <= 512 && a.value.none { it.isISOControl() }) { "$ap: 값은 최대 512자" }
+                when (a.type) {
+                    "message" -> require(a.value.isNotBlank()) { "$ap: 대사를 입력하세요." }
+                    "item" -> require(itemExists(a.id) && a.count in 1..64) { "$ap: 알 수 없는 아이템이거나 수량이 1~64가 아닙니다: ${a.id}" }
+                    "command" -> require(a.value.isNotBlank() && a.value.length <= 256) { "$ap: 명령어는 1~256자" }
+                    "flag" -> require(a.id.matches(FLAG_KEY) && a.value.length <= 64) { "$ap: 플래그 키는 소문자·숫자·_.:- 1~64자, 값은 최대 64자" }
+                }
+            }
+        }
+    }
+
+    /** 플래그 결과 적용: 값이 "-" 이면 지우고, 비어 있으면 "true". */
+    fun applyFlag(flags: MutableMap<String, String>, action: NpcAction) {
+        val key = FLAG_PREFIX + action.id
+        when (action.value) {
+            "-" -> flags.remove(key)
+            "" -> flags[key] = "true"
+            else -> flags[key] = action.value
+        }
+    }
+
+    /** once 이벤트의 실행 기록 키. 이벤트 순서를 바꾸면 기록도 바뀐다. */
+    fun onceKey(trainerId: String, index: Int) = "trainer.$trainerId.event.$index"
+}

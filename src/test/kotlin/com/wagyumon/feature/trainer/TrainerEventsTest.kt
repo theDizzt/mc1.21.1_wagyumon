@@ -1,0 +1,78 @@
+package com.wagyumon.feature.trainer
+
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class TrainerEventsTest {
+    private class Facts(
+        val badgeSet: Set<String> = emptySet(),
+        val wins: Map<String, Long> = emptyMap(),
+        val flags: Map<String, String> = emptyMap(),
+        val inventory: Map<String, Int> = emptyMap(),
+    ) : NpcFacts {
+        override fun badges() = badgeSet
+        override fun trainerWins(id: String) = wins[id] ?: 0L
+        override fun flag(key: String) = flags[key]
+        override fun items(id: String) = inventory[id] ?: 0
+    }
+
+    @Test fun `badge and badge count`() {
+        val f = Facts(badgeSet = setOf("gym_01", "gym_02"))
+        assertTrue(TrainerEvents.test(NpcCondition("badge", "gym_01"), f))
+        assertFalse(TrainerEvents.test(NpcCondition("badge", "gym_03"), f))
+        assertTrue(TrainerEvents.test(NpcCondition("badge", "gym_03", negate = true), f))
+        assertTrue(TrainerEvents.test(NpcCondition("badge_count", count = 2), f))
+        assertFalse(TrainerEvents.test(NpcCondition("badge_count", count = 3), f))
+    }
+
+    @Test fun `trainer wins and items`() {
+        val f = Facts(wins = mapOf("rival" to 2L), inventory = mapOf("minecraft:apple" to 3))
+        assertTrue(TrainerEvents.test(NpcCondition("trainer", "rival", count = 2), f))
+        assertFalse(TrainerEvents.test(NpcCondition("trainer", "rival", count = 3), f))
+        assertTrue(TrainerEvents.test(NpcCondition("trainer", "rival", count = 0), f)) // 0 is treated as 1 win
+        assertFalse(TrainerEvents.test(NpcCondition("trainer", "boss"), f))
+        assertTrue(TrainerEvents.test(NpcCondition("item", "minecraft:apple", count = 3), f))
+        assertFalse(TrainerEvents.test(NpcCondition("item", "minecraft:apple", count = 4), f))
+    }
+
+    @Test fun `flag set, value and false`() {
+        val f = Facts(flags = mapOf("story" to "2", "off" to "false"))
+        assertTrue(TrainerEvents.test(NpcCondition("flag", "story"), f))
+        assertTrue(TrainerEvents.test(NpcCondition("flag", "story", value = "2"), f))
+        assertFalse(TrainerEvents.test(NpcCondition("flag", "story", value = "3"), f))
+        assertFalse(TrainerEvents.test(NpcCondition("flag", "off"), f))
+        assertFalse(TrainerEvents.test(NpcCondition("flag", "missing"), f))
+        assertTrue(TrainerEvents.test(NpcCondition("flag", "missing", negate = true), f))
+    }
+
+    @Test fun `unmet lists failing conditions`() {
+        val conditions = listOf(NpcCondition("badge", "gym_01"), NpcCondition("flag", "story"))
+        assertEquals(listOf(conditions[1]), TrainerEvents.unmet(conditions, Facts(badgeSet = setOf("gym_01"))))
+        assertTrue(TrainerEvents.unmet(emptyList(), Facts()).isEmpty())
+    }
+
+    @Test fun `flag actions set, default true and clear`() {
+        val flags = mutableMapOf<String, String>()
+        TrainerEvents.applyFlag(flags, NpcAction("flag", "story", "2"))
+        assertEquals("2", flags["custom.story"])
+        TrainerEvents.applyFlag(flags, NpcAction("flag", "met"))
+        assertEquals("true", flags["custom.met"])
+        TrainerEvents.applyFlag(flags, NpcAction("flag", "story", "-"))
+        assertNull(flags["custom.story"])
+    }
+
+    @Test fun `validation rejects bad entries`() {
+        val items = { id: String -> id == "minecraft:apple" }
+        TrainerEvents.validateEvents("t", listOf(NpcEvent("win", true, mutableListOf(NpcCondition("item", "minecraft:apple")),
+            mutableListOf(NpcAction("message", value = "안녕"), NpcAction("heal")))), items)
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("nope")), items) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("flag", "Bad Key")), items) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("item", "minecraft:stone")), items) }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrainerEvents.validateEvents("t", listOf(NpcEvent("talk")), items)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("message")))), items)
+        }
+    }
+}

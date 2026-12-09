@@ -38,7 +38,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private val list = EditorScroll(22)
     private data class Label(val text: String, val x: Int, val y: Int, val width: Int, val header: Boolean = false)
     private val labels = mutableListOf<Label>()
-    private val tabs = listOf("기본", "대사", "파티", "배틀", "이동", "보상")
+    private val tabs = listOf("기본", "대사", "파티", "배틀", "이동", "보상", "이벤트")
 
     private val levelLabels = mapOf("fixed" to "레벨: 고정", "equal" to "레벨: 플레이어 +0", "common" to "레벨: 플레이어 +5",
         "uncommon" to "레벨: 플레이어 +10", "rare" to "레벨: 플레이어 +20", "haunted" to "레벨: 플레이어 +25",
@@ -57,6 +57,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "bag" to "배틀 중 가방 아이템(상처약·볼 등)을 쓸 수 없습니다.",
         "no_tera" to "배틀 중 테라스탈을 쓸 수 없습니다 (테라스탈을 추가하는 모드를 쓸 때).",
     )
+    private val conditionLabels = mapOf("badge" to "배지 보유", "badge_count" to "배지 개수", "trainer" to "트레이너 승리",
+        "flag" to "플래그", "item" to "아이템 소지")
+    private val actionLabels = mapOf("message" to "대사", "item" to "아이템 지급", "command" to "명령어", "flag" to "플래그 설정",
+        "heal" to "파티 회복")
+    private val triggerLabels = mapOf("interact" to "말 걸 때", "win" to "플레이어 승리", "lose" to "플레이어 패배")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
@@ -189,7 +194,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             2 -> partyTab()
             3 -> battleTab()
             4 -> movementTab()
-            else -> rewardTab()
+            5 -> rewardTab()
+            else -> eventTab()
         }
 
         // Footer.
@@ -364,6 +370,92 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         text("플레이어 패배 시 대사", draft, "loseMessage")
         text("대기 중 안내 ({time}=남은 시간, 빈칸: 기본 문구)", draft, "waitMessage", 200)
         text("더 이상 도전할 수 없을 때 대사 (빈칸: 기본 문구)", draft, "doneMessage")
+    }
+
+    // ------------------------------------------------------------------ [12]·[13]·[14] 조건·이벤트
+
+    private fun eventTab() {
+        section("도전 조건")
+        note("§7모두 맞아야 도전할 수 있습니다. 맞지 않으면 대화창에 아래 대사(빈칸이면 맞지 않은 조건 목록)가 나옵니다.")
+        conditionList(array(draft, "requirements"))
+        text("조건 미충족 시 대사 (빈칸: 조건 목록 표시)", draft, "requirementMessage")
+
+        val events = array(draft, "events")
+        for (i in 0 until events.size()) {
+            val e = events[i].asJsonObject
+            val trigger = e.get("trigger")?.asString?.takeIf { it in TrainerEvents.TRIGGERS } ?: "interact"
+            val once = flag(e, "once")
+            section("이벤트 ${i + 1}")
+            buttons(
+                Btn("시점: ${triggerLabels.getValue(trigger)}", "말 걸 때: 우클릭으로 대화를 시작할 때 (도전 가능 여부보다 먼저)\n플레이어 승리/패배: 이 트레이너와의 배틀이 끝났을 때") {
+                    val all = TrainerEvents.TRIGGERS
+                    e.addProperty("trigger", all[(all.indexOf(trigger) + 1) % all.size]); rebuildWidgets()
+                },
+                Btn(if (once) "플레이어당 1회" else "매번 실행", "플레이어당 1회: 한 번 실행되면 그 플레이어에게는 다시 실행되지 않습니다.\n이벤트 순서를 바꾸면 실행 기록이 다른 이벤트로 옮겨 갑니다.") {
+                    e.addProperty("once", !once); rebuildWidgets()
+                },
+                Btn("▲", "앞으로 옮기기", i > 0) { val prev = events[i - 1]; events.set(i - 1, events[i]); events.set(i, prev); rebuildWidgets() },
+                Btn("× 이벤트 삭제") { events.remove(i); rebuildWidgets() },
+            )
+            conditionList(array(e, "conditions"))
+            actionList(array(e, "actions"))
+        }
+        buttons(Btn("+ 이벤트 추가 (${events.size()}/${TrainerEvents.MAX_EVENTS})", active = events.size() < TrainerEvents.MAX_EVENTS) {
+            events.add(gson.toJsonTree(NpcEvent())); rebuildWidgets()
+        })
+        note("§7이벤트는 위에서부터 차례로 실행합니다. 조건이 없으면 항상 실행합니다. 플래그는 다른 트레이너의 조건에서도 쓸 수 있습니다.")
+    }
+
+    private fun conditionList(conditions: JsonArray) {
+        for (i in 0 until conditions.size()) {
+            val c = conditions[i].asJsonObject
+            val type = c.get("type")?.asString?.takeIf { it in TrainerEvents.CONDITION_TYPES } ?: "badge"
+            val negate = flag(c, "negate")
+            buttons(
+                Btn("조건 ${i + 1}: ${conditionLabels.getValue(type)}", "누를 때마다 종류가 바뀝니다") {
+                    val all = TrainerEvents.CONDITION_TYPES
+                    c.addProperty("type", all[(all.indexOf(type) + 1) % all.size]); rebuildWidgets()
+                },
+                Btn(if (negate) "반대: 켬" else "반대: 끔", "켬: 이 조건이 맞지 않아야 통과합니다 (예: 배지가 없을 때만)") {
+                    c.addProperty("negate", !negate); rebuildWidgets()
+                },
+                Btn("× 조건 삭제") { conditions.remove(i); rebuildWidgets() },
+            )
+            when (type) {
+                "badge" -> cells(Cell("배지 ID (badges.json)", c, "id", 48))
+                "badge_count" -> cells(Cell("가진 배지 수 (이상)", c, "count", 5))
+                "trainer" -> cells(Cell("트레이너 ID", c, "id", 48), Cell("승리 횟수 (이상)", c, "count", 5))
+                "flag" -> cells(Cell("플래그 키 (소문자·숫자·_.:-)", c, "id", 64), Cell("값 (빈칸: 켜져 있음)", c, "value", 64))
+                else -> cells(Cell("아이템 ID", c, "id", 128), Cell("개수 (이상)", c, "count", 5))
+            }
+        }
+        buttons(Btn("+ 조건 추가 (${conditions.size()}/${TrainerEvents.MAX_CONDITIONS})", active = conditions.size() < TrainerEvents.MAX_CONDITIONS) {
+            conditions.add(gson.toJsonTree(NpcCondition())); rebuildWidgets()
+        })
+    }
+
+    private fun actionList(actions: JsonArray) {
+        for (i in 0 until actions.size()) {
+            val a = actions[i].asJsonObject
+            val type = a.get("type")?.asString?.takeIf { it in TrainerEvents.ACTION_TYPES } ?: "message"
+            buttons(
+                Btn("결과 ${i + 1}: ${actionLabels.getValue(type)}", "누를 때마다 종류가 바뀝니다") {
+                    val all = TrainerEvents.ACTION_TYPES
+                    a.addProperty("type", all[(all.indexOf(type) + 1) % all.size]); rebuildWidgets()
+                },
+                Btn("× 결과 삭제") { actions.remove(i); rebuildWidgets() },
+            )
+            when (type) {
+                "message" -> text("대사 ({player}=플레이어 이름)", a, "value")
+                "item" -> cells(Cell("아이템 ID", a, "id", 128), Cell("수량 (1~64)", a, "count", 2))
+                "command" -> text("명령어 ({player}, {uuid}, 서버 권한 실행)", a, "value", 256)
+                "flag" -> cells(Cell("플래그 키", a, "id", 64), Cell("값 (빈칸: true, -: 지움)", a, "value", 64))
+                else -> note("§7플레이어 파티를 모두 회복합니다.")
+            }
+        }
+        buttons(Btn("+ 결과 추가 (${actions.size()}/${TrainerEvents.MAX_ACTIONS})", active = actions.size() < TrainerEvents.MAX_ACTIONS) {
+            actions.add(gson.toJsonTree(NpcAction())); rebuildWidgets()
+        })
     }
 
     private fun movementTab() {

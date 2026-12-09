@@ -230,6 +230,7 @@ object TrainerModule : WagyumonModule {
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "이미 배틀 중입니다."
         if (busy(npc)) return "이 트레이너는 다른 배틀을 진행 중입니다."
         rematchBlock(player, t)?.let { return it }
+        requirementBlock(player, t)?.let { return it }
         if (!t.rules.fullHeal && CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
         return clauseBlock(player, t.rules)
     }
@@ -251,6 +252,56 @@ object TrainerModule : WagyumonModule {
             )
         }
         return TrainerBattleRules.clauseViolation(rules.clauses, team)?.let { "제한 규칙: $it" }
+    }
+    /** [13] Player facts for conditions. Badges are read once per check from the user database. */
+    private fun facts(player: ServerPlayer): NpcFacts = object : NpcFacts {
+        private val owned by lazy { runCatching { com.wagyumon.core.data.UserDatabase.badges(player.uuid).map { it.id }.toSet() }.getOrDefault(emptySet()) }
+        override fun badges() = owned
+        override fun trainerWins(id: String) = PlayerDataStore[player].stats["trainer.$id.wins"] ?: 0L
+        override fun flag(key: String) = PlayerDataStore[player].flags[TrainerEvents.FLAG_PREFIX + key]
+        override fun items(id: String): Int {
+            val key = ResourceLocation.tryParse(id) ?: return 0
+            if (!BuiltInRegistries.ITEM.containsKey(key)) return 0
+            return player.inventory.countItem(BuiltInRegistries.ITEM.get(key))
+        }
+    }
+    private fun describe(c: NpcCondition) = TrainerEvents.describe(c,
+        badgeName = { com.wagyumon.feature.badges.BadgeCatalog.name(it) },
+        trainerName = { id -> definitions[id]?.let(::display) ?: id },
+        itemName = { id -> ResourceLocation.tryParse(id)?.let { BuiltInRegistries.ITEM.get(it).description.string } ?: id })
+    /** [13] Challenge requirements: the custom message, or the unmet conditions. */
+    private fun requirementBlock(player: ServerPlayer, t: TrainerDefinition): String? {
+        if (t.requirements.isEmpty()) return null
+        val unmet = TrainerEvents.unmet(t.requirements, facts(player))
+        if (unmet.isEmpty()) return null
+        return t.requirementMessage.ifEmpty { "도전 조건: " + unmet.joinToString(", ") { describe(it) } }.take(250)
+    }
+    /**
+     * [12]·[14] Runs this trainer's events for [trigger] in order. Each event runs its actions when all its conditions
+     * pass (checked just before it runs, so an earlier event's flag can enable a later one). One failing action is
+     * logged and the rest continue.
+     */
+    private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String) {
+        t.events.forEachIndexed { index, event ->
+            if (event.trigger != trigger) return@forEachIndexed
+            val onceKey = TrainerEvents.onceKey(t.id, index)
+            if (event.once && PlayerDataStore[player].flags[onceKey] == "true") return@forEachIndexed
+            if (TrainerEvents.unmet(event.conditions, facts(player)).isNotEmpty()) return@forEachIndexed
+            if (event.once) PlayerDataStore.edit(player) { it.flags[onceKey] = "true" }
+            event.actions.forEach { action ->
+                try { runAction(player, t, action) }
+                catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e) }
+            }
+        }
+    }
+    private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction) {
+        when (action.type) {
+            "message" -> tell(player, "${display(t)}: ${action.value.replace("{player}", player.gameProfile.name)}")
+            "item" -> giveItems(player, listOf(TrainerReward(action.id, action.count)))
+            "command" -> runRewardCommands(player, t, listOf(action.value))
+            "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
+            "heal" -> CobblemonBridge.healParty(player)
+        }
     }
     /** Beaten at least once (win counter, or the first-reward flag kept by older versions). */
     private fun cleared(player: ServerPlayer, t: TrainerDefinition): Boolean {
@@ -292,6 +343,8 @@ object TrainerModule : WagyumonModule {
         val t = definitions[trainerId(npc)]
         if (t == null || !active()) { tell(player, "이 트레이너는 현재 이용할 수 없습니다."); return }
         approaching.remove(npc.uuid)
+        // Interact events run before the status check, so their flags/items can open the challenge right away.
+        if (t.events.isNotEmpty()) runEvents(player, t, "interact")
         val status = unavailable(player, npc, t, reach)
         val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach)
         dialogues[player.uuid] = session
@@ -410,7 +463,7 @@ object TrainerModule : WagyumonModule {
         val t = match.trainer // Snapshot: config changes during a battle do not change its reward.
         val won = event.winners.any { match.player in it.getPlayerUUIDs() } &&
             event.losers.filterIsInstance<NPCBattleActor>().any { it.npc.uuid == match.npc }
-        if (!won) { tell(player, "${display(t)}: ${t.loseMessage}"); return }
+        if (!won) { tell(player, "${display(t)}: ${t.loseMessage}"); runEvents(player, t, "lose"); return }
         com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
         val data = PlayerDataStore[player]
         val firstClear = !cleared(player, t)
@@ -437,6 +490,7 @@ object TrainerModule : WagyumonModule {
             val note = if (multiplier != 1.0) " (보상 ×${TrainerRewards.format(multiplier)})" else ""
             tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다$note. 인벤토리가 가득 차면 발밑에 떨어집니다.")
         }
+        runEvents(player, t, "win")
         // "once": refresh entity tracking now so the trainer disappears without waiting for the player to move.
         if (t.rematch == "once" && !player.hasPermissions(2)) player.serverLevel().chunkSource.move(player)
     }
