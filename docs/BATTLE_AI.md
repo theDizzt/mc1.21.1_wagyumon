@@ -34,7 +34,7 @@
 
 ## 권장 구현 계획
 
-1. **1단계 (작음)** — 트레이너 정의에 `ai` 필드 추가, 위 교체 지점 구현.
+1. **1단계 (작음)** — **구현함 (2026-12-09)**. 트레이너 정의에 `ai` 필드 추가, 위 교체 지점 구현 (`TrainerBattleAi.kt`, `AIBattleActorAccessor`). `noop`은 배틀이 멈추지 않도록 Showdown 기본 선택(첫 기술)으로 구현.
    - `default`: 지금과 같은 `StrongBattleAI(skill)`
    - `random`: `RandomBattleAI`
    - `aggressive`: 매 턴 기대 피해량이 가장 큰 기술만 사용, 교체·변화기 없음 (직접 구현, 단순)

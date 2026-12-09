@@ -19,7 +19,8 @@
     "RegionSpawnChoiceMixin",
     "FarmlandProtectionMixin",
     "TrainerPatrolMixin",
-    "TrainerHideMixin"
+    "TrainerHideMixin",
+    "AIBattleActorAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

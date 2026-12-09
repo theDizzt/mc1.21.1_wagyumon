@@ -43,6 +43,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private val levelLabels = mapOf("fixed" to "레벨: 고정", "equal" to "레벨: 플레이어 +0", "common" to "레벨: 플레이어 +5",
         "uncommon" to "레벨: 플레이어 +10", "rare" to "레벨: 플레이어 +20", "haunted" to "레벨: 플레이어 +25",
         "epic" to "레벨: 플레이어 +30", "legendary" to "레벨: 플레이어 +40", "ultimate" to "레벨: 플레이어 +50", "drowned" to "레벨: 플레이어 +75")
+    private val aiLabels = mapOf("default" to "AI: 기본 (난이도 적용)", "random" to "AI: 무작위", "aggressive" to "AI: 공격형",
+        "story_leader" to "AI: 관장형 (교체 안 함)", "noop" to "AI: 테스트 (첫 기술만)")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
@@ -288,7 +290,15 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             "플레이어당 1회: NPC는 보이지만 다시 도전 불가\n게임/현실 하루 1회: 하루에 한 번 승리까지\n패배·도주는 횟수에 포함되지 않습니다.") {
             draft.addProperty("rematch", modes[(modes.indexOf(current) + 1) % modes.size]); rebuildWidgets()
         })
-        cells(Cell("배틀 난이도 (0~5)", draft, "skill", 1), Cell("재도전 대기 (초, 쿨타임 방식)", draft, "cooldownSeconds", 10))
+        val ais = TrainerBattleAi.MODES
+        val ai = draft.get("ai")?.asString?.takeIf { it in ais } ?: "default"
+        buttons(Btn(aiLabels.getValue(ai),
+            "기본: Cobblemon AI. 난이도(0~5)가 높을수록 교체·상성 판단을 자주 합니다.\n무작위: 기술·교체를 무작위로 고릅니다.\n" +
+            "공격형: 매 턴 기대 피해가 가장 큰 기술만 쓰고 스스로 교체하지 않습니다.\n" +
+            "관장형: 기본 AI로 판단하되 스스로 교체하지 않고, 쓰러지면 파티 순서대로 내보냅니다.\n테스트: 항상 첫 번째로 쓸 수 있는 기술 (점검용).") {
+            draft.addProperty("ai", ais[(ais.indexOf(ai) + 1) % ais.size]); rebuildWidgets()
+        })
+        cells(Cell("배틀 난이도 (0~5, 기본·공격형·관장형 교체 판단)", draft, "skill", 1), Cell("재도전 대기 (초, 쿨타임 방식)", draft, "cooldownSeconds", 10))
 
         section("레벨·배틀 규칙")
         val r = rules()

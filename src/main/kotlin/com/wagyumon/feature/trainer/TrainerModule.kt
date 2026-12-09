@@ -108,6 +108,15 @@ object TrainerModule : WagyumonModule {
                     event.battle.playerUUIDs.toList() != listOf(allowed.first)) {
                     event.reason = Component.literal("트레이너를 우클릭하여 대화창에서 도전하세요.")
                     event.cancel()
+                } else {
+                    // [03] Swap the AI before Showdown sends the first request. Failure keeps Cobblemon's default AI.
+                    val actor = actors.single()
+                    val t = definitions[trainerId(actor.npc)]
+                    if (t != null) try {
+                        TrainerBattleAi.create(t.ai, t.skill)?.let { (actor as com.wagyumon.mixin.AIBattleActorAccessor).`wagyumon$setBattleAI`(it) }
+                    } catch (e: Exception) {
+                        Wagyumon.LOGGER.error("트레이너 {} 배틀 AI({}) 적용 실패, 기본 AI 사용", t.id, t.ai, e)
+                    }
                 }
             }
         }

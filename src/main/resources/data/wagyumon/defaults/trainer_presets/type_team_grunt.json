@@ -5,6 +5,7 @@
   "trainer": {
     "name": "악의 조직 단원",
     "skill": 2,
+    "ai": "aggressive",
     "dialogue": [
       "여긴 우리 조직이 접수했다! 방해하지 마라!"
     ],

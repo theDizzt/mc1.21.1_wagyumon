@@ -37,7 +37,7 @@ object TrainerEditor {
                 }
             })))
         for (field in listOf("name", "skinPlayer", "skinFile", "skinModel", "battleMusic", "winMessage", "loseMessage",
-                "rematch", "battleStartMessage", "rematchWinMessage", "waitMessage", "doneMessage")) {
+                "rematch", "ai", "battleStartMessage", "rematchWinMessage", "waitMessage", "doneMessage")) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", StringArgumentType.greedyString()).executes { ctx ->
                     save(ctx.source) { json ->

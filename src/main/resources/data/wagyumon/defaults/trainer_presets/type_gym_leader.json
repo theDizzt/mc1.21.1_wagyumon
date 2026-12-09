@@ -5,6 +5,7 @@
   "trainer": {
     "name": "체육관 관장",
     "skill": 5,
+    "ai": "story_leader",
     "dialogue": [
       "잘 왔다, 도전자여.",
       "이 체육관의 관장으로서 전력으로 상대하겠다!"
