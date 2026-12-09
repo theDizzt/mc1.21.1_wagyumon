@@ -67,7 +67,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 flushLists(); minecraft!!.setScreen(MusicPicker())
             }.active = !waiting
         }
-        val collection = when (tab) { 1 -> "dialogue"; 2 -> "party"; 4 -> "points"; 5 -> "rewards"; else -> null }
+        val collection = when (tab) { 1 -> "dialogue"; 4 -> "points"; 5 -> "rewards"; else -> null }
         if (collection != null) {
             val owner = if (tab == 4) draft.getAsJsonObject("patrol") else draft
             val list = owner.getAsJsonArray(collection)
@@ -93,16 +93,25 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 patrol.addProperty("enabled", !patrol.get("enabled").asBoolean); rebuildWidgets()
             }.active = !waiting
         }
-        if (tab == 2) button("샘플 관리", x + contentW * 2 / 3, top + 55, contentW / 3) {
-            flushLists()
-            com.wagyumon.client.samples.PokemonSampleScreen.open(this)
-        }.active = !waiting
+        if (tab == 2) {
+            val party = draft.getAsJsonArray("party")
+            button("+ 샘플", x, top + 55, contentW / 3 - 3) { pickSample(null) }.active = !waiting && party.size() < 6
+            button("+ 직접", x + contentW / 3, top + 55, contentW / 3 - 3) {
+                changeParty { it.add("pidgey level=5"); page = it.size() - 1 }
+            }.active = !waiting && party.size() < 6
+            button("샘플 관리", x + contentW * 2 / 3, top + 55, contentW / 3) {
+                flushLists()
+                com.wagyumon.client.samples.PokemonSampleScreen.open(this)
+            }.active = !waiting
+        }
         if (tab == 5) button(if (draft.get("rewardOnce").asBoolean) "첫 승리" else "매 승리", x + contentW * 2 / 3, top + 55, contentW / 3) {
             draft.addProperty("rewardOnce", !draft.get("rewardOnce").asBoolean); rebuildWidgets()
         }.active = !waiting
         rowsPerPage = ((panelH - 151) / 36).coerceAtLeast(1)
-        val pages = ((fields.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
+        val pages = if (tab == 2) draft.getAsJsonArray("party").size().coerceAtLeast(1)
+            else ((fields.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
         page = page.coerceIn(0, pages - 1)
+        if (tab == 2) initPartySlot(x, contentW)
         fields.drop(page * rowsPerPage).take(rowsPerPage).forEachIndexed { i, field ->
             val y = top + 82 + i * 36
             labels += Triple(field.label, x, y)
@@ -130,13 +139,13 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 field("이름", "name", limit = 64); field("스킨 플레이어 이름 (빈칸: 기본)", "skinPlayer", limit = 16)
                 field("NPC 클래스", "npcClass", limit = 128)
             }
-            1, 2 -> {
-                val key = if (tab == 1) "dialogue" else "party"
+            1 -> {
+                val key = "dialogue"
                 // Wrap list elements for EditBox bindings; responders update the backing array below.
                 val list = draft.getAsJsonArray(key)
                 val adapter = listAdapter(list)
                 list.forEachIndexed { index, _ ->
-                    field(if (tab == 1) "대사 ${index + 1}" else "포켓몬 ${index + 1} · 예: pikachu level=20", "$index", adapter, if (tab == 1) 512 else 2048)
+                    field("대사 ${index + 1}", "$index", adapter, 512)
                 }
             }
             3 -> {
@@ -164,6 +173,47 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     }
 
     private val adapters = mutableListOf<Pair<JsonArray, JsonObject>>()
+    private fun changeParty(change: (JsonArray) -> Unit) {
+        flushLists(); adapters.clear()
+        change(draft.getAsJsonArray("party"))
+        message = "파티 초안을 변경했습니다. 저장을 눌러 반영하세요."
+        rebuildWidgets()
+    }
+    private fun pickSample(index: Int?) {
+        flushLists(); adapters.clear()
+        com.wagyumon.client.samples.PokemonSampleScreen.pick(this) { id ->
+            changeParty { party ->
+                val reference = com.google.gson.JsonPrimitive(TrainerParty.SAMPLE_PREFIX + id)
+                if (index == null) {
+                    if (party.size() < 6) { party.add(reference); page = party.size() - 1 }
+                } else if (index in 0 until party.size()) party.set(index, reference)
+            }
+        }
+    }
+    private fun initPartySlot(x: Int, contentW: Int) {
+        val party = draft.getAsJsonArray("party")
+        if (party.size() == 0) {
+            labels += Triple("샘플 또는 직접 입력으로 포켓몬을 추가하세요.", x, top + 83)
+            return
+        }
+        val index = page
+        val value = party[index].asString
+        labels += Triple("파티 ${index + 1}/${party.size()} · ${if (value.startsWith(TrainerParty.SAMPLE_PREFIX)) "샘플 참조" else "속성 직접 입력"}", x, top + 82)
+        val box = addRenderableWidget(EditBox(font, x, top + 93, contentW, 18, Component.literal("포켓몬 속성 또는 @sample:ID")))
+        box.setMaxLength(2048); box.value = value; box.setEditable(!waiting)
+        box.setResponder { party.set(index, com.google.gson.JsonPrimitive(it)) }
+        val quarter = contentW / 4
+        button("샘플 선택", x, top + 119, quarter - 2) { pickSample(index) }.active = !waiting
+        button("앞으로", x + quarter, top + 119, quarter - 2) {
+            changeParty { val selected = it[index]; it.set(index, it[index - 1]); it.set(index - 1, selected); page-- }
+        }.active = !waiting && index > 0
+        button("뒤로", x + quarter * 2, top + 119, quarter - 2) {
+            changeParty { val selected = it[index]; it.set(index, it[index + 1]); it.set(index + 1, selected); page++ }
+        }.active = !waiting && index + 1 < party.size()
+        button("제거", x + quarter * 3, top + 119, quarter - 2) {
+            changeParty { it.remove(index) }
+        }.active = !waiting && party.size() > 1
+    }
     private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.ThemedEditor {
         private var query = ""
         private var musicPage = 0

@@ -42,6 +42,8 @@ object TrainerModule : WagyumonModule {
     private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition,
         val badges: List<com.wagyumon.feature.badges.BadgeDefinition>)
     private var definitions = emptyMap<String, TrainerDefinition>()
+    fun sampleUsers(id: String): List<String> = definitions.values
+        .filter { t -> t.party.any { TrainerParty.sampleId(it) == id } }.map { it.id }
     private val npcs = mutableMapOf<UUID, NPCEntity>()
     private val appliedSkins = mutableMapOf<UUID, String>()
     private val dialogues = mutableMapOf<UUID, Dialogue>()
@@ -186,7 +188,7 @@ object TrainerModule : WagyumonModule {
             TrainerPatrol.stop(npc)
             // A fresh NPC party for each challenge; it never replaces or heals the player's party.
             val party = NPCPartyStore(npc)
-            t.party.forEachIndexed { index, properties -> party.set(index, CobblemonBridge.createPokemon(properties)) }
+            TrainerParty.create(t.party).forEachIndexed { index, pokemon -> party.set(index, pokemon) }
             party.heal()
             npc.party = party
             authorizedStart = player.uuid to npc.uuid

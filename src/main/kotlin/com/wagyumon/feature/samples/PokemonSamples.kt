@@ -72,6 +72,11 @@ object PokemonSamples {
     }
 
     private fun summaries() = store.list().sortedBy { it.id }.map { SampleSummary(it.id, it.name) }
+    fun readSpec(id: String): PokemonSpec = try {
+        gson.fromJson(store.readCurrent(id).document.getAsJsonObject("spec"), PokemonSpec::class.java)
+    } catch (e: Exception) {
+        throw IllegalArgumentException("샘플 '$id'를 사용할 수 없습니다: ${e.message}", e)
+    }
     private fun send(player: ServerPlayer, view: SampleView) = WagyumonNetwork.send(player, SampleViewPayload(gson.toJson(view)))
     fun register() {
         WagyumonNetwork.s2c(SampleViewPayload.TYPE, SampleViewPayload.CODEC)
@@ -127,6 +132,9 @@ object PokemonSamples {
                     "샘플 파일에 저장했습니다."
                 }
                 "delete" -> {
+                    val users = (com.wagyumon.feature.trainer.TrainerConfig.sampleUsers(r.id) +
+                        com.wagyumon.feature.trainer.TrainerModule.sampleUsers(r.id)).distinct()
+                    require(users.isEmpty()) { "트레이너에서 사용 중인 샘플입니다: ${users.take(8).joinToString()}. 파티 참조를 제거하고 트레이너를 저장/리로드하세요." }
                     store.delete(r.id, r.revision)
                     Wagyumon.LOGGER.info("[포켓몬 샘플] {} 삭제: {}", player.gameProfile.name, r.id)
                     "삭제했습니다. 이전 내용은 .json.bak에 보존됩니다."

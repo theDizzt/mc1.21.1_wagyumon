@@ -27,13 +27,59 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
                     val screen = PokemonSampleScreen()
                     screen.receive(view)
                     client.setScreen(screen)
-                } else (client.screen as? PokemonSampleScreen)?.receive(view)
+                } else when (val screen = client.screen) {
+                    is PokemonSampleScreen -> screen.receive(view)
+                    is SamplePicker -> screen.receive(view)
+                    else -> Unit
+                }
             }
         }
         fun open(parent: Screen) {
             val screen = PokemonSampleScreen(parent)
             Minecraft.getInstance().setScreen(screen)
             screen.request("list")
+        }
+        fun pick(parent: Screen, onPick: (String) -> Unit) {
+            val screen = SamplePicker(parent, onPick)
+            Minecraft.getInstance().setScreen(screen)
+            screen.fetch()
+        }
+    }
+
+    /** Fetch on each opening, without refreshing or discarding the trainer's unsaved draft. */
+    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit) : Screen(Component.literal("파티용 샘플")), ThemedEditor {
+        private var pending = -1
+        private var ticks = 0
+        private var message = "샘플 목록을 불러오는 중…"
+        fun fetch() {
+            pending = ++sequence; ticks = 0; message = "샘플 목록을 불러오는 중…"
+            if (!WagyumonClientNetwork.send(SampleRequest(pending, "list"))) {
+                pending = -1; message = "서버가 샘플 편집기를 지원하지 않습니다."
+            }
+            rebuildWidgets()
+        }
+        fun receive(view: SampleView) {
+            if (view.sequence != pending) return
+            pending = -1
+            if (view.result == "error" || view.samples.isEmpty()) {
+                message = if (view.result == "error") view.message else "샘플이 없습니다. 돌아가서 샘플 관리로 먼저 만드세요."
+                rebuildWidgets(); return
+            }
+            minecraft!!.setScreen(OptionPickerScreen(parent, Component.literal("파티에 넣을 샘플"),
+                view.samples.map { Option(it.id, "${it.name} · ${it.id}") }, "", onPick = onPick))
+        }
+        override fun init() {
+            addRenderableWidget(Button.builder(Component.literal("다시 읽기")) { fetch() }.bounds(width / 2 - 104, height - 30, 100, 20).build()).active = pending < 0
+            addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }.bounds(width / 2 + 4, height - 30, 100, 20).build())
+        }
+        override fun tick() { if (pending >= 0 && ++ticks > 200) { pending = -1; message = "응답 시간이 초과되었습니다. 다시 읽어 주세요."; rebuildWidgets() } }
+        override fun onClose() { minecraft!!.setScreen(parent) }
+        override fun isPauseScreen() = false
+        override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) { EditorTheme.screen(g, width, height) }
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            g.drawCenteredString(font, "파티에 넣을 샘플", width / 2, 16, 0xFFFFFF)
+            font.split(Component.literal(message), width - 24).forEachIndexed { i, line -> g.drawString(font, line, 12, 50 + i * 12, 0xDDDD88) }
         }
     }
     private var samples = emptyList<SampleSummary>()

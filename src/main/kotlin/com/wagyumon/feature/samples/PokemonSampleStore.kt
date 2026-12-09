@@ -68,6 +68,11 @@ class PokemonSampleStore(private val directory: Path, private val validateSpec: 
         entries = next // never replace a healthy snapshot with a partial/invalid load
     }
     @Synchronized fun list(): List<Entry> = entries.values.map { it.copy(document = it.document.deepCopy()) }
+    /** Read only the referenced file, so a broken unrelated sample does not block a trainer. */
+    @Synchronized fun readCurrent(id: String): Entry {
+        val raw = bytes(path(id))
+        return Entry(parse(raw, id), hash(raw))
+    }
     @Synchronized fun get(id: String): Entry = requireNotNull(entries[id]) { "샘플이 없습니다: $id" }.let { it.copy(document = it.document.deepCopy()) }
 
     private fun checkRevision(file: Path, expected: String): ByteArray? {

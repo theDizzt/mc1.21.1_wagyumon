@@ -1,8 +1,6 @@
 package com.wagyumon.feature.trainer
 
 import com.cobblemon.mod.common.api.npc.NPCClasses
-import com.cobblemon.mod.common.api.pokemon.PokemonProperties
-import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.google.gson.GsonBuilder
 import com.wagyumon.core.config.ConfigManager
 import net.minecraft.core.registries.BuiltInRegistries
@@ -33,16 +31,26 @@ object TrainerConfig {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
     val file get() = ConfigManager.configDir.resolve("trainers.json")
 
+    /** Inspect disk without resolving samples (avoids a deletion-check dependency cycle). Fail closed. */
+    fun sampleUsers(id: String): List<String> {
+        com.wagyumon.feature.samples.PokemonSampleStore.checkId(id)
+        if (!Files.exists(file)) return emptyList()
+        require(Files.size(file) <= 1024 * 1024) { "trainers.json 최대 1 MiB" }
+        val settings = Files.newBufferedReader(file).use { gson.fromJson(it, TrainerSettings::class.java) }
+        return requireNotNull(settings) { "트레이너 사용 여부를 확인할 수 없습니다." }.trainers
+            .filter { t -> t.party.any { TrainerParty.sampleId(it) == id } }.map { it.id }
+    }
+
     /** Validate the entire file before replacing the active definitions. */
-    fun load(): Map<String, TrainerDefinition> {
+    fun load(resolveSamples: Boolean = true): Map<String, TrainerDefinition> {
         Files.createDirectories(file.parent)
         if (!Files.exists(file)) Files.newBufferedWriter(file).use { gson.toJson(TrainerSettings(), it) }
         require(Files.size(file) <= 1024 * 1024) { "trainers.json 최대 1 MiB" }
         val settings = Files.newBufferedReader(file).use { gson.fromJson(it, TrainerSettings::class.java) }
-        return validate(requireNotNull(settings) { "trainers.json은 객체여야 합니다." })
+        return validate(requireNotNull(settings) { "trainers.json은 객체여야 합니다." }, resolveSamples)
     }
 
-    fun validate(settings: TrainerSettings): Map<String, TrainerDefinition> {
+    fun validate(settings: TrainerSettings, resolveSamples: Boolean = true): Map<String, TrainerDefinition> {
         require(settings.trainers.size <= 128) { "최대 128개 트레이너" }
         val result = linkedMapOf<String, TrainerDefinition>()
         settings.trainers.forEach { t ->
@@ -54,13 +62,8 @@ object TrainerConfig {
             require(t.skill in 0..5 && t.cooldownSeconds in 0..2592000) { "${t.id}: skill 0~5, 쿨타임 0~2592000초" }
             require(t.dialogue.size in 1..12 && t.dialogue.all { it.length <= 512 }) { "${t.id}: 대사는 최대 12줄, 줄당 512자" }
             require(t.winMessage.length <= 512 && t.loseMessage.length <= 512) { "${t.id}: 결과 대사는 최대 512자" }
-            require(t.party.size in 1..6 && t.party.all { it.length <= 2048 }) { "${t.id}: 파티는 1~6마리" }
-            t.party.forEach { text ->
-                val properties = PokemonProperties.parse(text)
-                require(properties.species?.let { PokemonSpecies.getByName(it) } != null) { "${t.id}: 알 수 없는 포켓몬: $text" }
-                require(properties.level?.let { it in 1..100 } != false) { "${t.id}: 레벨은 1~100" }
-                require(properties.create().level in 1..100) { "${t.id}: 레벨은 1~100" }
-            }
+            try { TrainerParty.validate(t.party, resolveSamples) }
+            catch (e: Exception) { throw IllegalArgumentException("${t.id}: ${e.message}", e) }
             require(t.rewards.size <= 16 && t.experience in 0..10000) { "${t.id}: 보상 최대 16종, 경험치 0~10000" }
             val patrol = t.patrol
             require(patrol.speed.isFinite() && patrol.speed in 0.1..2.0 && patrol.mode in setOf("loop", "ping_pong")) { "${t.id}: 이동 속도 0.1~2.0, mode는 loop/ping_pong" }

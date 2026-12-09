@@ -176,7 +176,7 @@ object TrainerEditor {
         var before: ByteArray? = null
         var saved = false
         try {
-            TrainerConfig.load()
+            TrainerConfig.load(resolveSamples = false)
             val original = Files.readAllBytes(path)
             before = original
             val json = JsonParser.parseString(String(original, Charsets.UTF_8)).asJsonObject

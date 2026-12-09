@@ -59,7 +59,7 @@ object TrainerEditorUi {
     @JvmStatic fun open(admin: ServerPlayer, id: String) {
         if (!admin.createCommandSourceStack().hasPermission(2)) return
         try {
-            val definitions = TrainerConfig.load()
+            val definitions = TrainerConfig.load(resolveSamples = false)
             val draft = if (id.isEmpty()) TrainerDefinition(id = "", name = "새 트레이너") else requireNotNull(definitions[id]) { "트레이너가 없습니다: $id" }
             val view = TrainerEditorView(definitions.values.map { TrainerSummary(it.id, it.name) }, id,
                 revision(Files.readAllBytes(TrainerConfig.file)), draft,
