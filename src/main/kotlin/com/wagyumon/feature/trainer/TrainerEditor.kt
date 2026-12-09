@@ -13,6 +13,7 @@ import com.wagyumon.Wagyumon
 import com.wagyumon.core.Messages
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.commands.arguments.ResourceLocationArgument
 import java.nio.file.Files
 import java.nio.file.Path
@@ -53,6 +54,31 @@ object TrainerEditor {
                     }
                 })))
         }
+        // [05]·[06] rules: /wm trainer rules <id> <levelMode|format|partySize|levelCap|raiseToCap|fullHeal> <value>
+        val rules = Commands.argument("id", StringArgumentType.word())
+        fun rule(key: String, value: (com.mojang.brigadier.context.CommandContext<CommandSourceStack>) -> com.google.gson.JsonElement) =
+            com.mojang.brigadier.Command<CommandSourceStack> { ctx ->
+                save(ctx.source) { json ->
+                    val trainer = find(json, StringArgumentType.getString(ctx, "id"))
+                    val current = trainer.getAsJsonObject("rules") ?: gson.toJsonTree(TrainerBattleRules()).asJsonObject
+                    current.add(key, value(ctx)); trainer.add("rules", current)
+                }
+            }
+        for (key in listOf("levelMode", "format")) {
+            val options = if (key == "levelMode") TrainerBattleRules.LEVEL_OFFSETS.keys.toList() else TrainerBattleRules.FORMATS
+            rules.then(Commands.literal(key).then(Commands.argument("value", StringArgumentType.word())
+                .suggests { _, builder -> SharedSuggestionProvider.suggest(options, builder) }
+                .executes(rule(key) { com.google.gson.JsonPrimitive(StringArgumentType.getString(it, "value")) })))
+        }
+        for ((key, maximum) in listOf("partySize" to 6, "levelCap" to 100)) {
+            rules.then(Commands.literal(key).then(Commands.argument("value", IntegerArgumentType.integer(0, maximum))
+                .executes(rule(key) { com.google.gson.JsonPrimitive(IntegerArgumentType.getInteger(it, "value")) })))
+        }
+        for (key in listOf("raiseToCap", "fullHeal")) {
+            rules.then(Commands.literal(key).then(Commands.argument("value", BoolArgumentType.bool())
+                .executes(rule(key) { com.google.gson.JsonPrimitive(BoolArgumentType.getBool(it, "value")) })))
+        }
+        root.then(Commands.literal("rules").then(rules))
         root.then(Commands.literal("rewardOnce").then(Commands.argument("id", StringArgumentType.word())
             .then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
                 save(ctx.source) { json ->

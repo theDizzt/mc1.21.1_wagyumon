@@ -186,6 +186,31 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 다른 관리자나 외부 편집으로 파일이 바뀌면 덮어쓰지 않고 재로드를 안내합니다.
 입력 내용의 전송 한도는 UTF-8 28 KB입니다. NPC 배치는 저장 후 `/wm trainer spawn <id>`를 사용합니다.
 
+### 레벨 보정·배틀 규칙
+
+배틀 탭의 **보기: 규칙**에서 설정합니다(`rules` 항목). 도전 대화창에 적용 중인 규칙이 함께 표시됩니다.
+
+```json
+"rules": { "levelMode": "common", "format": "doubles", "partySize": 3, "levelCap": 50, "raiseToCap": false, "fullHeal": true }
+```
+
+| 항목 | 값 | 동작 |
+|---|---|---|
+| `levelMode` | `fixed`(기본) | 파티에 적은 레벨 그대로 |
+| | `equal` +0, `common` +5, `uncommon` +10, `rare` +20, `haunted` +25, `epic` +30, `legendary` +40, `ultimate` +50, `drowned` +75 | 도전자 파티 최고 레벨 + N에 상대 파티 최고 레벨을 맞추고, 나머지 멤버는 레벨 차이를 유지해 함께 이동 (1~100). `moves=`를 적지 않은 속성 문자열 포켓몬은 바뀐 레벨에 맞는 최신 기술로 다시 배우고, 샘플 포켓몬은 기술을 유지 |
+| `format` | `singles` / `doubles` / `triples` | 배틀 형식. 로테이션은 Cobblemon 미지원으로 보류 |
+| `partySize` | 0(제한 없음) ~ 6 | 도전자 파티 앞에서부터 싸울 수 있는 포켓몬 N마리만 참가 |
+| `levelCap` | 0(없음) ~ 100 | 상한을 넘는 도전자 포켓몬은 상한 레벨로 배틀 |
+| `raiseToCap` | true / false | 상한보다 낮은 포켓몬도 상한 레벨로 올려 배틀 (`levelCap` 필요) |
+| `fullHeal` | true / false | 시작 시 도전자 포켓몬 완전 회복 |
+
+- **참가 수 제한이나 레벨 상한을 쓰면 도전자는 파티의 복사본으로 싸웁니다**(배틀 시설 방식, Cobblemon의 레벨 조정과 같은 방식). 경험치·HP·PP 변화와 진화가 실제 파티에 남지 않습니다. 대화창에 "경험치 없음"으로 표시됩니다.
+- 위 두 규칙 없이 `fullHeal`만 켜면 **실제 파티가 회복**되고 경험치도 정상적으로 얻습니다. 이때는 파티가 모두 기절해 있어도 도전할 수 있습니다.
+- 레벨 상한으로 레벨이 바뀐 포켓몬은 HP 비율을 유지합니다(`fullHeal`이면 가득).
+- 더블·트리플에서도 트레이너 AI는 Cobblemon 기본 AI를 사용합니다. 상대 파티가 형식보다 적어도 배틀은 진행됩니다.
+- 명령어: `/wm trainer edit rules <id> <levelMode|format|partySize|levelCap|raiseToCap|fullHeal> <값>`
+- 보류: 팀 프리뷰·참가 포켓몬 직접 선택(Cobblemon에 선택 화면 없음), 모노타입, 턴 시간 제한, 이탈 가능 여부는 이후 작업입니다.
+
 ### 트레이너 프리셋
 
 자주 쓰는 트레이너 구성(이름·스킨·대사·파티·배틀 설정·이동 경로·보상·배틀 음악)을 서버 `config/wagyumon/trainer_presets/<프리셋ID>.json`에 저장해 두고 다른 트레이너에 적용합니다.

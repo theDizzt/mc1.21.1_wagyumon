@@ -50,9 +50,12 @@ object SignBoardLibrary : WagyumonModule {
     private var specs = linkedMapOf<String, Spec>()
     private val pending = linkedMapOf<UUID, Int>()
     private val root get() = ConfigManager.configDir.resolve("signboards")
-    private val bundledFonts = linkedMapOf("a로케트.ttf" to "rocket.ttf", "GFCRedSpirit-Black.ttf" to "red_spirit.ttf",
-        "HakgyoansimEdgeTTF.ttf" to "edge.ttf", "kodia.ttf" to "kodia.ttf",
-        "NeoDunggeunmoPro-Regular.ttf" to "neodunggeunmo.ttf", "SUITE-Variable.ttf" to "suite.ttf")
+    /** Config file name → resource path in the jar. */
+    private val bundledFonts = linkedMapOf("a로케트.ttf" to "/data/wagyumon/sign_fonts/rocket.ttf",
+        // Same file as the client pole-number font: shipped once, under assets/ (also present in the jar on dedicated servers).
+        "GFCRedSpirit-Black.ttf" to "/assets/wagyumon/font/gfc_red_spirit_black.ttf",
+        "HakgyoansimEdgeTTF.ttf" to "/data/wagyumon/sign_fonts/edge.ttf", "kodia.ttf" to "/data/wagyumon/sign_fonts/kodia.ttf",
+        "NeoDunggeunmoPro-Regular.ttf" to "/data/wagyumon/sign_fonts/neodunggeunmo.ttf", "SUITE-Variable.ttf" to "/data/wagyumon/sign_fonts/suite.ttf")
 
     override fun onInitialize() {
         SignBoards.register()
@@ -102,7 +105,7 @@ object SignBoardLibrary : WagyumonModule {
         Files.createDirectories(root.resolve("fonts")); Files.createDirectories(root.resolve("images"))
         for ((name, resource) in bundledFonts) {
             val target = root.resolve("fonts").resolve(name)
-            if (!Files.exists(target)) javaClass.getResourceAsStream("/data/wagyumon/sign_fonts/$resource")?.use { Files.copy(it, target) }
+            if (!Files.exists(target)) javaClass.getResourceAsStream(resource)?.use { Files.copy(it, target) }
         }
         val config = root.resolve("designs.json")
         if (!Files.exists(config)) Files.newBufferedWriter(config).use { gson.toJson(Settings(), it) }

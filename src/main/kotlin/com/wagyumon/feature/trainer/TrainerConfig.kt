@@ -52,6 +52,8 @@ data class TrainerDefinition(
     var repeatRewards: List<TrainerReward> = emptyList(), var repeatExperience: Int = 0,
     var repeatRewardCommands: List<String> = emptyList(),
     var behavior: TrainerBehavior = TrainerBehavior(),
+    /** [05] level scaling and [06] battle rules. */
+    var rules: TrainerBattleRules = TrainerBattleRules(),
 ) {
     companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
 }
@@ -107,6 +109,7 @@ object TrainerConfig {
             require(b.wanderRadius.isFinite() && b.wanderRadius in 2.0..16.0) { "${t.id}: 배회 반경은 2~16블록" }
             require(b.sightRange in 2..16) { "${t.id}: 감지 거리는 2~16블록" }
             require(b.reengageSeconds in 0..3600) { "${t.id}: 재감지 대기는 0~3600초" }
+            requireNotNull(t.rules) { "${t.id}: rules가 비었습니다." }.validate(t.id)
             for (commands in listOf(t.rewardCommands, t.repeatRewardCommands)) {
                 require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) {
                     "${t.id}: 보상 명령어는 최대 8개, 각 1~256자"

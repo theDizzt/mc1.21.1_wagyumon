@@ -1,10 +1,16 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("fabric-loom")
@@ -121,8 +127,54 @@ tasks.withType<JavaCompile>().configureEach {
 
 // ── 릴리스 jar / 내보내기 ────────────────────────────────────────────────────
 // 배포용 jar 는 remapJar 결과물 (build/libs). dev jar(build/devlibs)·sources jar 는 내보내지 않는다.
+// sqlite-jdbc 는 24개 플랫폼용 네이티브(각 0.5~0.6 MB)를 담고 있어 jar 의 2/3 를 차지한다.
+// 마인크래프트 서버·클라이언트가 실제로 도는 플랫폼만 남긴다. 목록에 없는 플랫폼에서는 DB 를 열 수 없다.
+// 추가가 필요하면 org/sqlite/native/<OS>/<arch> 형식으로 여기에 넣는다.
+val sqliteNatives = listOf(
+    "Windows/x86_64", "Linux/x86_64", "Linux/aarch64", "Linux-Musl/x86_64", "Mac/x86_64", "Mac/aarch64",
+)
+
+fun stripSqliteNatives(jar: File) {
+    val keep = sqliteNatives.map { "org/sqlite/native/$it/" }
+    fun wanted(name: String) = !name.startsWith("org/sqlite/native/") || name.endsWith("/") || keep.any { name.startsWith(it) }
+    fun filtered(bytes: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipInputStream(bytes.inputStream()).use { input ->
+            ZipOutputStream(out).use { zip ->
+                generateSequence { input.nextEntry }.filter { wanted(it.name) }.forEach { entry ->
+                    zip.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
+                    input.copyTo(zip)
+                    zip.closeEntry()
+                }
+            }
+        }
+        return out.toByteArray()
+    }
+    val temp = File(jar.parentFile, jar.name + ".tmp")
+    var stripped = 0
+    ZipFile(jar).use { source ->
+        ZipOutputStream(temp.outputStream().buffered()).use { zip ->
+            for (entry in source.entries()) {
+                val bytes = source.getInputStream(entry).use { it.readBytes() }
+                val nested = entry.name.startsWith("META-INF/jars/sqlite-jdbc-") && entry.name.endsWith(".jar")
+                val data = if (nested) filtered(bytes).also { stripped += bytes.size - it.size } else bytes
+                zip.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
+                zip.write(data)
+                zip.closeEntry()
+            }
+        }
+    }
+    if (stripped <= 0) {
+        temp.delete()
+        throw GradleException("sqlite-jdbc 내장 jar 를 찾지 못했습니다. build.gradle.kts 의 stripSqliteNatives 를 확인하세요.")
+    }
+    Files.move(temp.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    logger.lifecycle("sqlite-jdbc natives: kept ${sqliteNatives.joinToString()} (-${stripped / 1024} KB)")
+}
+
 tasks.remapJar {
     archiveFileName.set(releaseJarName)
+    doLast { stripSqliteNatives(archiveFile.get().asFile) }
 }
 
 // 성공한 릴리스 빌드(build / exportJar)만 업데이트 번호를 올린다. 컴파일·runServer·runClient 는 올리지 않는다.

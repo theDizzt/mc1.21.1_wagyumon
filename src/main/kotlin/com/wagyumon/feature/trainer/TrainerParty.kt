@@ -39,6 +39,10 @@ object TrainerParty {
         return base.removePrefix(SAMPLE_PREFIX).also { PokemonSampleStore.checkId(it) }
     }
 
+    /** A properties entry without `moves=`: its moves follow the level when level scaling changes it. */
+    fun autoMoves(value: String): Boolean =
+        sampleId(value) == null && PokemonProperties.parse(split(value).first).moves.isNullOrEmpty()
+
     fun validate(values: List<String>, resolveSamples: Boolean = true) {
         if (resolveSamples) { create(values); return }
         require(values.size in 1..6 && values.all { it.isNotBlank() && it.length <= 2048 }) { "파티는 1~6마리, 항목별 최대 2048자입니다." }

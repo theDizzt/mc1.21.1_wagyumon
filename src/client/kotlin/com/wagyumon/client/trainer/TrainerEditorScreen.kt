@@ -34,6 +34,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private var rewardView = 0
     /** 이동 tab: 0 route (경로), 1 behaviour (행동: wander/engage). */
     private var moveView = 0
+    /** 배틀 tab: 0 music/rematch/messages, 1 level & battle rules ([05]·[06]). */
+    private var battleView = 0
+    private fun rules(): JsonObject = draft.getAsJsonObject("rules")
+        ?: gson.toJsonTree(TrainerBattleRules()).asJsonObject.also { draft.add("rules", it) }
+    private val levelLabels = mapOf("fixed" to "레벨: 고정", "equal" to "레벨: 플레이어 +0", "common" to "레벨: 플레이어 +5",
+        "uncommon" to "레벨: 플레이어 +10", "rare" to "레벨: 플레이어 +20", "haunted" to "레벨: 플레이어 +25",
+        "epic" to "레벨: 플레이어 +30", "legendary" to "레벨: 플레이어 +40", "ultimate" to "레벨: 플레이어 +50", "drowned" to "레벨: 플레이어 +75")
+    private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private fun behavior(): JsonObject = draft.getAsJsonObject("behavior")
         ?: gson.toJsonTree(TrainerBehavior()).asJsonObject.also { draft.add("behavior", it) }
     private val rewardViews = listOf("rewards" to "보기: 첫 승리 아이템", "rewardCommands" to "보기: 첫 승리 명령어",
@@ -85,18 +93,46 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         button("<", left + 8, top + panelH - 66, 30) { listPage--; rebuildWidgets() }.active = listPage > 0 && !waiting
         button(">", left + sidebar - 30, top + panelH - 66, 30) { listPage++; rebuildWidgets() }.active = listPage < listPages - 1 && !waiting
         val fields = fields()
-        if (tab == 0 || tab == 3) {
+        if (tab == 0 || (tab == 3 && battleView == 0)) {
             val id = draft.get("battleMusic")?.asString.orEmpty()
             val name = view.music.firstOrNull { it.id == id }?.title ?: id.ifEmpty { "공통 곡" }
-            val musicW = contentW / 2 - 3
+            val musicW = (if (tab == 3) contentW / 3 else contentW / 2) - 3
             button(font.plainSubstrByWidth("배틀 BGM 선택: $name", musicW - 8), x, top + 55, musicW) {
                 flushLists(); minecraft!!.setScreen(MusicPicker())
             }.active = !waiting
         }
-        if (tab == 3) {
+        if (tab == 3) button(if (battleView == 0) "보기: 대사" else "보기: 규칙", x + contentW * 2 / 3, top + 55, contentW - contentW * 2 / 3) {
+            battleView = 1 - battleView; page = 0; rebuildWidgets()
+        }.active = !waiting
+        if (tab == 3 && battleView == 1) {
+            val r = rules()
+            val third = contentW / 3
+            val levels = TrainerBattleRules.LEVEL_OFFSETS.keys.toList()
+            val level = r.get("levelMode")?.asString?.takeIf { it in levels } ?: "fixed"
+            button(font.plainSubstrByWidth(levelLabels.getValue(level), third - 11), x, top + 55, third - 3) {
+                r.addProperty("levelMode", levels[(levels.indexOf(level) + 1) % levels.size]); rebuildWidgets()
+            }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                "고정: 파티에 적은 레벨 그대로
+플레이어 +N: 도전자 파티 최고 레벨 + N에 맞춰 상대 파티 전체를 올리거나 내림 (멤버 간 레벨 차는 유지, 1~100)
+" +
+                "moves=를 적지 않은 포켓몬은 바뀐 레벨에 맞는 기술로 다시 배웁니다. 샘플 포켓몬은 기술을 유지합니다.")) }.active = !waiting
+            val formats = TrainerBattleRules.FORMATS
+            val format = r.get("format")?.asString?.takeIf { it in formats } ?: "singles"
+            val half = third / 2
+            button(formatLabels.getValue(format), x + third, top + 55, half - 3) {
+                r.addProperty("format", formats[(formats.indexOf(format) + 1) % formats.size]); rebuildWidgets()
+            }.active = !waiting
+            val heal = r.get("fullHeal")?.asBoolean ?: false
+            button(if (heal) "회복: 켬" else "회복: 끔", x + third + half, top + 55, third - half - 3) {
+                r.addProperty("fullHeal", !heal); rebuildWidgets()
+            }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                "켬: 배틀 시작 시 도전자의 포켓몬을 완전 회복합니다.
+참가 수·레벨 상한이 없으면 실제 파티가 회복됩니다.")) }.active = !waiting
+        }
+        if (tab == 3 && battleView == 0) {
             val modes = TrainerDefinition.REMATCH_MODES
             val current = draft.get("rematch")?.asString?.takeIf { it in modes } ?: "cooldown"
-            val b = button(font.plainSubstrByWidth(rematchLabels.getValue(current), contentW / 2 - 8), x + contentW / 2, top + 55, contentW / 2) {
+            val b = button(font.plainSubstrByWidth(rematchLabels.getValue(current), contentW / 3 - 8), x + contentW / 3, top + 55, contentW / 3 - 3) {
                 draft.addProperty("rematch", modes[(modes.indexOf(current) + 1) % modes.size]); rebuildWidgets()
             }
             b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
@@ -258,7 +294,13 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                     field("$prefix ${index + 1}", "$index", adapter, 512)
                 }
             }
-            3 -> {
+            3 -> if (battleView == 1) {
+                val r = rules()
+                field("배틀 난이도 (0~5)", "skill", limit = 8)
+                field("참가 수 제한 (0: 제한 없음, 1~6: 파티 앞에서부터 싸울 수 있는 포켓몬)", "partySize", r, 2)
+                field("도전자 레벨 상한 (0: 없음, 1~100: 넘는 포켓몬은 상한 레벨로 배틀)", "levelCap", r, 3)
+                field("상한까지 레벨 올리기: true / false (상한 필요)", "raiseToCap", r, 5)
+            } else {
                 field("배틀 난이도 (0~5)", "skill", limit = 8); field("재도전 대기시간 (초, 쿨타임 방식)", "cooldownSeconds", limit = 10)
                 field("배틀 시작 시 대사 (빈칸: 없음)", "battleStartMessage")
                 field("플레이어 승리 시 대사", "winMessage"); field("재승리 시 대사 (빈칸: 승리 대사 사용)", "rematchWinMessage")

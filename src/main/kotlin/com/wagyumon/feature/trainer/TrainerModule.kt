@@ -4,7 +4,9 @@ import com.cobblemon.mod.common.api.Priority
 import com.cobblemon.mod.common.api.events.CobblemonEvents
 import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import com.cobblemon.mod.common.api.storage.party.NPCPartyStore
+import com.cobblemon.mod.common.api.storage.party.PlayerPartyStore
 import com.cobblemon.mod.common.battles.BattleBuilder
+import com.cobblemon.mod.common.battles.BattleFormat
 import com.cobblemon.mod.common.battles.BattleRegistry
 import com.cobblemon.mod.common.battles.ErroredBattleStart
 import com.cobblemon.mod.common.battles.SuccessfulBattleStart
@@ -215,7 +217,7 @@ object TrainerModule : WagyumonModule {
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "이미 배틀 중입니다."
         if (busy(npc)) return "이 트레이너는 다른 배틀을 진행 중입니다."
         rematchBlock(player, t)?.let { return it }
-        if (CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
+        if (!t.rules.fullHeal && CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
         return null
     }
     /** Beaten at least once (win counter, or the first-reward flag kept by older versions). */
@@ -273,10 +275,19 @@ object TrainerModule : WagyumonModule {
         }
         val lines = if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
         if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines,
-                status ?: "상대 파티 ${t.party.size}마리 · $rewardText", status == null))) {
+                status ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) + rewardText).joinToString(" · "), status == null))) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
     }
+    /** Short rule notes for the challenge dialogue, so players know about copies and caps before accepting. */
+    private fun rulesText(r: TrainerBattleRules): List<String> = listOfNotNull(
+        when (r.format) { "doubles" -> "더블 배틀"; "triples" -> "트리플 배틀"; else -> null },
+        if (TrainerBattleRules.LEVEL_OFFSETS[r.levelMode] != null) "레벨 보정" else null,
+        if (r.partySize > 0) "참가 ${r.partySize}마리" else null,
+        if (r.levelCap > 0) (if (r.raiseToCap) "모두 Lv.${r.levelCap}" else "Lv.${r.levelCap} 상한") else null,
+        if (r.fullHeal) "시작 시 회복" else null,
+        if (r.usesCopies()) "경험치 없음" else null,
+    )
     private fun respond(payload: TrainerChallengePayload, player: ServerPlayer) {
         val session = dialogues[player.uuid] ?: return
         if (session.token != payload.token) return
@@ -292,11 +303,30 @@ object TrainerModule : WagyumonModule {
             TrainerPatrol.stop(npc)
             // A fresh NPC party for each challenge; it never replaces or heals the player's party.
             val party = NPCPartyStore(npc)
-            TrainerParty.create(t.party).forEachIndexed { index, pokemon -> party.set(index, pokemon) }
+            val members = TrainerParty.create(t.party)
+            val rules = t.rules
+            if (TrainerBattleRules.LEVEL_OFFSETS[rules.levelMode] != null) {
+                val playerTop = CobblemonBridge.party(player).maxOfOrNull { it.level } ?: 1
+                val levels = TrainerBattleRules.scaledLevels(rules.levelMode, members.map { it.level }, playerTop)
+                members.forEachIndexed { index, pokemon ->
+                    if (pokemon.level == levels[index]) return@forEachIndexed
+                    pokemon.level = levels[index]
+                    if (TrainerParty.autoMoves(t.party[index])) pokemon.initializeMoveset(true)
+                }
+            }
+            members.forEachIndexed { index, pokemon -> party.set(index, pokemon) }
             party.heal()
             npc.party = party
+            val format = when (rules.format) {
+                "doubles" -> BattleFormat.GEN_9_DOUBLES
+                "triples" -> BattleFormat.GEN_9_TRIPLES
+                else -> BattleFormat.GEN_9_SINGLES
+            }
             authorizedStart = player.uuid to npc.uuid
-            val result = try { BattleBuilder.pvn(player, npc) } finally { authorizedStart = null }
+            val result = try {
+                if (rules.usesCopies()) BattleBuilder.pvn(player, npc, null, format, true, false, battleCopies(player, rules))
+                else BattleBuilder.pvn(player, npc, null, format, false, rules.fullHeal)
+            } finally { authorizedStart = null }
             when (result) {
                 is SuccessfulBattleStart -> {
                     matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t, com.wagyumon.feature.badges.BadgeCatalog.forTrainer(t.id))
@@ -312,6 +342,28 @@ object TrainerModule : WagyumonModule {
             tell(player, "배틀을 시작하지 못했습니다. 관리자에게 알려 주세요.")
         }
     }
+    /**
+     * Battle-facility team for party size / level cap rules: copies of the chosen party members in a detached store,
+     * the same way Cobblemon applies its own adjustLevel. The real party is never changed by the battle.
+     */
+    private fun battleCopies(player: ServerPlayer, rules: TrainerBattleRules): PlayerPartyStore {
+        val team = CobblemonBridge.party(player).toBattleTeam(true, rules.fullHeal, null)
+        val picks = TrainerBattleRules.participants(team.map { it.effectedPokemon.currentHealth > 0 }, rules.partySize, rules.fullHeal)
+        val store = PlayerPartyStore(player.uuid)
+        picks.forEachIndexed { slot, index ->
+            val pokemon = team[index].effectedPokemon
+            val level = TrainerBattleRules.cappedLevel(pokemon.level, rules.levelCap, rules.raiseToCap)
+            if (level != pokemon.level) {
+                val ratio = if (pokemon.maxHealth > 0) pokemon.currentHealth.toDouble() / pokemon.maxHealth else 0.0
+                pokemon.level = level
+                pokemon.currentHealth = if (rules.fullHeal) pokemon.maxHealth
+                    else if (ratio <= 0.0) 0 else ceil(ratio * pokemon.maxHealth).toInt().coerceIn(1, pokemon.maxHealth)
+            }
+            store.set(slot, pokemon)
+        }
+        return store
+    }
+
     private fun finish(event: BattleVictoryEvent) {
         val match = matches.remove(event.battle.battleId) ?: return
         refreshAfterBattle += match.npc
