@@ -9,6 +9,9 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 /** Replaces an NPC actor's battle AI before the battle starts ([03] per-trainer AI). */
 @Mixin(value = AIBattleActor.class, remap = false)
 public interface AIBattleActorAccessor {
+    @Accessor("battleAI")
+    BattleAI wagyumon$getBattleAI();
+
     @Mutable
     @Accessor("battleAI")
     void wagyumon$setBattleAI(BattleAI ai);

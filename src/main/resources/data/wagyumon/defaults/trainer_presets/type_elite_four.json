@@ -5,6 +5,8 @@
   "trainer": {
     "name": "사천왕",
     "skill": 5,
+    "healItems": 2,
+    "healItem": "cobblemon:hyper_potion",
     "dialogue": [
       "사천왕에 도전하러 왔는가.",
       "이곳까지 온 실력, 확인해 보지."

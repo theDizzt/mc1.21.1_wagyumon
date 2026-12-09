@@ -56,6 +56,13 @@ data class TrainerDefinition(
     var behavior: TrainerBehavior = TrainerBehavior(),
     /** [05] level scaling and [06] battle rules. */
     var rules: TrainerBattleRules = TrainerBattleRules(),
+    /** Difficulty: reward multiplier (item counts, experience, {x:N} in reward commands). See TrainerRewards. */
+    var rewardMultiplier: Double = 1.0,
+    /** Also multiply rewards by the level mode: 1 + offset / 50 (common 1.1, rare 1.4 … drowned 2.5). */
+    var levelRewardBonus: Boolean = false,
+    /** Difficulty: healing items the NPC may use per battle (0 = none) and which Cobblemon bag item. */
+    var healItems: Int = 0,
+    var healItem: String = "cobblemon:hyper_potion",
 ) {
     companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
 }
@@ -113,6 +120,10 @@ object TrainerConfig {
             require(b.sightRange in 2..16) { "${t.id}: 감지 거리는 2~16블록" }
             require(b.reengageSeconds in 0..3600) { "${t.id}: 재감지 대기는 0~3600초" }
             requireNotNull(t.rules) { "${t.id}: rules가 비었습니다." }.validate(t.id)
+            require(t.rewardMultiplier.isFinite() && t.rewardMultiplier in 0.0..10.0) { "${t.id}: 보상 배율은 0~10" }
+            require(t.healItems in 0..10) { "${t.id}: 회복 아이템 사용 횟수는 0~10" }
+            val heal = ResourceLocation.tryParse(t.healItem ?: "")
+            require(heal != null && BuiltInRegistries.ITEM.containsKey(heal)) { "${t.id}: 알 수 없는 회복 아이템: ${t.healItem}" }
             for (commands in listOf(t.rewardCommands, t.repeatRewardCommands)) {
                 require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) {
                     "${t.id}: 보상 명령어는 최대 8개, 각 1~256자"

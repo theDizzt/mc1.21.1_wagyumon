@@ -37,7 +37,7 @@ object TrainerEditor {
                 }
             })))
         for (field in listOf("name", "skinPlayer", "skinFile", "skinModel", "battleMusic", "winMessage", "loseMessage",
-                "rematch", "ai", "battleStartMessage", "rematchWinMessage", "waitMessage", "doneMessage")) {
+                "rematch", "ai", "healItem", "battleStartMessage", "rematchWinMessage", "waitMessage", "doneMessage")) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", StringArgumentType.greedyString()).executes { ctx ->
                     save(ctx.source) { json ->
@@ -46,7 +46,7 @@ object TrainerEditor {
                     }
                 })))
         }
-        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 10000, "repeatExperience" to 10000)) {
+        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 10000, "repeatExperience" to 10000, "healItems" to 10)) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", IntegerArgumentType.integer(0, maximum)).executes { ctx ->
                     save(ctx.source) { json ->
@@ -96,6 +96,20 @@ object TrainerEditor {
                 }
             })))
         root.then(Commands.literal("rules").then(rules))
+        // Difficulty: /wm trainer edit rewardMultiplier <id> <0~10>, levelRewardBonus <id> <true|false>
+        root.then(Commands.literal("rewardMultiplier").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("value", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.0, 10.0)).executes { ctx ->
+                save(ctx.source) { json ->
+                    find(json, StringArgumentType.getString(ctx, "id"))
+                        .addProperty("rewardMultiplier", com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "value"))
+                }
+            })))
+        root.then(Commands.literal("levelRewardBonus").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
+                save(ctx.source) { json ->
+                    find(json, StringArgumentType.getString(ctx, "id")).addProperty("levelRewardBonus", BoolArgumentType.getBool(ctx, "value"))
+                }
+            })))
         root.then(Commands.literal("rewardOnce").then(Commands.argument("id", StringArgumentType.word())
             .then(Commands.argument("value", BoolArgumentType.bool()).executes { ctx ->
                 save(ctx.source) { json ->
@@ -234,7 +248,10 @@ object TrainerEditor {
             saved = true
             check(TrainerModule.reloadDefinitions()) { "적용 실패. 서버 로그를 확인하세요." }
             Wagyumon.LOGGER.info("[트레이너 편집] {} 이(가) 설정을 저장했습니다.", source.textName)
-            Messages.success(source, "트레이너 설정을 저장했습니다. 같은 ID의 NPC에 적용되며 배틀 중인 NPC는 종료 후 갱신됩니다.")
+            val dexIssues = runCatching { TrainerConfig.load(false).values.flatMap { com.wagyumon.feature.species.HoehwaDexAudit.partyIssues(it.party) }.distinct() }
+                .getOrDefault(emptyList())
+            Messages.success(source, "트레이너 설정을 저장했습니다. 같은 ID의 NPC에 적용되며 배틀 중인 NPC는 종료 후 갱신됩니다." +
+                com.wagyumon.feature.species.HoehwaDexAudit.warning(dexIssues))
             return 1
         } catch (e: Exception) {
             if (saved && before != null) {

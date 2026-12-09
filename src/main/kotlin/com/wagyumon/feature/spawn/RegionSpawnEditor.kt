@@ -127,7 +127,8 @@ object RegionSpawnEditor {
             val error = RegionSpawnModule.reload(source.server)
             check(error == null) { error.orEmpty() }
             Wagyumon.LOGGER.info("[스폰 편집] {} 이(가) 설정을 저장했습니다.", source.textName)
-            Messages.success(source, "스폰 설정을 저장하고 반영했습니다. 활성 상태는 /wm spawn list로 확인하세요.")
+            Messages.success(source, "스폰 설정을 저장하고 반영했습니다. 활성 상태는 /wm spawn list로 확인하세요." +
+                com.wagyumon.feature.species.HoehwaDexAudit.warning(com.wagyumon.feature.species.HoehwaDexAudit.spawnIssues(root)))
             return 1
         } catch (e: Exception) {
             if (saved && before != null) try {

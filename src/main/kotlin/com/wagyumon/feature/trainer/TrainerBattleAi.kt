@@ -5,6 +5,8 @@ import com.cobblemon.mod.common.api.battles.model.ai.BattleAI
 import com.cobblemon.mod.common.api.moves.Moves
 import com.cobblemon.mod.common.api.moves.categories.DamageCategories
 import com.cobblemon.mod.common.battles.ActiveBattlePokemon
+import com.cobblemon.mod.common.battles.BagItemActionResponse
+import com.cobblemon.mod.common.battles.BagItems
 import com.cobblemon.mod.common.battles.BattleSide
 import com.cobblemon.mod.common.battles.DefaultActionResponse
 import com.cobblemon.mod.common.battles.InBattleMove
@@ -37,6 +39,35 @@ object TrainerBattleAi {
         "story_leader" -> StoryLeaderAI(skill)
         "noop" -> NoOpAI
         else -> null
+    }
+
+    /** HP at or below this share makes the healing wrapper use an item. */
+    const val HEAL_BELOW = 0.3
+
+    /**
+     * Difficulty option: the NPC uses [item] (a Cobblemon bag item such as a potion) on its active Pokémon when its HP
+     * drops to [HEAL_BELOW] or less, at most [uses] times per battle. Not with the bag clause, never on a forced switch.
+     */
+    fun withHealing(inner: BattleAI, item: net.minecraft.world.item.Item, uses: Int, bagClause: Boolean): BattleAI =
+        if (uses <= 0 || bagClause) inner else HealingAI(inner, item, uses)
+
+    private class HealingAI(private val inner: BattleAI, private val item: net.minecraft.world.item.Item, uses: Int) : BattleAI {
+        private var left = uses
+
+        override fun choose(active: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse {
+            val pokemon = active.battlePokemon
+            if (!forceSwitch && left > 0 && pokemon != null && pokemon.health > 0 && pokemon.health.toDouble() <= pokemon.maxHealth * HEAL_BELOW) {
+                val stack = net.minecraft.world.item.ItemStack(item)
+                val bag = BagItems.getConvertibleForStack(stack)?.getBagItem(stack)
+                if (bag != null && bag.canUse(stack, battle, pokemon)) {
+                    left--
+                    return BagItemActionResponse(bag, pokemon, "")
+                }
+            }
+            return inner.choose(active, battle, aiSide, moveset, forceSwitch)
+        }
+
+        override fun onHealthChange(packet: BattleHealthChangePacket) = inner.onHealthChange(packet)
     }
 
     /** Expected damage score of [move] against [target]: power × accuracy × STAB × type effectiveness. 0 for status moves. */

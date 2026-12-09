@@ -311,6 +311,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             draft.addProperty("ai", ais[(ais.indexOf(ai) + 1) % ais.size]); rebuildWidgets()
         })
         cells(Cell("배틀 난이도 (0~5, 기본·공격형·관장형 교체 판단)", draft, "skill", 1), Cell("재도전 대기 (초, 쿨타임 방식)", draft, "cooldownSeconds", 10))
+        cells(Cell("회복 아이템 사용 횟수 (0~10, 0: 안 씀)", draft, "healItems", 2), Cell("회복 아이템 ID", draft, "healItem", 128))
+        note("§7HP가 ${(TrainerBattleAi.HEAL_BELOW * 100).toInt()}% 이하가 되면 배틀 중인 포켓몬에게 씁니다. 가방 아이템 금지 규칙이면 쓰지 않습니다.")
 
         section("레벨·배틀 규칙")
         val r = rules()
@@ -417,6 +419,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             "1회만: 첫 승리에 첫 승리 보상, 이후 승리에는 반복 보상 지급\n매 승리: 모든 승리에 첫 승리 보상 지급 (반복 보상은 사용 안 함)") {
             draft.addProperty("rewardOnce", !once); rebuildWidgets()
         })
+        section("보상 배율")
+        val bonus = flag(draft, "levelRewardBonus")
+        cells(Cell("보상 배율 (0~10, 1: 그대로)", draft, "rewardMultiplier", 6))
+        buttons(Btn(if (bonus) "레벨 보정만큼 추가 배율: 켬" else "레벨 보정만큼 추가 배율: 끔",
+            "켬: 배틀 탭의 레벨 보정을 쓰면 1 + 보정치/50 배를 더 곱합니다\n(+5 ×1.1, +20 ×1.4, +50 ×2, +75 ×2.5)") {
+            draft.addProperty("levelRewardBonus", !bonus); rebuildWidgets()
+        })
+        note("§7아이템 수량·경험치에 곱합니다 (반올림, 최소 1개). 명령어에서는 {x:500}처럼 쓰면 500×배율로 바뀝니다.")
         for (repeat in listOf(false, true)) {
             val kind = if (repeat) "반복 승리" else "첫 승리"
             section(if (repeat) "반복 승리 보상${if (once) "" else " §7(매 승리 모드에서는 사용 안 함)"}" else "첫 승리 보상")

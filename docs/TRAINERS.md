@@ -159,6 +159,10 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 - `rewardOnce: false`(첫 보상: 매 승리): 모든 승리에 첫 보상. 반복 보상은 쓰지 않습니다.
 - 보상 명령어는 목록당 최대 8개, 각 256자. 서버 권한(레벨 4)으로 출력 없이 실행하며 `{player}`는 플레이어 이름, `{uuid}`는 UUID로 바뀝니다. 앞의 `/`는 있어도 됩니다. 실패한 명령은 서버 로그에 남고 나머지 보상은 계속 지급합니다. 포켓달러(경제 모드)나 포켓몬 지급(예: Cobblemon `givepokemonother {player} pikachu level=10`)은 명령어로 연결하세요.
 - 보상 명령어는 `trainers.json`을 수정할 수 있는 관리자만 설정할 수 있지만 서버 최고 권한으로 실행되므로 신뢰할 수 있는 명령만 넣으세요.
+- **보상 배율** (`rewardMultiplier`, 0~10, 기본 1): 보상 탭 "보상 배율". 아이템 수량과 경험치에 곱합니다(반올림, 주던 아이템은 최소 1개). 명령어에서는 `{x:500}`처럼 쓰면 500 × 배율(반올림)로 바뀝니다. 예: `cobbledollars give {player} {x:500}`.
+- **레벨 보정 추가 배율** (`levelRewardBonus`): 켜면 레벨 보정(`rules.levelMode`)을 쓸 때 1 + 보정치/50 배를 더 곱합니다(+5 ×1.1, +20 ×1.4, +50 ×2, +75 ×2.5). 고정 레벨이면 영향 없음.
+- 배율이 1이 아니면 대화창 상태 줄과 지급 안내에 "×1.5"처럼 표시됩니다.
+- 명령어: `/wm trainer edit rewardMultiplier <id> <0~10>`, `/wm trainer edit levelRewardBonus <id> <true|false>`
 
 ```json
 {
@@ -203,7 +207,17 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 - 명령어: `/wm trainer edit ai <id> <값>`
 - 기본 유형 프리셋 중 체육관 관장은 `story_leader`, 악의 조직 단원은 `aggressive`를 씁니다(새로 설치되는 프리셋부터).
 - AI 적용에 실패하면 로그를 남기고 기본 AI로 배틀을 계속합니다.
-- 회복 아이템 사용, 메가진화·테라스탈 같은 특수 기능은 아직 쓰지 않습니다. 단계별 계획은 [BATTLE_AI.md](BATTLE_AI.md) 참고.
+- 메가진화·테라스탈 같은 특수 기능은 아직 쓰지 않습니다. 단계별 계획은 [BATTLE_AI.md](BATTLE_AI.md) 참고.
+
+#### 회복 아이템 사용 (`healItems`, `healItem`)
+
+배틀 탭 "진행" 섹션에서 정합니다. 배틀 중인 NPC 포켓몬의 HP가 30% 이하가 되면 그 턴에 `healItem`(Cobblemon 가방 아이템, 기본 `cobblemon:hyper_potion`)을 씁니다. 한 배틀에서 최대 `healItems`회(0~10, 0이면 사용 안 함)이며, AI 종류와 상관없이 적용됩니다.
+
+- 가방 아이템 금지(`bag`) 제한 규칙이 켜져 있으면 쓰지 않습니다.
+- 쓸 수 없는 아이템(가방 아이템이 아닌 것, HP가 가득 찬 경우 등)이면 그 턴은 평소처럼 행동합니다.
+- 대화창 상태 줄에 "상대 회복 아이템 N회"로 표시됩니다.
+- 명령어: `/wm trainer edit healItems <id> <0~10>`, `/wm trainer edit healItem <id> <아이템 ID>`
+- 기본 프리셋: 체육관 관장·사천왕 고급상처약 2회, 챔피언 풀회복약(`max_potion`) 3회.
 
 ### 레벨 보정·배틀 규칙
 

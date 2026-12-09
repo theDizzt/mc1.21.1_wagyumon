@@ -113,7 +113,11 @@ object TrainerModule : WagyumonModule {
                     val actor = actors.single()
                     val t = definitions[trainerId(actor.npc)]
                     if (t != null) try {
-                        TrainerBattleAi.create(t.ai, t.skill)?.let { (actor as com.wagyumon.mixin.AIBattleActorAccessor).`wagyumon$setBattleAI`(it) }
+                        val access = actor as com.wagyumon.mixin.AIBattleActorAccessor
+                        var ai = TrainerBattleAi.create(t.ai, t.skill)
+                        if (t.healItems > 0) ai = TrainerBattleAi.withHealing(ai ?: access.`wagyumon$getBattleAI`(),
+                            BuiltInRegistries.ITEM.get(ResourceLocation.parse(t.healItem)), t.healItems, "bag" in t.rules.clauses)
+                        ai?.let { access.`wagyumon$setBattleAI`(it) }
                     } catch (e: Exception) {
                         Wagyumon.LOGGER.error("트레이너 {} 배틀 AI({}) 적용 실패, 기본 AI 사용", t.id, t.ai, e)
                     }
@@ -300,10 +304,11 @@ object TrainerModule : WagyumonModule {
             !rewarded -> "첫 승리 보상 지급"
             hasRepeat -> "반복 승리 보상 지급"
             else -> "첫 승리 보상 수령 완료"
-        }
+        } + TrainerRewards.multiplier(t).let { if (it != 1.0) " ×${TrainerRewards.format(it)}" else "" }
         val lines = if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
         if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines,
-                status ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) + rewardText).joinToString(" · "), status == null))) {
+                status ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
+                    listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText).joinToString(" · "), status == null))) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
     }
@@ -418,14 +423,19 @@ object TrainerModule : WagyumonModule {
             it.stats["trainer.${t.id}.win_real_day"] = com.wagyumon.feature.clock.ClockModule.realDay()
             if (giveReward) it.flags["trainer.${t.id}.rewarded"] = "true"
         }
-        val (items, experience, commands) = if (giveReward) Triple(t.rewards, t.experience, t.rewardCommands)
+        val (baseItems, baseExperience, baseCommands) = if (giveReward) Triple(t.rewards, t.experience, t.rewardCommands)
             else Triple(t.repeatRewards, t.repeatExperience, t.repeatRewardCommands)
+        val multiplier = TrainerRewards.multiplier(t)
+        val items = baseItems.map { it.copy(count = TrainerRewards.count(it.count, multiplier)) }.filter { it.count > 0 }
+        val experience = TrainerRewards.experience(baseExperience, multiplier)
+        val commands = baseCommands.map { TrainerRewards.command(it, multiplier) }
         giveItems(player, items)
         if (experience > 0) player.giveExperiencePoints(experience)
         runRewardCommands(player, t, commands)
         tell(player, "${display(t)}: ${if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage}")
         if (items.isNotEmpty() || experience > 0 || commands.isNotEmpty()) {
-            tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다. 인벤토리가 가득 차면 발밑에 떨어집니다.")
+            val note = if (multiplier != 1.0) " (보상 ×${TrainerRewards.format(multiplier)})" else ""
+            tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다$note. 인벤토리가 가득 차면 발밑에 떨어집니다.")
         }
         // "once": refresh entity tracking now so the trainer disappears without waiting for the player to move.
         if (t.rematch == "once" && !player.hasPermissions(2)) player.serverLevel().chunkSource.move(player)

@@ -121,6 +121,7 @@ object PokemonSamples {
                 "new" -> {
                     val id = ResourceLocation.tryParse(r.id)
                     val species = requireNotNull(id?.let(PokemonSpecies::getByIdentifier)) { "없는 포켓몬 종입니다." }
+                    require(com.wagyumon.feature.species.HoehwaDex.allows(species.resourceIdentifier)) { "회화도감 A/B에 없는 포켓몬으로는 새 샘플을 만들 수 없습니다." }
                     val pokemon = CobblemonBridge.createPokemon("${species.resourceIdentifier} level=5")
                     require(pokemon.species.resourceIdentifier == id) { "포켓몬 종을 생성할 수 없습니다." }
                     val spec = PokemonEditor.specOf(pokemon).copy(ivs = List(6) { 31 }, evs = List(6) { 0 }, originalTrainer = "")
@@ -135,7 +136,8 @@ object PokemonSamples {
                     require(next["id"].asString == r.id) { "샘플 ID가 다릅니다." }
                     val entry = store.save(next, r.revision); document = entry.document; revision = entry.revision
                     Wagyumon.LOGGER.info("[포켓몬 샘플] {} 저장: {}", player.gameProfile.name, r.id)
-                    "샘플 파일에 저장했습니다."
+                    "샘플 파일에 저장했습니다." + com.wagyumon.feature.species.HoehwaDexAudit.warning(
+                        listOfNotNull(com.wagyumon.feature.species.HoehwaDexAudit.speciesIssue(next["spec"].asJsonObject["species"].asString)))
                 }
                 "delete" -> {
                     val users = (com.wagyumon.feature.trainer.TrainerConfig.sampleUsers(r.id) +
