@@ -51,6 +51,24 @@ object ClockModule : WagyumonModule {
     }
     override fun onServerStopping(server: MinecraftServer) { restore(server); ready = false }
 
+    /** Time zone for "real day" limits (clock.json zone, even when the clock HUD is off). */
+    fun zone(): ZoneId = runCatching { ZoneId.of(config.zone) }.getOrDefault(ZoneId.systemDefault())
+    /** Current real calendar day (epoch day) in [zone]. */
+    fun realDay(): Long = java.time.LocalDate.now(zone()).toEpochDay()
+    /**
+     * Index of the current day/night cycle ("one Minecraft day"). With the world clock running this follows the
+     * real-time cycle (phaseMinutes day + phaseMinutes night); otherwise the overworld's dayTime / 24000.
+     */
+    fun gameDay(server: MinecraftServer): Long {
+        if (ready && config.enabled && ModuleManager.isEnabled(this)) {
+            val now = java.time.ZonedDateTime.now(zone())
+            val cycle = config.phaseMinutes.toLong() * 120000L
+            val perDay = (86_400_000L + cycle - 1) / cycle // cycles restart at local midnight (see ClockTime.dayTicks)
+            return now.toLocalDate().toEpochDay() * perDay + now.toLocalTime().toNanoOfDay() / 1_000_000L / cycle
+        }
+        return server.overworld().dayTime / 24000L
+    }
+
     private fun packet(enabled: Boolean = ready && config.enabled && ModuleManager.isEnabled(this)) =
         ClockPayload(enabled, System.currentTimeMillis(), config.zone, config.phaseMinutes, config.hudScale)
 

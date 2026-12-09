@@ -35,7 +35,8 @@ object TrainerEditor {
                     trainers.add(gson.toJsonTree(TrainerDefinition(id = id, name = StringArgumentType.getString(ctx, "name"))))
                 }
             })))
-        for (field in listOf("name", "skinPlayer", "skinFile", "skinModel", "battleMusic", "winMessage", "loseMessage")) {
+        for (field in listOf("name", "skinPlayer", "skinFile", "skinModel", "battleMusic", "winMessage", "loseMessage",
+                "rematch", "battleStartMessage", "rematchWinMessage", "waitMessage", "doneMessage")) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", StringArgumentType.greedyString()).executes { ctx ->
                     save(ctx.source) { json ->
@@ -44,7 +45,7 @@ object TrainerEditor {
                     }
                 })))
         }
-        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 10000)) {
+        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 10000, "repeatExperience" to 10000)) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", IntegerArgumentType.integer(0, maximum)).executes { ctx ->
                     save(ctx.source) { json ->

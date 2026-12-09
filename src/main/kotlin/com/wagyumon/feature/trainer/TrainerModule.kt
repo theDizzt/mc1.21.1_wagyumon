@@ -182,10 +182,42 @@ object TrainerModule : WagyumonModule {
             player.level() != npc.level() || player.distanceToSqr(npc) > 36 || !player.hasLineOfSight(npc)) return "트레이너 가까이에서 다시 대화하세요."
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "이미 배틀 중입니다."
         if (busy(npc)) return "이 트레이너는 다른 배틀을 진행 중입니다."
-        val wait = remaining(player, t)
-        if (wait > 0) return "다시 도전하려면 ${ceil(wait / 1000.0).toLong()}초 기다려 주세요."
+        rematchBlock(player, t)?.let { return it }
         if (CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
         return null
+    }
+    /** Beaten at least once (win counter, or the first-reward flag kept by older versions). */
+    private fun cleared(player: ServerPlayer, t: TrainerDefinition): Boolean {
+        val data = PlayerDataStore[player]
+        return (data.stats["trainer.${t.id}.wins"] ?: 0L) > 0L || data.flags["trainer.${t.id}.rewarded"] == "true"
+    }
+    /** Rematch rule per [TrainerDefinition.rematch]. Only wins count; losses and fleeing never consume a chance. */
+    private fun rematchBlock(player: ServerPlayer, t: TrainerDefinition): String? {
+        val stats = PlayerDataStore[player].stats
+        val done = t.doneMessage.takeIf { it.isNotEmpty() }
+        return when (t.rematch) {
+            "once", "once_per_player" -> if (cleared(player, t)) done ?: "이미 승리한 트레이너입니다. 더 이상 도전할 수 없습니다." else null
+            "game_day" -> if (stats["trainer.${t.id}.win_game_day"] == com.wagyumon.feature.clock.ClockModule.gameDay(player.server))
+                done ?: "오늘(게임 시간)은 이미 승리했습니다. 다음 날에 다시 도전하세요." else null
+            "real_day" -> if (stats["trainer.${t.id}.win_real_day"] == com.wagyumon.feature.clock.ClockModule.realDay())
+                done ?: "오늘은 이미 승리했습니다. 내일 다시 도전하세요." else null
+            else -> {
+                val wait = remaining(player, t)
+                if (wait <= 0) null
+                else t.waitMessage.ifEmpty { "다시 도전하려면 {time} 기다려 주세요." }.replace("{time}", duration(wait)).take(250)
+            }
+        }
+    }
+    private fun duration(millis: Long): String {
+        val total = ceil(millis / 1000.0).toLong()
+        val h = total / 3600; val m = total % 3600 / 60; val s = total % 60
+        return listOfNotNull(if (h > 0) "${h}시간" else null, if (m > 0) "${m}분" else null, if (s > 0 || total == 0L) "${s}초" else null).joinToString(" ")
+    }
+    /** "once" trainers disappear for players who beat them. OPs keep seeing them (same as Cobblemon's hidden NPCs). */
+    @JvmStatic fun hiddenFrom(npc: NPCEntity, player: ServerPlayer): Boolean {
+        val t = definitions[trainerId(npc) ?: return false] ?: return false
+        if (t.rematch != "once" || !active() || player.hasPermissions(2)) return false
+        return try { cleared(player, t) } catch (e: Exception) { false }
     }
     private fun open(player: ServerPlayer, npc: NPCEntity) {
         val tick = player.server.tickCount
@@ -199,8 +231,15 @@ object TrainerModule : WagyumonModule {
         if (session.pausesRoute) TrainerPatrol.stop(npc)
         if (status == null) com.wagyumon.feature.music.TrainerBattleMusic.prefetch(player, t.battleMusic)
         val rewarded = PlayerDataStore[player].flags["trainer.${t.id}.rewarded"] == "true"
-        val rewardText = if (t.rewardOnce && rewarded) "첫 승리 보상 수령 완료" else if (t.rewardOnce) "첫 승리 보상 지급" else "승리마다 보상 지급"
-        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), t.dialogue,
+        val hasRepeat = t.repeatRewards.isNotEmpty() || t.repeatExperience > 0 || t.repeatRewardCommands.isNotEmpty()
+        val rewardText = when {
+            !t.rewardOnce -> "승리마다 보상 지급"
+            !rewarded -> "첫 승리 보상 지급"
+            hasRepeat -> "반복 승리 보상 지급"
+            else -> "첫 승리 보상 수령 완료"
+        }
+        val lines = if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
+        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines,
                 status ?: "상대 파티 ${t.party.size}마리 · $rewardText", status == null))) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
@@ -230,6 +269,7 @@ object TrainerModule : WagyumonModule {
                     matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t, com.wagyumon.feature.badges.BadgeCatalog.forTrainer(t.id))
                     com.wagyumon.feature.music.TrainerBattleMusic.start(player, result.battle.battleId, t.battleMusic)
                     dialogues.entries.removeIf { it.value.npc == npc.uuid }
+                    if (t.battleStartMessage.isNotEmpty()) tell(player, "${display(t)}: ${t.battleStartMessage}")
                 }
                 is ErroredBattleStart -> { result.sendTo(player); tell(player, "배틀을 시작하지 못했습니다.") }
             }
@@ -251,27 +291,50 @@ object TrainerModule : WagyumonModule {
         if (!won) { tell(player, "${display(t)}: ${t.loseMessage}"); return }
         com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
         val data = PlayerDataStore[player]
+        val firstClear = !cleared(player, t)
+        // First reward: every win without rewardOnce, otherwise only until the flag is set. Later wins: repeat reward.
         val giveReward = !t.rewardOnce || data.flags["trainer.${t.id}.rewarded"] != "true"
         PlayerDataStore.edit(player) {
             it.increment("trainer.${t.id}.wins")
             it.stats["trainer.${t.id}.ready_at"] = System.currentTimeMillis() + t.cooldownSeconds * 1000L
+            it.stats["trainer.${t.id}.win_game_day"] = com.wagyumon.feature.clock.ClockModule.gameDay(player.server)
+            it.stats["trainer.${t.id}.win_real_day"] = com.wagyumon.feature.clock.ClockModule.realDay()
             if (giveReward) it.flags["trainer.${t.id}.rewarded"] = "true"
         }
-        if (giveReward) {
-            for (reward in t.rewards) {
-                val item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(reward.item))
-                var count = reward.count
-                while (count > 0) {
-                    val stack = ItemStack(item, minOf(count, item.defaultMaxStackSize))
-                    count -= stack.count
-                    player.inventory.add(stack)
-                    if (!stack.isEmpty) player.drop(stack, false)
-                }
-            }
-            if (t.experience > 0) player.giveExperiencePoints(t.experience)
+        val (items, experience, commands) = if (giveReward) Triple(t.rewards, t.experience, t.rewardCommands)
+            else Triple(t.repeatRewards, t.repeatExperience, t.repeatRewardCommands)
+        giveItems(player, items)
+        if (experience > 0) player.giveExperiencePoints(experience)
+        runRewardCommands(player, t, commands)
+        tell(player, "${display(t)}: ${if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage}")
+        if (items.isNotEmpty() || experience > 0 || commands.isNotEmpty()) {
+            tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다. 인벤토리가 가득 차면 발밑에 떨어집니다.")
         }
-        tell(player, "${display(t)}: ${t.winMessage}")
-        if (giveReward) tell(player, "승리 보상을 지급했습니다. 인벤토리가 가득 차면 발밑에 떨어집니다.")
+        // "once": refresh entity tracking now so the trainer disappears without waiting for the player to move.
+        if (t.rematch == "once" && !player.hasPermissions(2)) player.serverLevel().chunkSource.move(player)
+    }
+    private fun giveItems(player: ServerPlayer, rewards: List<TrainerReward>) {
+        for (reward in rewards) {
+            val item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(reward.item))
+            var count = reward.count
+            while (count > 0) {
+                val stack = ItemStack(item, minOf(count, item.defaultMaxStackSize))
+                count -= stack.count
+                player.inventory.add(stack)
+                if (!stack.isEmpty) player.drop(stack, false)
+            }
+        }
+    }
+    /** Server-level (permission 4) commands, output suppressed; one failure never blocks the remaining rewards. */
+    private fun runRewardCommands(player: ServerPlayer, t: TrainerDefinition, commands: List<String>) {
+        val server = player.server
+        val source = server.createCommandSourceStack().withSuppressedOutput()
+        for (raw in commands) {
+            val command = raw.removePrefix("/").replace("{player}", player.gameProfile.name).replace("{uuid}", player.stringUUID)
+            try { server.commands.performPrefixedCommand(source, command) }
+            catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 보상 명령 실패: {}", t.id, command, e) }
+        }
+        if (commands.isNotEmpty()) Wagyumon.LOGGER.info("[트레이너 보상] {} → {}: 명령 {}개 실행", t.id, player.gameProfile.name, commands.size)
     }
     override fun onServerTick(server: MinecraftServer) {
         if (server.tickCount % 20 != 0) return

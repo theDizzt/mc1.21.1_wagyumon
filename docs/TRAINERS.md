@@ -99,9 +99,53 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 - **기본**: ID, 이름, 스킨 파일 선택·미리보기, 플레이어 스킨, NPC 클래스, 배틀 음악
 - **대사 / 파티**: 대사와 포켓몬 속성 입력, 항목 추가·마지막 항목 삭제
   - 파티 탭의 **+ 샘플**로 검색·추가, 슬롯별 **샘플 선택**으로 교체, **앞으로/뒤로**로 순서 변경, **제거**로 슬롯 삭제. **+ 직접**은 속성 문자열 추가입니다. **샘플 관리**에서 샘플을 편집한 뒤 트레이너 초안을 유지한 채 돌아옵니다. 파티는 1~6마리이며 저장 시 서버에서 참조를 검증합니다. 샘플 변경은 다음 배틀부터 반영됩니다. [샘플 사용법](POKEMON_SAMPLES.md#트레이너-파티-편성).
-- **배틀**: 난이도, 재도전 대기시간, 승리·패배 대사
+  - 대사 탭의 **보기** 버튼으로 **기본 대사**와 **클리어 후 대사**를 전환합니다.
+- **배틀**: 재도전 방식, 난이도, 재도전 대기시간, 배틀 시작·승리·재승리·패배 대사, 대기 중 안내, 도전 불가 대사
 - **이동**: 이동 활성화, 속도, 순환·왕복 방식, 상대 좌표와 대기 틱
-- **보상**: 경험치, 첫 승리만 지급 여부, 아이템과 수량
+- **보상**: 첫 보상 지급 방식, **보기** 버튼으로 첫 승리 아이템·명령어 / 반복 승리 아이템·명령어 전환, 경험치
+
+### 재도전·대사·보상 확장
+
+**재도전 방식** (`rematch`, 배틀 탭의 버튼으로 전환). 횟수는 **승리만** 셉니다. 패배·도주·접속 종료는 기회를 소모하지 않습니다.
+
+| 값 | 동작 |
+|---|---|
+| `cooldown` (기본) | 승리 후 `cooldownSeconds`가 지나면 다시 도전. 0이면 제한 없음 |
+| `once` | 한 번 이기면 **그 플레이어에게만** NPC가 보이지 않습니다(다른 플레이어에게는 보임). OP(권한 2 이상)에게는 계속 보이므로 확인은 일반 계정으로 하세요 |
+| `once_per_player` | NPC는 보이지만 승리한 플레이어는 다시 도전할 수 없음 |
+| `game_day` | 게임 시간 하루(낮+밤 한 주기)에 한 번 승리까지. 월드 시계 모듈이 켜져 있으면 현실 시간 주기 기준 |
+| `real_day` | 현실 날짜 하루에 한 번 승리까지. `clock.json`의 시간대(기본 Asia/Seoul) 자정 기준 |
+
+**대사**
+
+- `dialogue`: 기본 대화(최대 12페이지). `clearedDialogue`: 한 번 이긴 플레이어에게 대신 보여 줄 대화. 비워 두면 기본 대화를 씁니다.
+- `battleStartMessage`: 배틀이 시작될 때 채팅으로 표시. `winMessage` / `rematchWinMessage`: 첫 승리 / 두 번째 이후 승리(비우면 `winMessage`). `loseMessage`: 플레이어 패배 시.
+- `waitMessage`: 쿨타임 대기 중 대화창 안내. `{time}`이 `1시간 2분 3초` 형식의 남은 시간으로 바뀝니다. 최대 200자.
+- `doneMessage`: `once_per_player`·하루 제한으로 더 이상 도전할 수 없을 때의 안내.
+- 이미 승리한 기록은 기존 승리 횟수·첫 보상 기록으로 판단하므로 이전 버전의 진행 기록이 그대로 이어집니다.
+
+**보상**
+
+- 첫 보상: `rewards`(아이템), `experience`, `rewardCommands`(명령어). 반복 보상: `repeatRewards`, `repeatExperience`, `repeatRewardCommands`.
+- `rewardOnce: true`(첫 보상: 1회만): 첫 승리에 첫 보상, 그 뒤 승리마다 반복 보상. 반복 보상을 비워 두면 기존처럼 아무것도 주지 않습니다.
+- `rewardOnce: false`(첫 보상: 매 승리): 모든 승리에 첫 보상. 반복 보상은 쓰지 않습니다.
+- 보상 명령어는 목록당 최대 8개, 각 256자. 서버 권한(레벨 4)으로 출력 없이 실행하며 `{player}`는 플레이어 이름, `{uuid}`는 UUID로 바뀝니다. 앞의 `/`는 있어도 됩니다. 실패한 명령은 서버 로그에 남고 나머지 보상은 계속 지급합니다. 포켓달러(경제 모드)나 포켓몬 지급(예: Cobblemon `givepokemonother {player} pikachu level=10`)은 명령어로 연결하세요.
+- 보상 명령어는 `trainers.json`을 수정할 수 있는 관리자만 설정할 수 있지만 서버 최고 권한으로 실행되므로 신뢰할 수 있는 명령만 넣으세요.
+
+```json
+{
+  "rematch": "real_day",
+  "clearedDialogue": ["또 왔구나! 오늘도 한 판 할까?"],
+  "battleStartMessage": "전력으로 간다!",
+  "rematchWinMessage": "역시 강하네. 내일 또 와!",
+  "doneMessage": "오늘은 이미 졌어. 내일 다시 오라고!",
+  "rewardOnce": true,
+  "rewards": [{"item": "minecraft:diamond", "count": 1}],
+  "rewardCommands": ["give {player} minecraft:experience_bottle 4"],
+  "repeatRewards": [{"item": "minecraft:emerald", "count": 2}],
+  "repeatExperience": 20
+}
+```
 
 왼쪽 목록 아래의 버튼:
 
@@ -163,6 +207,9 @@ NPC를 자동 배치하지 않으므로 필요한 설정을 마친 뒤 `spawn`�
 | `skinPlayer <id> <플레이어 이름>` | 스킨 지정. `-`는 기본 스킨 |
 | `skinFile <id> <스킨 파일 ID>` | `trainer_skins/` 파일 스킨 지정(플레이어 스킨보다 우선). `-`는 해제 |
 | `skinModel <id> default\|slim` | 파일 스킨의 팔 모델 |
+| `rematch <id> cooldown\|once\|once_per_player\|game_day\|real_day` | 재도전 방식 |
+| `battleStartMessage / rematchWinMessage / waitMessage / doneMessage <id> <문구>` | 확장 대사. `-`는 비우기(기본 문구 사용) |
+| `repeatExperience <id> <0~10000>` | 반복 승리 경험치 |
 | `battleMusic <id> <곡 ID>` | 배틀곡 지정. `-`는 공통 곡 상속 |
 | `winMessage / loseMessage <id> <문구>` | 결과 대사 변경. `-`는 비우기 |
 | `party <id> <번호> <포켓몬 속성>` | 1~6번 파티 수정. 마지막 다음 번호는 추가, `-`는 삭제 |

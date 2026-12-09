@@ -26,7 +26,25 @@ data class TrainerDefinition(
     var rewards: List<TrainerReward> = listOf(TrainerReward()), var experience: Int = 0,
     var patrol: TrainerPatrolConfig = TrainerPatrolConfig(),
     var battleMusic: String = "",
-)
+    /** cooldown (cooldownSeconds after each win) | once (hidden from the winner) | once_per_player | game_day | real_day */
+    var rematch: String = "cooldown",
+    /** Replaces [dialogue] once the player has beaten this trainer (empty: keep [dialogue]). */
+    var clearedDialogue: List<String> = emptyList(),
+    var battleStartMessage: String = "",
+    /** Win message for second and later wins (empty: [winMessage]). */
+    var rematchWinMessage: String = "",
+    /** Shown while waiting for the cooldown; {time} = remaining time (empty: default text). */
+    var waitMessage: String = "",
+    /** Shown when no more battles are allowed (once_per_player / day limits; empty: default text). */
+    var doneMessage: String = "",
+    /** Run by the server on a reward-giving win; {player} = player name, {uuid} = player UUID. */
+    var rewardCommands: List<String> = emptyList(),
+    /** With rewardOnce, wins after the first give these instead of nothing. */
+    var repeatRewards: List<TrainerReward> = emptyList(), var repeatExperience: Int = 0,
+    var repeatRewardCommands: List<String> = emptyList(),
+) {
+    companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
+}
 data class TrainerSettings(var trainers: List<TrainerDefinition> = listOf(TrainerDefinition()))
 
 object TrainerConfig {
@@ -70,6 +88,16 @@ object TrainerConfig {
             try { TrainerParty.validate(t.party, resolveSamples) }
             catch (e: Exception) { throw IllegalArgumentException("${t.id}: ${e.message}", e) }
             require(t.rewards.size <= 16 && t.experience in 0..10000) { "${t.id}: 보상 최대 16종, 경험치 0~10000" }
+            require(t.repeatRewards.size <= 16 && t.repeatExperience in 0..10000) { "${t.id}: 반복 보상 최대 16종, 반복 경험치 0~10000" }
+            require(t.rematch in TrainerDefinition.REMATCH_MODES) { "${t.id}: rematch는 ${TrainerDefinition.REMATCH_MODES.joinToString("/")}" }
+            require(t.clearedDialogue.size <= 12 && t.clearedDialogue.all { it.length <= 512 }) { "${t.id}: 클리어 후 대사는 최대 12줄, 줄당 512자" }
+            require(listOf(t.battleStartMessage, t.rematchWinMessage, t.doneMessage).all { it.length <= 512 }) { "${t.id}: 대사는 최대 512자" }
+            require(t.waitMessage.length <= 200) { "${t.id}: 대기 안내는 최대 200자" }
+            for (commands in listOf(t.rewardCommands, t.repeatRewardCommands)) {
+                require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) {
+                    "${t.id}: 보상 명령어는 최대 8개, 각 1~256자"
+                }
+            }
             val patrol = t.patrol
             require(patrol.speed.isFinite() && patrol.speed in 0.1..2.0 && patrol.mode in setOf("loop", "ping_pong")) { "${t.id}: 이동 속도 0.1~2.0, mode는 loop/ping_pong" }
             require(patrol.points.size <= 32 && (!patrol.enabled || patrol.points.isNotEmpty())) { "${t.id}: 이동 경로는 1~32개 지점" }
@@ -85,7 +113,7 @@ object TrainerConfig {
                 val dx = a.x-b.x; val dy = a.y-b.y; val dz = a.z-b.z
                 dx*dx+dy*dy+dz*dz <= 32.0*32.0
             }) { "${t.id}: 인접 경로 지점 사이는 최대 32블록" }
-            t.rewards.forEach { reward ->
+            (t.rewards + t.repeatRewards).forEach { reward ->
                 val key = ResourceLocation.parse(reward.item)
                 require(BuiltInRegistries.ITEM.containsKey(key) && key != ResourceLocation.withDefaultNamespace("air") && reward.count in 1..64) {
                     "${t.id}: 알 수 없는 보상 아이템 또는 수량: ${reward.item}"

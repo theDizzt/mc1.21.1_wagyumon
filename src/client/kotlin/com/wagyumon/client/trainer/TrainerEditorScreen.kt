@@ -29,6 +29,22 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private data class Field(val label: String, val owner: JsonObject, val key: String, val limit: Int = 512, val editable: Boolean = true)
     private val labels = mutableListOf<Triple<String, Int, Int>>()
     private val tabs = listOf("기본", "대사", "파티", "배틀", "이동", "보상")
+    /** 대사 tab: 0 basic dialogue, 1 after-clear dialogue. 보상 tab: first items/commands, repeat items/commands. */
+    private var dialogueView = 0
+    private var rewardView = 0
+    private val rewardViews = listOf("rewards" to "보기: 첫 승리 아이템", "rewardCommands" to "보기: 첫 승리 명령어",
+        "repeatRewards" to "보기: 반복 승리 아이템", "repeatRewardCommands" to "보기: 반복 승리 명령어")
+    private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
+        "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
+    private fun listKey(): String? = when (tab) {
+        1 -> if (dialogueView == 0) "dialogue" else "clearedDialogue"
+        4 -> "points"
+        5 -> rewardViews[rewardView].first
+        else -> null
+    }
+    /** Older drafts (e.g. from a preset written before these fields) may lack a list: create it on demand. */
+    private fun array(owner: JsonObject, key: String): JsonArray =
+        owner.getAsJsonArray(key) ?: JsonArray().also { owner.add(key, it) }
 
     private fun button(text: String, x: Int, y: Int, w: Int, action: () -> Unit): Button =
         addRenderableWidget(Button.builder(Component.literal(text)) { action() }.bounds(x, y, w, 20).build())
@@ -68,10 +84,21 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         if (tab == 0 || tab == 3) {
             val id = draft.get("battleMusic")?.asString.orEmpty()
             val name = view.music.firstOrNull { it.id == id }?.title ?: id.ifEmpty { "공통 곡" }
-            val musicW = if (tab == 0) contentW / 2 - 3 else contentW
+            val musicW = contentW / 2 - 3
             button(font.plainSubstrByWidth("배틀 BGM 선택: $name", musicW - 8), x, top + 55, musicW) {
                 flushLists(); minecraft!!.setScreen(MusicPicker())
             }.active = !waiting
+        }
+        if (tab == 3) {
+            val modes = TrainerDefinition.REMATCH_MODES
+            val current = draft.get("rematch")?.asString?.takeIf { it in modes } ?: "cooldown"
+            val b = button(font.plainSubstrByWidth(rematchLabels.getValue(current), contentW / 2 - 8), x + contentW / 2, top + 55, contentW / 2) {
+                draft.addProperty("rematch", modes[(modes.indexOf(current) + 1) % modes.size]); rebuildWidgets()
+            }
+            b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                "쿨타임: 승리 후 대기시간이 지나면 다시 도전\n1회: 승리한 플레이어에게 NPC가 보이지 않음 (OP는 보임)\n" +
+                "플레이어당 1회: NPC는 보이지만 다시 도전 불가\n게임/현실 하루 1회: 하루에 한 번 승리까지\n패배·도주는 횟수에 포함되지 않습니다."))
+            b.active = !waiting
         }
         if (tab == 0) {
             val skinFile = draft.get("skinFile")?.asString.orEmpty()
@@ -86,26 +113,31 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 })
             }.active = !waiting
         }
-        val collection = when (tab) { 1 -> "dialogue"; 4 -> "points"; 5 -> "rewards"; else -> null }
+        val collection = listKey()
         if (collection != null) {
             val owner = if (tab == 4) draft.getAsJsonObject("patrol") else draft
-            val list = owner.getAsJsonArray(collection)
-            val maximum = when (tab) { 1 -> 12; 2 -> 6; 4 -> 32; else -> 16 }
-            button("+ 추가", x, top + 55, contentW / 3 - 3) {
-                when (tab) {
-                    1 -> list.add("새 대사")
-                    2 -> list.add("pidgey level=5")
-                    4 -> list.add(gson.toJsonTree(TrainerWaypoint()))
-                    5 -> list.add(gson.toJsonTree(TrainerReward()))
+            val list = array(owner, collection)
+            val commands = collection.endsWith("Commands")
+            val maximum = when { tab == 1 -> 12; tab == 4 -> 32; commands -> 8; else -> 16 }
+            val slot = if (tab == 5) contentW / 4 else contentW / 3
+            button("+ 추가", x, top + 55, slot - 3) {
+                when {
+                    tab == 1 -> list.add("새 대사")
+                    tab == 4 -> list.add(gson.toJsonTree(TrainerWaypoint()))
+                    commands -> list.add("give {player} minecraft:emerald 1")
+                    else -> list.add(gson.toJsonTree(TrainerReward()))
                 }
                 page = Int.MAX_VALUE; rebuildWidgets()
             }.active = list.size() < maximum && !waiting
-            button("끝 삭제", x + contentW / 3, top + 55, contentW / 3 - 3) {
+            button("끝 삭제", x + slot, top + 55, slot - 3) {
                 list.remove(list.size() - 1)
                 if (tab == 4 && list.size() == 0) owner.addProperty("enabled", false)
                 rebuildWidgets()
-            }.active = list.size() > (if (tab == 1 || tab == 2) 1 else 0) && !waiting
+            }.active = list.size() > (if (collection == "dialogue") 1 else 0) && !waiting
         }
+        if (tab == 1) button(if (dialogueView == 0) "보기: 기본 대사" else "보기: 클리어 후 대사", x + contentW * 2 / 3, top + 55, contentW / 3) {
+            dialogueView = 1 - dialogueView; page = 0; rebuildWidgets()
+        }.active = !waiting
         if (tab == 4) {
             val patrol = draft.getAsJsonObject("patrol")
             button(if (patrol.get("enabled").asBoolean) "이동: 켜짐" else "이동: 꺼짐", x + contentW * 2 / 3, top + 55, contentW / 3) {
@@ -123,9 +155,18 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 com.wagyumon.client.samples.PokemonSampleScreen.open(this)
             }.active = !waiting
         }
-        if (tab == 5) button(if (draft.get("rewardOnce").asBoolean) "첫 승리" else "매 승리", x + contentW * 2 / 3, top + 55, contentW / 3) {
-            draft.addProperty("rewardOnce", !draft.get("rewardOnce").asBoolean); rebuildWidgets()
-        }.active = !waiting
+        if (tab == 5) {
+            val quarter = contentW / 4
+            button(if (draft.get("rewardOnce").asBoolean) "첫 보상: 1회만" else "첫 보상: 매 승리", x + quarter * 2, top + 55, quarter - 3) {
+                draft.addProperty("rewardOnce", !draft.get("rewardOnce").asBoolean); rebuildWidgets()
+            }.also {
+                it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                    "1회만: 첫 승리에 첫 보상, 이후 승리에는 반복 보상 지급\n매 승리: 모든 승리에 첫 보상 지급 (반복 보상은 사용 안 함)"))
+            }.active = !waiting
+            button(font.plainSubstrByWidth(rewardViews[rewardView].second, contentW - quarter * 3 - 8), x + quarter * 3, top + 55, contentW - quarter * 3) {
+                rewardView = (rewardView + 1) % rewardViews.size; page = 0; rebuildWidgets()
+            }.active = !waiting
+        }
         rowsPerPage = ((panelH - 151) / 36).coerceAtLeast(1)
         val pages = if (tab == 2) draft.getAsJsonArray("party").size().coerceAtLeast(1)
             else ((fields.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
@@ -159,17 +200,21 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 field("NPC 클래스", "npcClass", limit = 128)
             }
             1 -> {
-                val key = "dialogue"
                 // Wrap list elements for EditBox bindings; responders update the backing array below.
-                val list = draft.getAsJsonArray(key)
+                val list = array(draft, listKey()!!)
                 val adapter = listAdapter(list)
+                val prefix = if (dialogueView == 0) "대사" else "클리어 후 대사 (빈 목록: 기본 대사 사용)"
                 list.forEachIndexed { index, _ ->
-                    field("대사 ${index + 1}", "$index", adapter, 512)
+                    field("$prefix ${index + 1}", "$index", adapter, 512)
                 }
             }
             3 -> {
-                field("배틀 난이도 (0~5)", "skill", limit = 8); field("재도전 대기시간 (초)", "cooldownSeconds", limit = 10)
-                field("플레이어 승리 시 대사", "winMessage"); field("플레이어 패배 시 대사", "loseMessage")
+                field("배틀 난이도 (0~5)", "skill", limit = 8); field("재도전 대기시간 (초, 쿨타임 방식)", "cooldownSeconds", limit = 10)
+                field("배틀 시작 시 대사 (빈칸: 없음)", "battleStartMessage")
+                field("플레이어 승리 시 대사", "winMessage"); field("재승리 시 대사 (빈칸: 승리 대사 사용)", "rematchWinMessage")
+                field("플레이어 패배 시 대사", "loseMessage")
+                field("대기 중 안내 ({time}=남은 시간, 빈칸: 기본 문구)", "waitMessage", limit = 200)
+                field("더 이상 도전할 수 없을 때 대사 (빈칸: 기본 문구)", "doneMessage")
             }
             4 -> {
                 val patrol = draft.getAsJsonObject("patrol")
@@ -182,10 +227,21 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 }
             }
             5 -> {
-                field("Minecraft 경험치 보상 (0~10000)", "experience", limit = 10)
-                draft.getAsJsonArray("rewards").forEachIndexed { i, reward ->
-                    field("보상 ${i + 1} · 아이템 ID", "item", reward.asJsonObject, 128)
-                    field("보상 ${i + 1} · 수량 (1~64)", "count", reward.asJsonObject, 8)
+                val key = listKey()!!
+                val repeat = key.startsWith("repeat")
+                val kind = if (repeat) "반복 승리" else "첫 승리"
+                val list = array(draft, key)
+                if (key.endsWith("Commands")) {
+                    val adapter = listAdapter(list)
+                    list.forEachIndexed { index, _ ->
+                        field("$kind 명령어 ${index + 1} ({player}=이름, {uuid}, 서버 권한 실행)", "$index", adapter, 256)
+                    }
+                } else {
+                    field("$kind Minecraft 경험치 (0~10000)", if (repeat) "repeatExperience" else "experience", limit = 10)
+                    list.forEachIndexed { i, reward ->
+                        field("$kind 보상 ${i + 1} · 아이템 ID", "item", reward.asJsonObject, 128)
+                        field("$kind 보상 ${i + 1} · 수량 (1~64)", "count", reward.asJsonObject, 8)
+                    }
                 }
             }
         }

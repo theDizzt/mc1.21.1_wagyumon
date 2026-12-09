@@ -18,7 +18,8 @@
     "SpawningConditionWeatherMixin",
     "RegionSpawnChoiceMixin",
     "FarmlandProtectionMixin",
-    "TrainerPatrolMixin"
+    "TrainerPatrolMixin",
+    "TrainerHideMixin"
   ],
   "injectors": {
     "defaultRequire": 1
