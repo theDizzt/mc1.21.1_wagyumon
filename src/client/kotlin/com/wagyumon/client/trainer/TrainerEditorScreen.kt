@@ -146,11 +146,34 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         }
         if (tab == 2) {
             val party = draft.getAsJsonArray("party")
-            button("+ 샘플", x, top + 55, contentW / 3 - 3) { pickSample(null) }.active = !waiting && party.size() < 6
-            button("+ 직접", x + contentW / 3, top + 55, contentW / 3 - 3) {
+            val fifth = contentW / 5
+            button("+ 샘플", x, top + 55, fifth - 3) { pickSample(null) }.active = !waiting && party.size() < 6
+            button("+ 직접", x + fifth, top + 55, fifth - 3) {
                 changeParty { it.add("pidgey level=5"); page = it.size() - 1 }
             }.active = !waiting && party.size() < 6
-            button("샘플 관리", x + contentW * 2 / 3, top + 55, contentW / 3) {
+            button("무작위", x + fifth * 2, top + 55, fifth - 3) {
+                flushLists()
+                minecraft!!.setScreen(TrainerPartyDrawScreen(this) { ids ->
+                    changeParty { list ->
+                        while (list.size() > 0) list.remove(0)
+                        ids.forEach { list.add(TrainerParty.SAMPLE_PREFIX + it) }
+                        page = 0
+                    }
+                    message = "무작위 샘플 ${ids.size}마리로 파티 초안을 바꿨습니다. 저장을 눌러 반영하세요."
+                })
+            }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal("저장된 샘플에서 타입·마릿수를 정해 무작위로 파티를 구성합니다. 미리보기 후 적용하며, 저장한 파티로 매 배틀을 진행합니다.")) }
+                .active = !waiting
+            button("초기화", x + fifth * 3, top + 55, fifth - 3) {
+                flushLists()
+                minecraft!!.setScreen(ConfirmScreen({ yes ->
+                    minecraft!!.setScreen(this)
+                    if (yes) {
+                        changeParty { list -> while (list.size() > 0) list.remove(0); list.add("pidgey level=5"); page = 0 }
+                        message = "파티 초안을 초기화했습니다 (구구 5레벨 1마리). 저장 전까지는 반영되지 않습니다."
+                    }
+                }, Component.literal("파티 초기화"), Component.literal("파티를 구구 5레벨 1마리로 초기화할까요? 저장하기 전에는 불러오기로 되돌릴 수 있습니다.")))
+            }.active = !waiting
+            button("샘플 관리", x + fifth * 4, top + 55, contentW - fifth * 4) {
                 flushLists()
                 com.wagyumon.client.samples.PokemonSampleScreen.open(this)
             }.active = !waiting
@@ -261,7 +284,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 val reference = com.google.gson.JsonPrimitive(TrainerParty.SAMPLE_PREFIX + id)
                 if (index == null) {
                     if (party.size() < 6) { party.add(reference); page = party.size() - 1 }
-                } else if (index in 0 until party.size()) party.set(index, reference)
+                } else if (index in 0 until party.size()) {
+                    // Replacing the Pokémon keeps the slot's size setting.
+                    party.set(index, com.google.gson.JsonPrimitive(TrainerParty.join(reference.asString, TrainerParty.split(party[index].asString).second)))
+                }
             }
         }
     }
@@ -274,9 +300,16 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         val index = page
         val value = party[index].asString
         labels += Triple("파티 ${index + 1}/${party.size()} · ${if (value.startsWith(TrainerParty.SAMPLE_PREFIX)) "샘플 참조" else "속성 직접 입력"}", x, top + 82)
+        // The entry and its size suffix are edited separately; each responder re-joins with the other's current value.
+        val (base, scale) = TrainerParty.split(value)
         val box = addRenderableWidget(EditBox(font, x, top + 93, contentW, 18, Component.literal("포켓몬 속성 또는 @sample:ID")))
-        box.setMaxLength(2048); box.value = value; box.setEditable(!waiting)
-        box.setResponder { party.set(index, com.google.gson.JsonPrimitive(it)) }
+        box.setMaxLength(2000); box.value = base; box.setEditable(!waiting)
+        box.setResponder { party.set(index, com.google.gson.JsonPrimitive(TrainerParty.join(it, TrainerParty.split(party[index].asString).second))) }
+        labels += Triple("크기 배율 (${TrainerParty.MIN_SCALE}~${TrainerParty.MAX_SCALE}, 빈칸: 기본 크기)", x, top + 145)
+        val scaleBox = addRenderableWidget(EditBox(font, x, top + 156, contentW / 3, 18, Component.literal("크기 배율")))
+        scaleBox.setMaxLength(8); scaleBox.value = scale.orEmpty(); scaleBox.setEditable(!waiting)
+        scaleBox.setHint(Component.literal("예: 1.2"))
+        scaleBox.setResponder { party.set(index, com.google.gson.JsonPrimitive(TrainerParty.join(TrainerParty.split(party[index].asString).first, it))) }
         val quarter = contentW / 4
         button("샘플 선택", x, top + 119, quarter - 2) { pickSample(index) }.active = !waiting
         button("앞으로", x + quarter, top + 119, quarter - 2) {

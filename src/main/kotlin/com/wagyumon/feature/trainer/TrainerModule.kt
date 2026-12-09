@@ -64,6 +64,7 @@ object TrainerModule : WagyumonModule {
         TrainerEditorUi.register()
         TrainerSkins.register()
         TrainerPresets.register()
+        TrainerPartyDraw.register()
         com.wagyumon.feature.music.TrainerBattleMusic.register()
         WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)

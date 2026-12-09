@@ -71,6 +71,12 @@ object PokemonSamples {
         PokemonEditor.createFromSpec(spec) // validate and materialize only a detached instance
     }
 
+    data class SampleInfo(val id: String, val name: String, val spec: PokemonSpec)
+    /** All samples with their specs. Re-reads the folder; on a broken file the last healthy list is kept. */
+    fun infos(): List<SampleInfo> {
+        runCatching { store.reload() }.onFailure { Wagyumon.LOGGER.warn("샘플 리로드 실패 (기존 목록 사용): {}", it.message) }
+        return store.list().sortedBy { it.id }.map { SampleInfo(it.id, it.name, gson.fromJson(it.document.getAsJsonObject("spec"), PokemonSpec::class.java)) }
+    }
     private fun summaries() = store.list().sortedBy { it.id }.map { SampleSummary(it.id, it.name) }
     fun readSpec(id: String): PokemonSpec = try {
         gson.fromJson(store.readCurrent(id).document.getAsJsonObject("spec"), PokemonSpec::class.java)
