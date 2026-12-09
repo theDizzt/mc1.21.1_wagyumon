@@ -10,16 +10,19 @@ object WagyumonKeys {
     fun register() {
         val townMap = KeyBindingHelper.registerKeyBinding(KeyMapping("key.wagyumon.town_map", GLFW.GLFW_KEY_U, "key.categories.wagyumon"))
         val stats = KeyBindingHelper.registerKeyBinding(KeyMapping("key.wagyumon.player_stats", GLFW.GLFW_KEY_I, "key.categories.wagyumon"))
+        val pokedex = KeyBindingHelper.registerKeyBinding(KeyMapping("key.wagyumon.pokedex", GLFW.GLFW_KEY_Y, "key.categories.wagyumon"))
         var cooldown = 0
         ClientTickEvents.END_CLIENT_TICK.register { client ->
             var openMap = false
             var openStats = false
+            var openDex = false
             // Drain clicks even while typing so they cannot open a screen after chat closes.
             while (townMap.consumeClick()) openMap = true
             while (stats.consumeClick()) openStats = true
+            while (pokedex.consumeClick()) openDex = true
             if (cooldown > 0) cooldown--
             if (client.player != null && client.level != null && client.screen == null && cooldown == 0) {
-                val command = if (openMap) "wagyumon townmap" else if (openStats) "wagyumon stats" else null
+                val command = if (openMap) "wagyumon townmap" else if (openStats) "wagyumon stats" else if (openDex) "wagyumon dex" else null
                 if (command != null) { client.connection?.sendCommand(command); cooldown = 10 }
             }
         }

@@ -56,6 +56,7 @@ object Wagyumon : ModInitializer {
             com.wagyumon.feature.townmap.TownMapModule,
             RegionSpawnModule, // after RegionModule: reads its definitions on start/reload
             RegionWeatherModule, // after RegionModule: same reason
+            com.wagyumon.feature.pokedex.PokedexModule, // reads RegionSpawnModule's tables for spawn locations
         )
         ModuleManager.initialize()
         com.wagyumon.feature.editor.EditorTools.registerTab()

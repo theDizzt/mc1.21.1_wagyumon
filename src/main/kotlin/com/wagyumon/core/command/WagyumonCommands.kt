@@ -91,17 +91,6 @@ object WagyumonCommands {
                 .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
                     openEditor(ctx.source, EntityArgument.getPlayer(ctx, "player"))
                 }))
-            .then(Commands.literal("dex").requires(Permissions::isAdmin)
-                .then(Commands.literal("check").executes { ctx ->
-                    val lines = com.wagyumon.feature.species.HoehwaDexAudit.report()
-                    if (lines.isEmpty()) Messages.success(ctx.source, "회화도감 A/B 밖의 포켓몬을 쓰는 설정이 없습니다.")
-                    else {
-                        Messages.error(ctx.source, "회화도감 A/B 밖의 포켓몬을 쓰는 설정 ${lines.size}건 (전체 목록은 서버 로그):")
-                        lines.take(15).forEach { Messages.error(ctx.source, " - ${it.take(200)}") }
-                        if (lines.size > 15) Messages.error(ctx.source, " ... 외 ${lines.size - 15}건")
-                    }
-                    lines.size
-                }))
             .then(Commands.literal("species").requires(Permissions::isAdmin)
                 .executes { ctx -> openSpeciesEditor(ctx.source, "") }
                 .then(Commands.argument("species", StringArgumentType.word())
