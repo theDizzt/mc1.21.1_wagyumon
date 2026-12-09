@@ -19,6 +19,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object ClockHud {
+    /** Client-side base size; the server's hudScale (clock.json) multiplies on top of this. */
+    private const val BASE_SCALE = 0.65f
     private var payload: ClockPayload? = null
     private var received = 0L
     private var zone = ZoneId.of("Asia/Seoul")
@@ -66,20 +68,21 @@ object ClockHud {
             val gameText = Component.literal(game).withStyle(ChatFormatting.BOLD)
             val realText = Component.literal(now.format(realTime)).withStyle(ChatFormatting.BOLD)
             val width = maxOf(92f, font.width(dateText) * 0.85f + 12f, font.width(gameText) * 1.85f + 16f)
+            val scale = p.scale * BASE_SCALE
             g.pose().pushPose()
-            g.pose().translate(g.guiWidth() - width * p.scale - 8f, 8f, 0f)
-            g.pose().scale(p.scale, p.scale, 1f)
+            g.pose().translate(g.guiWidth() - width * scale - 6f, 6f, 0f)
+            g.pose().scale(scale, scale, 1f)
             clockPanel(g, width.toInt())
             fun line(text: Component, y: Float, scale: Float, color: Int) {
                 g.pose().pushPose()
                 g.pose().translate((width - font.width(text) * scale) / 2f, y, 0f)
                 g.pose().scale(scale, scale, 1f)
-                g.drawString(font, text, 0, 0, color, false)
+                g.drawString(font, text, 0, 0, color, true)
                 g.pose().popPose()
             }
-            line(dateText, 0f, 0.85f, 0x101318)
-            line(gameText, 18f, 1.85f, 0x101318)
-            line(realText, 45f, 0.85f, 0x101318)
+            line(dateText, 0f, 0.85f, 0xFFFFFF)
+            line(gameText, 18f, 1.85f, 0xFFFFFF)
+            line(realText, 45f, 0.85f, 0xFFFFFF)
             g.pose().popPose()
         }
     }

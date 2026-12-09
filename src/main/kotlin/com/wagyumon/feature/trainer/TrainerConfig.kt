@@ -16,6 +16,8 @@ data class TrainerPatrolConfig(
 data class TrainerDefinition(
     var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
     var skinPlayer: String = "", var skill: Int = 2,
+    /** File skin ID in `trainer_skins/` (takes priority over skinPlayer); skinModel is default (4px arms) or slim (3px). */
+    var skinFile: String = "", var skinModel: String = "default",
     var dialogue: List<String> = listOf("이 길에서 만난 것도 인연이네요!", "제 포켓몬과 배틀해 보실래요?"),
     var winMessage: String = "멋진 배틀이었어요! 다음에 또 만나요.",
     var loseMessage: String = "포켓몬을 회복시키고 다시 도전해 주세요!",
@@ -59,6 +61,9 @@ object TrainerConfig {
             require(t.battleMusic.isEmpty() || t.battleMusic.matches(Regex("[a-z0-9_./-]{1,64}"))) { "${t.id}: 잘못된 배틀 음악 ID" }
             require(NPCClasses.getByIdentifier(ResourceLocation.parse(t.npcClass)) != null) { "${t.id}: 알 수 없는 NPC 클래스" }
             require(t.skinPlayer.isEmpty() || t.skinPlayer.matches(Regex("[A-Za-z0-9_]{3,16}"))) { "${t.id}: 스킨은 Minecraft 플레이어 이름" }
+            // A missing file is not fatal here (files live outside trainers.json); the NPC falls back and the log warns.
+            require(t.skinFile.isEmpty() || t.skinFile.matches(TrainerSkins.ID)) { "${t.id}: 스킨 파일 ID는 소문자·숫자·_·- 1~48자" }
+            require(t.skinModel in setOf("default", "slim")) { "${t.id}: skinModel은 default 또는 slim" }
             require(t.skill in 0..5 && t.cooldownSeconds in 0..2592000) { "${t.id}: skill 0~5, 쿨타임 0~2592000초" }
             require(t.dialogue.size in 1..12 && t.dialogue.all { it.length <= 512 }) { "${t.id}: 대사는 최대 12줄, 줄당 512자" }
             require(t.winMessage.length <= 512 && t.loseMessage.length <= 512) { "${t.id}: 결과 대사는 최대 512자" }

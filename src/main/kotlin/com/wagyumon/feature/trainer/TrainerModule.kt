@@ -10,6 +10,7 @@ import com.cobblemon.mod.common.battles.ErroredBattleStart
 import com.cobblemon.mod.common.battles.SuccessfulBattleStart
 import com.cobblemon.mod.common.entity.npc.NPCBattleActor
 import com.cobblemon.mod.common.entity.npc.NPCEntity
+import com.cobblemon.mod.common.entity.npc.NPCPlayerModelType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.Wagyumon
@@ -61,6 +62,7 @@ object TrainerModule : WagyumonModule {
 
     override fun onInitialize() {
         TrainerEditorUi.register()
+        TrainerSkins.register()
         com.wagyumon.feature.music.TrainerBattleMusic.register()
         WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
@@ -106,6 +108,7 @@ object TrainerModule : WagyumonModule {
             Wagyumon.LOGGER.error("trainers.json 로드 실패. 기존 설정을 유지합니다: {}", e.message)
             return false
         }
+        TrainerSkins.reload()
         definitions = replacement
         dialogues.clear()
         npcs.values.toList().forEach { if (busy(it)) refreshAfterBattle += it.uuid else apply(it) }
@@ -117,12 +120,40 @@ object TrainerModule : WagyumonModule {
         if (npc.isRemoved || busy(npc)) return
         try {
             TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
-            if (appliedSkins[npc.uuid] != t.skinPlayer) {
-                if (t.skinPlayer.isEmpty()) npc.unloadTexture() else npc.loadTextureFromGameProfileName(t.skinPlayer)
-                appliedSkins[npc.uuid] = t.skinPlayer
-            }
+            applySkin(npc, t)
             if (active()) TrainerPatrol.configure(npc, t.patrol) else TrainerPatrol.freeze(npc)
         } catch (e: Exception) { TrainerPatrol.freeze(npc); Wagyumon.LOGGER.error("트레이너 {} 적용 실패", t.id, e) }
+    }
+    /**
+     * Skin priority: file skin (`skinFile`) > Minecraft player skin (`skinPlayer`) > NPC class default.
+     * A missing/invalid file falls back to the next option. The key includes the file hash so edited files reapply.
+     */
+    private fun applySkin(npc: NPCEntity, t: TrainerDefinition) {
+        val file = t.skinFile.takeIf { it.isNotEmpty() }?.let { id ->
+            TrainerSkins[id] ?: null.also { Wagyumon.LOGGER.warn("트레이너 {}: 스킨 파일 '{}' 없음, 다음 스킨 사용", t.id, id) }
+        }
+        val key = when {
+            file != null -> "file:${file.id}:${t.skinModel}:${file.hash}"
+            t.skinPlayer.isNotEmpty() -> "player:${t.skinPlayer}"
+            else -> ""
+        }
+        if (appliedSkins[npc.uuid] == key) return
+        when {
+            file != null -> try {
+                npc.loadTexture(file.path.toUri(), if (t.skinModel == "slim") NPCPlayerModelType.SLIM else NPCPlayerModelType.DEFAULT)
+            } catch (e: Exception) {
+                // File removed/locked after the scan: never break patrol/config over a cosmetic.
+                Wagyumon.LOGGER.warn("트레이너 {}: 스킨 파일 '{}' 읽기 실패 ({})", t.id, file.id, e.message)
+                npc.unloadTexture(); appliedSkins.remove(npc.uuid); return
+            }
+            t.skinPlayer.isNotEmpty() -> npc.loadTextureFromGameProfileName(t.skinPlayer)
+            else -> npc.unloadTexture()
+        }
+        appliedSkins[npc.uuid] = key
+    }
+    /** After a skin folder rescan: reapply idle NPCs now, battling ones once their battle ends. */
+    internal fun refreshSkins() {
+        npcs.values.toList().forEach { if (busy(it)) refreshAfterBattle += it.uuid else apply(it) }
     }
     /** Invoked only for NPCs from the mob AI mixin; other mobs and Cobblemon NPCs are untouched. */
     @JvmStatic fun tickPatrol(npc: NPCEntity): Boolean {
@@ -279,6 +310,15 @@ object TrainerModule : WagyumonModule {
             .then(Commands.literal("list").executes { ctx ->
                 ctx.source.sendSuccess({ Component.literal("트레이너: " + definitions.keys.joinToString()) }, false); 1
             })
+            .then(Commands.literal("skins").executes { ctx ->
+                val ids = TrainerSkins.choices().map { it.id }
+                ctx.source.sendSuccess({ Component.literal("트레이너 스킨 ${ids.size}개: " + ids.joinToString().ifEmpty { "없음 (config/wagyumon/trainer_skins/에 64×64 PNG 추가)" }) }, false); 1
+            }.then(Commands.literal("reload").executes { ctx ->
+                val problems = TrainerSkins.reload()
+                refreshSkins()
+                ctx.source.sendSuccess({ Component.literal("트레이너 스킨 ${TrainerSkins.choices().size}개를 다시 읽었습니다." +
+                    if (problems.isEmpty()) "" else " 건너뜀 ${problems.size}개: ${problems.joinToString(" / ").take(400)}") }, true); 1
+            }))
             .then(Commands.literal("reload").executes { ctx ->
                 val ok = reloadDefinitions()
                 if (ok) ctx.source.sendSuccess({ Component.literal("트레이너 설정을 다시 읽었습니다.") }, true)

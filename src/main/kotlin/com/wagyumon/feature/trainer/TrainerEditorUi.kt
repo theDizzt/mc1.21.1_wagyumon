@@ -89,6 +89,9 @@ object TrainerEditorUi {
                     "등록되지 않은 배틀 음악입니다. 음악 설정을 리로드하고 다시 선택하세요."
                 }
             }
+            if (draft.skinFile.isNotEmpty() && draft.skinFile != existing?.get("skinFile")?.asString) {
+                require(TrainerSkins[draft.skinFile] != null) { "스킨 파일이 없습니다: ${draft.skinFile}. 스킨 목록을 새로고침하고 다시 선택하세요." }
+            }
             val updated = gson.toJsonTree(draft).asJsonObject
             if (existing == null) list.add(updated) else merge(existing, updated)
             edited = draft

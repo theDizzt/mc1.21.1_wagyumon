@@ -63,8 +63,22 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         if (tab == 0 || tab == 3) {
             val id = draft.get("battleMusic")?.asString.orEmpty()
             val name = view.music.firstOrNull { it.id == id }?.title ?: id.ifEmpty { "공통 곡" }
-            button(font.plainSubstrByWidth("배틀 BGM 선택: $name", contentW - 8), x, top + 55, contentW) {
+            val musicW = if (tab == 0) contentW / 2 - 3 else contentW
+            button(font.plainSubstrByWidth("배틀 BGM 선택: $name", musicW - 8), x, top + 55, musicW) {
                 flushLists(); minecraft!!.setScreen(MusicPicker())
+            }.active = !waiting
+        }
+        if (tab == 0) {
+            val skinFile = draft.get("skinFile")?.asString.orEmpty()
+            val slim = draft.get("skinModel")?.asString == "slim"
+            val label = if (skinFile.isEmpty()) "스킨 파일: 없음" else "스킨 파일: $skinFile${if (slim) " (슬림)" else ""}"
+            button(font.plainSubstrByWidth(label, contentW / 2 - 8), x + contentW / 2, top + 55, contentW / 2) {
+                flushLists()
+                minecraft!!.setScreen(TrainerSkinPicker(this, skinFile, if (slim) "slim" else "default") { id, model ->
+                    draft.addProperty("skinFile", id); draft.addProperty("skinModel", model)
+                    message = if (id.isEmpty()) "파일 스킨을 해제했습니다. 저장을 눌러 반영하세요."
+                        else "스킨 파일을 선택했습니다. 저장을 눌러 반영하세요. (파일 스킨이 플레이어 스킨보다 우선)"
+                })
             }.active = !waiting
         }
         val collection = when (tab) { 1 -> "dialogue"; 4 -> "points"; 5 -> "rewards"; else -> null }
@@ -136,7 +150,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         when (tab) {
             0 -> {
                 field("ID (저장 후 변경 불가)", "id", limit = 48, editable = view.originalId.isEmpty())
-                field("이름", "name", limit = 64); field("스킨 플레이어 이름 (빈칸: 기본)", "skinPlayer", limit = 16)
+                field("이름", "name", limit = 64); field("스킨 플레이어 이름 (파일 스킨이 없을 때 사용, 빈칸: 기본)", "skinPlayer", limit = 16)
                 field("NPC 클래스", "npcClass", limit = 128)
             }
             1 -> {
