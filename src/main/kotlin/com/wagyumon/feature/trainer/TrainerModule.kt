@@ -63,6 +63,7 @@ object TrainerModule : WagyumonModule {
     override fun onInitialize() {
         TrainerEditorUi.register()
         TrainerSkins.register()
+        TrainerPresets.register()
         com.wagyumon.feature.music.TrainerBattleMusic.register()
         WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
@@ -307,6 +308,7 @@ object TrainerModule : WagyumonModule {
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("trainer").requires { it.hasPermission(2) }
             .then(TrainerEditor.commands())
+            .then(TrainerPresets.commands())
             .then(Commands.literal("list").executes { ctx ->
                 ctx.source.sendSuccess({ Component.literal("트레이너: " + definitions.keys.joinToString()) }, false); 1
             })

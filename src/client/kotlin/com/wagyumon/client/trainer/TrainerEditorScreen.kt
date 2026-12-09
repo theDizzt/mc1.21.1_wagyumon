@@ -48,7 +48,12 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 tab = index; page = 0; rebuildWidgets()
             }.active = index != tab && !waiting
         }
-        val listRows = ((panelH - 132) / 23).coerceAtLeast(1)
+        val listRows = ((panelH - 178) / 23).coerceAtLeast(1)
+        button("복제", left + 8, top + panelH - 112, sidebar - 8) { duplicate() }.active = !waiting
+        button("프리셋", left + 8, top + panelH - 89, sidebar - 8) {
+            flushLists()
+            minecraft!!.setScreen(TrainerPresetScreen(this, { flushLists(); draft.deepCopy() }, ::applyPreset))
+        }.active = !waiting
         val listPages = ((view.trainers.size + listRows - 1) / listRows).coerceAtLeast(1)
         listPage = listPage.coerceIn(0, listPages - 1)
         view.trainers.drop(listPage * listRows).take(listRows).forEachIndexed { i, trainer ->
@@ -294,6 +299,23 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         if (draft.toString() == baseline) action() else minecraft?.setScreen(ConfirmScreen({ yes ->
             if (yes) action() else minecraft?.setScreen(this)
         }, Component.literal("변경사항 버리기"), Component.literal("저장하지 않은 변경사항을 버릴까요?")))
+    }
+    /** Copy the current draft into a new, unsaved trainer; the server assigns nothing until a new ID is saved. */
+    private fun duplicate() {
+        flushLists(); adapters.clear()
+        draft = draft.deepCopy().apply { addProperty("id", "") }
+        view = view.copy(originalId = "")
+        tab = 0; page = 0
+        message = "복제한 새 트레이너 초안입니다. 새 ID를 입력하고 저장하세요. (월드에 배치된 NPC는 복제되지 않습니다)"
+        rebuildWidgets()
+    }
+    /** Replace every field except this trainer's ID with the preset's values. Not saved until 저장. */
+    private fun applyPreset(trainer: JsonObject, note: String) {
+        adapters.clear()
+        val merged = trainer.deepCopy().apply { add("id", draft.get("id")) }
+        draft = gson.toJsonTree(gson.fromJson(merged, TrainerDefinition::class.java)).asJsonObject
+        page = 0
+        message = note
     }
     private fun request(id: String) = discard {
         minecraft?.setScreen(this)
