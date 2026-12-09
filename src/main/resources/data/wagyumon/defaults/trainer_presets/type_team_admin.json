@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "type_team_admin",
+  "name": "[유형] 악의 조직 간부",
+  "trainer": {
+    "name": "악의 조직 간부",
+    "skill": 4,
+    "dialogue": [
+      "단원들을 쓰러뜨린 게 너냐?",
+      "간부인 내가 직접 상대해 주지."
+    ],
+    "winMessage": "이번엔 물러나 주지… 하지만 보스께서 가만있지 않을 거다.",
+    "loseMessage": "애송이 주제에!",
+    "doneMessage": "이미 끝난 승부다. 썩 꺼져라.",
+    "party": [
+      "golbat level=26",
+      "weezing level=27",
+      "arbok level=27"
+    ],
+    "rematch": "once_per_player",
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 1
+      }
+    ],
+    "experience": 70,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": true,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

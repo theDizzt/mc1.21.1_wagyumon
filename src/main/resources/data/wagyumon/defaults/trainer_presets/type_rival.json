@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "type_rival",
+  "name": "[유형] 라이벌",
+  "trainer": {
+    "name": "라이벌",
+    "skill": 4,
+    "dialogue": [
+      "드디어 왔구나! 내가 얼마나 강해졌는지 보여 줄게!"
+    ],
+    "clearedDialogue": [
+      "저번엔 졌지만 이번엔 달라!"
+    ],
+    "battleStartMessage": "승부다!",
+    "winMessage": "칫… 다음엔 꼭 이길 거야!",
+    "rematchWinMessage": "또 졌어… 오늘은 여기까지야!",
+    "loseMessage": "내가 이겼다! 더 강해져서 와!",
+    "party": [
+      "pidgeotto level=18",
+      "ivysaur level=20"
+    ],
+    "rematch": "real_day",
+    "doneMessage": "오늘은 이미 붙었잖아. 내일 다시 하자!",
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:gold_ingot",
+        "count": 3
+      }
+    ],
+    "experience": 50,
+    "repeatRewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 2
+      }
+    ],
+    "repeatExperience": 15,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": true,
+      "sightRange": 10,
+      "approach": true,
+      "reengageSeconds": 300,
+      "lookAtPlayers": true
+    }
+  }
+}

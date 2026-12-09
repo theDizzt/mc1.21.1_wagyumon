@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "type_route_trainer",
+  "name": "[유형] 도로 트레이너",
+  "trainer": {
+    "name": "도로 트레이너",
+    "skill": 2,
+    "dialogue": [
+      "눈이 마주쳤으니 배틀이야!"
+    ],
+    "clearedDialogue": [
+      "또 만났네! 이번엔 안 질 거야."
+    ],
+    "battleStartMessage": "간다!",
+    "winMessage": "졌다… 꽤 하는데?",
+    "rematchWinMessage": "역시 강하네!",
+    "loseMessage": "포켓몬을 회복하고 다시 와!",
+    "party": [
+      "pidgey level=8",
+      "rattata level=7"
+    ],
+    "rematch": "cooldown",
+    "cooldownSeconds": 600,
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 2
+      }
+    ],
+    "experience": 20,
+    "repeatRewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 1
+      }
+    ],
+    "repeatExperience": 5,
+    "behavior": {
+      "wander": true,
+      "wanderRadius": 5.0,
+      "engage": true,
+      "sightRange": 7,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

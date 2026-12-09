@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "type_hidden_boss",
+  "name": "[유형] 히든 보스",
+  "trainer": {
+    "name": "히든 보스",
+    "skill": 5,
+    "dialogue": [
+      "…",
+      "여기까지 찾아온 트레이너는 오랜만이군."
+    ],
+    "battleStartMessage": "…!",
+    "winMessage": "…강하군. 다시 만날 일은 없을 것이다.",
+    "loseMessage": "…",
+    "party": [
+      "pikachu level=81",
+      "espeon level=84",
+      "snorlax level=82",
+      "venusaur level=84",
+      "charizard level=84",
+      "blastoise level=84"
+    ],
+    "rematch": "once",
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:netherite_ingot",
+        "count": 1
+      }
+    ],
+    "experience": 1000,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": false,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": false
+    }
+  }
+}

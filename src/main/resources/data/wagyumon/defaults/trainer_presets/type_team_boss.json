@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "type_team_boss",
+  "name": "[유형] 악의 조직 보스",
+  "trainer": {
+    "name": "악의 조직 보스",
+    "skill": 5,
+    "dialogue": [
+      "여기까지 오다니 제법이군.",
+      "하지만 내 계획은 아무도 막을 수 없다!"
+    ],
+    "battleStartMessage": "보스의 힘을 보여 주마!",
+    "winMessage": "…좋다. 이번엔 내가 물러나지.",
+    "loseMessage": "이것이 조직의 힘이다!",
+    "party": [
+      "nidoking level=38",
+      "rhydon level=38",
+      "persian level=37",
+      "nidoqueen level=38"
+    ],
+    "rematch": "once",
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 3
+      }
+    ],
+    "experience": 150,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": false,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

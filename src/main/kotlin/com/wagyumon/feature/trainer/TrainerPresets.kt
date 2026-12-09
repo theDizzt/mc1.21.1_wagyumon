@@ -53,6 +53,26 @@ object TrainerPresets {
     private val gson = TrainerEditorUi.gson
     private val store by lazy { TrainerPresetStore(ConfigManager.configDir.resolve("trainer_presets"), ::validate) }
 
+    /** [15] NPC type presets bundled in `data/wagyumon/defaults/trainer_presets/`. */
+    val DEFAULT_IDS = listOf("type_route_trainer", "type_elite_trainer", "type_rival", "type_gym_trainer", "type_gym_leader",
+        "type_team_grunt", "type_team_admin", "type_team_boss", "type_elite_four", "type_champion", "type_hidden_boss")
+
+    private fun bundled(): Map<String, ByteArray> = DEFAULT_IDS.associateWith { id ->
+        checkNotNull(javaClass.getResourceAsStream("/data/wagyumon/defaults/trainer_presets/$id.json")) { "기본 프리셋 리소스 없음: $id" }
+            .use { it.readAllBytes() }
+    }
+
+    /** Server start: add bundled type presets that were never installed. Existing files are never touched. */
+    fun installDefaults(restore: Boolean = false): Pair<List<String>, List<String>> = try {
+        store.installDefaults(bundled(), restore).also { (installed, problems) ->
+            if (installed.isNotEmpty()) Wagyumon.LOGGER.info("[트레이너 프리셋] 기본 유형 프리셋 {}개 설치: {}", installed.size, installed.joinToString())
+            problems.forEach { Wagyumon.LOGGER.warn("[트레이너 프리셋] 기본 프리셋 건너뜀 {}", it) }
+        }
+    } catch (e: Exception) {
+        Wagyumon.LOGGER.error("[트레이너 프리셋] 기본 프리셋 설치 실패", e)
+        emptyList<String>() to listOf(e.message ?: "설치 실패")
+    }
+
     /** Same rules as trainers.json, with a placeholder ID. Missing sample files are allowed (reported as warnings). */
     private fun validate(trainer: JsonObject) {
         val copy = trainer.deepCopy().apply { addProperty("id", "preset") }
@@ -137,4 +157,12 @@ object TrainerPresets {
             }.onFailure { Messages.error(ctx.source, "프리셋 목록 실패: ${it.message}") }
             if (list.isSuccess) 1 else 0
         }
+        .then(Commands.literal("restore_defaults").executes { ctx ->
+            val (installed, problems) = installDefaults(restore = true)
+            ctx.source.sendSuccess({ Component.literal(
+                (if (installed.isEmpty()) "복원할 기본 유형 프리셋이 없습니다 (기존 파일은 덮어쓰지 않습니다)."
+                else "기본 유형 프리셋 ${installed.size}개를 복원했습니다: ${installed.joinToString()}") +
+                    if (problems.isEmpty()) "" else " / 실패 ${problems.size}개: ${problems.first()}") }, true)
+            1
+        })
 }

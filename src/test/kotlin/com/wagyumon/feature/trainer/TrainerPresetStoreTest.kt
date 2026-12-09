@@ -63,6 +63,44 @@ class TrainerPresetStoreTest {
         assertEquals(listOf("gym"), store.list().map { it.id })
     }
 
+    private fun bundled(id: String, cooldown: Int = 300) =
+        """{"schemaVersion":1,"id":"$id","name":"기본 $id","trainer":{"cooldownSeconds":$cooldown}}""".toByteArray()
+
+    @Test fun `defaults install once, respect deletions and never overwrite`() {
+        val store = store()
+        val (first, problems) = store.installDefaults(mapOf("type_a" to bundled("type_a"), "type_b" to bundled("type_b")))
+        assertEquals(listOf("type_a", "type_b"), first)
+        assertTrue(problems.isEmpty())
+        // Admin edits one preset and deletes the other.
+        val edited = store.save("type_a", "내 관장", trainer(cooldown = 999), store.list().first { it.id == "type_a" }.revision)
+        store.delete("type_b", store.list().first { it.id == "type_b" }.revision)
+        assertTrue(store.installDefaults(mapOf("type_a" to bundled("type_a"), "type_b" to bundled("type_b"))).first.isEmpty())
+        assertFalse(Files.exists(file("type_b")))
+        // Restore brings back only the missing one; the edited file is untouched.
+        assertEquals(listOf("type_b"), store.installDefaults(mapOf("type_a" to bundled("type_a"), "type_b" to bundled("type_b")), restore = true).first)
+        assertEquals(edited.revision, store.list().first { it.id == "type_a" }.revision)
+    }
+
+    @Test fun `invalid bundled presets are skipped and reported`() {
+        val (installed, problems) = store().installDefaults(mapOf("type_bad" to bundled("type_bad", cooldown = -1), "type_ok" to bundled("type_ok")))
+        assertEquals(listOf("type_ok"), installed)
+        assertEquals(1, problems.size)
+        assertFalse(Files.exists(file("type_bad")))
+    }
+
+    @Test fun `every bundled type preset matches the preset file format`() {
+        val ids = listOf("type_route_trainer", "type_elite_trainer", "type_rival", "type_gym_trainer", "type_gym_leader",
+            "type_team_grunt", "type_team_admin", "type_team_boss", "type_elite_four", "type_champion", "type_hidden_boss")
+        val defaults = ids.associateWith { id ->
+            checkNotNull(javaClass.getResourceAsStream("/data/wagyumon/defaults/trainer_presets/$id.json")) { id }.use { it.readAllBytes() }
+        }
+        // Schema/ID/name checks only; species and item validation needs a running Cobblemon server.
+        val store = TrainerPresetStore(dir.resolve("bundled")) { trainer -> require(trainer.has("name") && trainer.has("party")) }
+        val (installed, problems) = store.installDefaults(defaults)
+        assertEquals(emptyList<String>(), problems)
+        assertEquals(ids.sorted(), installed.sorted())
+    }
+
     @Test fun `invalid trainer content is rejected before writing`() {
         assertThrows(IllegalArgumentException::class.java) { store().save("gym", "체육관 관장", trainer(cooldown = -5), "") }
         assertFalse(Files.exists(file()))

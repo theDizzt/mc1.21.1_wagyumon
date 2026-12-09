@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "type_elite_four",
+  "name": "[유형] 사천왕",
+  "trainer": {
+    "name": "사천왕",
+    "skill": 5,
+    "dialogue": [
+      "사천왕에 도전하러 왔는가.",
+      "이곳까지 온 실력, 확인해 보지."
+    ],
+    "clearedDialogue": [
+      "다시 왔군. 오늘의 승부도 기대하겠다."
+    ],
+    "battleStartMessage": "사천왕의 이름을 걸고!",
+    "winMessage": "훌륭하다. 다음 방으로 나아가라.",
+    "loseMessage": "사천왕의 벽은 높다.",
+    "doneMessage": "오늘의 승부는 끝났다. 내일 다시 도전하라.",
+    "party": [
+      "lapras level=52",
+      "dewgong level=50",
+      "cloyster level=51",
+      "jynx level=52",
+      "slowbro level=51"
+    ],
+    "rematch": "real_day",
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 4
+      }
+    ],
+    "experience": 200,
+    "repeatRewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 1
+      }
+    ],
+    "repeatExperience": 60,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": false,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

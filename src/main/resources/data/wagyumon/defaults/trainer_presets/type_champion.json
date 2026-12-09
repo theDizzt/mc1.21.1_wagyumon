@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "type_champion",
+  "name": "[유형] 챔피언",
+  "trainer": {
+    "name": "챔피언",
+    "skill": 5,
+    "dialogue": [
+      "드디어 여기까지 왔구나.",
+      "이 지방 최강의 트레이너로서 상대하겠다!"
+    ],
+    "clearedDialogue": [
+      "새로운 챔피언이여, 다시 겨뤄 보자."
+    ],
+    "battleStartMessage": "챔피언 배틀!",
+    "winMessage": "축하한다. 네가 새로운 챔피언이다!",
+    "rematchWinMessage": "역시 진정한 챔피언이군.",
+    "loseMessage": "아직 챔피언의 자리는 내줄 수 없다.",
+    "doneMessage": "오늘의 승부는 끝났다. 내일 다시 오도록.",
+    "party": [
+      "pidgeot level=59",
+      "alakazam level=57",
+      "rhydon level=59",
+      "arcanine level=59",
+      "exeggutor level=59",
+      "gyarados level=60"
+    ],
+    "rematch": "real_day",
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 8
+      }
+    ],
+    "experience": 400,
+    "repeatRewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 2
+      }
+    ],
+    "repeatExperience": 100,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": false,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

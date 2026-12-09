@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "type_gym_leader",
+  "name": "[유형] 체육관 관장",
+  "trainer": {
+    "name": "체육관 관장",
+    "skill": 5,
+    "dialogue": [
+      "잘 왔다, 도전자여.",
+      "이 체육관의 관장으로서 전력으로 상대하겠다!"
+    ],
+    "clearedDialogue": [
+      "배지를 가진 트레이너로군. 재대결을 원한다면 받아 주지."
+    ],
+    "battleStartMessage": "체육관 배틀, 시작!",
+    "winMessage": "훌륭하다! 이 배지를 받을 자격이 있다.",
+    "rematchWinMessage": "역시 강하군. 다음에도 기다리겠다.",
+    "loseMessage": "아직 배지를 줄 수 없다. 단련하고 다시 오도록.",
+    "waitMessage": "포켓몬이 쉬고 있다. {time} 뒤에 다시 오도록.",
+    "party": [
+      "geodude level=12",
+      "onix level=14"
+    ],
+    "rematch": "cooldown",
+    "cooldownSeconds": 3600,
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 2
+      }
+    ],
+    "experience": 100,
+    "repeatRewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 4
+      }
+    ],
+    "repeatExperience": 30,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": false,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

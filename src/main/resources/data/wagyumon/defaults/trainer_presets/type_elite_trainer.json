@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "type_elite_trainer",
+  "name": "[유형] 엘리트 트레이너",
+  "trainer": {
+    "name": "엘리트 트레이너",
+    "skill": 4,
+    "dialogue": [
+      "실력을 보여 줄 수 있겠어?",
+      "엘리트 트레이너의 배틀을 보여 주지."
+    ],
+    "clearedDialogue": [
+      "다시 겨뤄 보자. 이번엔 전력이야."
+    ],
+    "winMessage": "훌륭해. 인정할게.",
+    "loseMessage": "아직 멀었군.",
+    "party": [
+      "arcanine level=32",
+      "starmie level=32",
+      "machoke level=31"
+    ],
+    "rematch": "cooldown",
+    "cooldownSeconds": 1800,
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:diamond",
+        "count": 1
+      }
+    ],
+    "experience": 60,
+    "repeatRewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 3
+      }
+    ],
+    "repeatExperience": 20,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": true,
+      "sightRange": 6,
+      "approach": true,
+      "reengageSeconds": 60,
+      "lookAtPlayers": true
+    }
+  }
+}

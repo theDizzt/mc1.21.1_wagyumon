@@ -131,6 +131,37 @@ class TrainerPresetStore(private val directory: Path, private val validateTraine
         return Entry(checked, hash(raw)).also { entries[id] = it }.let { it.copy(document = it.document.deepCopy()) }
     }
 
+    /**
+     * Copy bundled presets into the folder without ever overwriting a file. IDs already installed once are listed in
+     * `.defaults_installed` and skipped, so presets the admin deleted stay deleted unless [restore] is set.
+     * Returns (installed IDs, problems). Invalid bundled content is skipped and reported, never written.
+     */
+    @Synchronized fun installDefaults(defaults: Map<String, ByteArray>, restore: Boolean = false): Pair<List<String>, List<String>> {
+        path("probe")
+        val marker = directory.resolve(".defaults_installed")
+        require(!Files.isSymbolicLink(marker)) { "기본 프리셋 기록 파일은 심볼릭 링크일 수 없습니다." }
+        val seen = if (Files.exists(marker)) Files.readAllLines(marker).map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            else mutableSetOf()
+        val installed = mutableListOf<String>()
+        val problems = mutableListOf<String>()
+        for ((id, raw) in defaults) {
+            if (!restore && id in seen) continue
+            try {
+                val file = path(id)
+                if (!Files.exists(file, NOFOLLOW_LINKS)) {
+                    require(raw.size <= MAX_BYTES) { "최대 32 KB" }
+                    parse(raw, id)
+                    Files.write(file, raw, java.nio.file.StandardOpenOption.CREATE_NEW)
+                    installed += id
+                }
+                seen += id
+            } catch (e: Exception) { problems += "$id: ${e.message}" }
+        }
+        Files.write(marker, (seen.sorted().joinToString("\n") + "\n").toByteArray(Charsets.UTF_8))
+        if (installed.isNotEmpty()) reload()
+        return installed to problems
+    }
+
     @Synchronized fun delete(id: String, expected: String) {
         require(expected.isNotEmpty()) { "저장된 프리셋만 삭제할 수 있습니다." }
         val file = path(id)

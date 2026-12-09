@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "type_team_grunt",
+  "name": "[유형] 악의 조직 단원",
+  "trainer": {
+    "name": "악의 조직 단원",
+    "skill": 2,
+    "dialogue": [
+      "여긴 우리 조직이 접수했다! 방해하지 마라!"
+    ],
+    "winMessage": "크윽… 간부님께 보고해야 해!",
+    "loseMessage": "우리 조직에 맞서다니 어리석군!",
+    "party": [
+      "zubat level=14",
+      "koffing level=15"
+    ],
+    "rematch": "cooldown",
+    "cooldownSeconds": 300,
+    "rewardOnce": false,
+    "rewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 1
+      }
+    ],
+    "experience": 15,
+    "behavior": {
+      "wander": true,
+      "wanderRadius": 6.0,
+      "engage": true,
+      "sightRange": 8,
+      "approach": true,
+      "reengageSeconds": 90,
+      "lookAtPlayers": true
+    }
+  }
+}

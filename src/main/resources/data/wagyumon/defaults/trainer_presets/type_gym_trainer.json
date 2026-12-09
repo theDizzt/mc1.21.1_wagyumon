@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "type_gym_trainer",
+  "name": "[유형] 체육관 트레이너",
+  "trainer": {
+    "name": "체육관 트레이너",
+    "skill": 3,
+    "dialogue": [
+      "관장님께 도전하려면 먼저 나를 넘어가!"
+    ],
+    "winMessage": "관장님은 나보다 훨씬 강해!",
+    "loseMessage": "수련하고 다시 와!",
+    "party": [
+      "geodude level=12",
+      "sandshrew level=12"
+    ],
+    "rematch": "cooldown",
+    "cooldownSeconds": 300,
+    "rewardOnce": true,
+    "rewards": [
+      {
+        "item": "minecraft:emerald",
+        "count": 2
+      }
+    ],
+    "experience": 25,
+    "behavior": {
+      "wander": false,
+      "wanderRadius": 5.0,
+      "engage": true,
+      "sightRange": 5,
+      "approach": false,
+      "reengageSeconds": 120,
+      "lookAtPlayers": true
+    }
+  }
+}

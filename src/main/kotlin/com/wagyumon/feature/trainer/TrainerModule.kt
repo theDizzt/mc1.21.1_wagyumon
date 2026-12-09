@@ -110,7 +110,7 @@ object TrainerModule : WagyumonModule {
             }
         }
     }
-    override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
+    override fun onServerStarted(server: MinecraftServer) { reloadDefinitions(); TrainerPresets.installDefaults() }
     override fun onReload() { reloadDefinitions() }
     internal fun reloadDefinitions(): Boolean {
         val replacement = try { TrainerConfig.load() } catch (e: Exception) {
