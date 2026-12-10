@@ -114,6 +114,8 @@ object TrainerLevel {
         apply(player)
         if (notify) player.displayClientMessage(Component.literal("§b트레이너 경험치 +%,d".format(new - old)), true)
         announceLevel(player, LevelCurve.level(old), LevelCurve.level(new))
+        if (LevelCurve.level(new) > LevelCurve.level(old)) runCatching { LevelRewards.check(player) }
+            .onFailure { Wagyumon.LOGGER.error("[레벨 보상] 지급 실패: {}", player.gameProfile.name, it) }
         return new - old
     }
 
@@ -121,7 +123,7 @@ object TrainerLevel {
     fun set(uuid: UUID, exp: Long) {
         require(exp in 0..LevelCurve.MAX_EXP) { "경험치는 0~%,d".format(LevelCurve.MAX_EXP) }
         UserDatabase.setTrainerExp(uuid, exp)
-        Wagyumon.server?.playerList?.getPlayer(uuid)?.let(::apply)
+        Wagyumon.server?.playerList?.getPlayer(uuid)?.let { apply(it); LevelRewards.check(it) }
     }
 
     private fun announceLevel(player: ServerPlayer, old: Int, new: Int) {
@@ -156,6 +158,7 @@ object TrainerLevel {
      * /wm level give <플레이어> <경험치>        (OP)
      * /wm level set <플레이어> level <레벨>     (OP) 그 레벨 시작 경험치로
      * /wm level set <플레이어> exp <경험치>     (OP)
+     * /wm level rewards [reload]              (OP) 레벨 도달 보상 개수 / level_rewards.json 다시 읽기
      */
     fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         val player = { Commands.argument("player", GameProfileArgument.gameProfile()) }
@@ -164,6 +167,13 @@ object TrainerLevel {
                 val self = ctx.source.playerOrException
                 ctx.source.sendSuccess({ Component.literal("트레이너 레벨: ${describe(exp(self.uuid))}").withStyle(ChatFormatting.AQUA) }, false)
             } }
+            .then(Commands.literal("rewards").requires(Permissions::isAdmin).executes { ctx ->
+                ctx.source.sendSuccess({ Component.literal("레벨 보상 ${LevelRewards.count()}개 (config/wagyumon/level_rewards.json)") }, false); 1
+            }.then(Commands.literal("reload").executes { ctx ->
+                val problem = LevelRewards.reload()
+                if (problem == null) { ctx.source.sendSuccess({ Component.literal("레벨 보상을 다시 읽었습니다. (${LevelRewards.count()}개)") }, true); 1 }
+                else { ctx.source.sendFailure(Component.literal("level_rewards.json 오류, 기존 설정 유지: $problem")); 0 }
+            }))
             .then(Commands.literal("get").requires(Permissions::isAdmin).then(player().executes { ctx -> safely(ctx.source) {
                 val (uuid, name) = target(ctx)
                 ctx.source.sendSuccess({ Component.literal("$name 의 트레이너 레벨: ${describe(exp(uuid))}") }, false)

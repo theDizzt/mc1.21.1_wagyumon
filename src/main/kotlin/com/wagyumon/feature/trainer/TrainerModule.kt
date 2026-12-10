@@ -265,6 +265,7 @@ object TrainerModule : WagyumonModule {
             return player.inventory.countItem(BuiltInRegistries.ITEM.get(key))
         }
         override fun money() = com.wagyumon.feature.economy.Money.balance(player)
+        override fun level() = com.wagyumon.feature.economy.TrainerLevel.level(player.uuid)
     }
     /** [10]·[11]·[09] The first variant whose conditions all pass for this player (null: none / no variants). */
     private fun variant(player: ServerPlayer, t: TrainerDefinition): TrainerVariant? =

@@ -10,8 +10,10 @@ class TrainerEventsTest {
         val flags: Map<String, String> = emptyMap(),
         val inventory: Map<String, Int> = emptyMap(),
         val balance: Long = 0,
+        val trainerLevel: Int = 1,
     ) : NpcFacts {
         override fun money() = balance
+        override fun level() = trainerLevel
         override fun badges() = badgeSet
         override fun trainerWins(id: String) = wins[id] ?: 0L
         override fun flag(key: String) = flags[key]
@@ -107,5 +109,15 @@ class TrainerEventsTest {
         assertThrows(IllegalArgumentException::class.java) {
             TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("money", count = 0)))), ok)
         }
+    }
+
+    @Test fun `level condition`() {
+        assertTrue(TrainerEvents.test(NpcCondition("level", count = 10), Facts(trainerLevel = 10)))
+        assertFalse(TrainerEvents.test(NpcCondition("level", count = 11), Facts(trainerLevel = 10)))
+        assertTrue(TrainerEvents.test(NpcCondition("level", count = 11, negate = true), Facts(trainerLevel = 10)))
+        assertEquals("트레이너 레벨 10 이상", TrainerEvents.describe(NpcCondition("level", count = 10)))
+        TrainerEvents.validateConditions("t", listOf(NpcCondition("level", count = 100)), { false })
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("level", count = 0)), { false }) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("level", count = 101)), { false }) }
     }
 }

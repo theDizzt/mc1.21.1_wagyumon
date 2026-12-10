@@ -34,6 +34,7 @@ object Money {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register { BattleMoney.clear() }
         BattleMoney.register()
         TrainerLevel.register()
+        LevelRewards.register()
     }
 
     /** 접속 중이면 클라이언트 표시(인벤토리)를 갱신한다. */

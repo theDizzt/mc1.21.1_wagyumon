@@ -4,7 +4,7 @@ package com.wagyumon.feature.trainer
  * [13] 조건, [14] 결과, [12] 이벤트 (1단계). Minecraft 타입 없음: 검사·설명·검증만 하고 단위 테스트한다.
  *
  * - 조건 [NpcCondition]: badge(배지 보유) · badge_count(배지 N개 이상) · trainer(트레이너에게 N번 이상 승리) ·
- *   flag(플래그 값, value 가 비면 "켜짐") · item(아이템 N개 이상 소지) · money(포켓달러 N 이상). negate 면 반대.
+ *   flag(플래그 값, value 가 비면 "켜짐") · item(아이템 N개 이상 소지) · money(포켓달러 N 이상) · level(트레이너 레벨 N 이상). negate 면 반대.
  * - 결과 [NpcAction]: message(대사) · item(아이템 지급) · command(서버 권한 명령) · flag(플래그 설정, 값 "-" 는 지움) · heal(파티 회복) ·
  *   money(포켓달러 지급, count 가 음수면 차감 — 모자라면 그 이벤트의 남은 결과를 멈춤).
  * - 이벤트 [NpcEvent]: trigger(interact 말 걸기 · win 플레이어 승리 · lose 플레이어 패배) 때 조건이 모두 맞으면 결과를 차례로 실행.
@@ -58,10 +58,12 @@ interface NpcFacts {
     fun flag(key: String): String?
     fun items(id: String): Int
     fun money(): Long = 0
+    /** 트레이너(유저) 레벨. */
+    fun level(): Int = 1
 }
 
 object TrainerEvents {
-    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money")
+    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level")
     val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop")
     val TRIGGERS = listOf("interact", "win", "lose")
     val FLAG_KEY = Regex("[a-z0-9_.:-]{1,64}")
@@ -99,6 +101,7 @@ object TrainerEvents {
             "flag" -> facts.flag(c.id).let { v -> if (c.value.isEmpty()) v != null && v.isNotEmpty() && v != "false" else v == c.value }
             "item" -> facts.items(c.id) >= c.count
             "money" -> facts.money() >= c.count
+            "level" -> facts.level() >= c.count
             else -> false
         }
         return result != c.negate
@@ -122,6 +125,7 @@ object TrainerEvents {
             "flag" -> "진행 조건(${c.id}${if (c.value.isEmpty()) "" else "=${c.value}"}) ${if (no) "아님" else "충족"}"
             "item" -> "${itemName(c.id)} ${c.count}개 ${if (no) "미만" else "이상"}"
             "money" -> "${com.wagyumon.feature.economy.MoneyRules.format(c.count.toLong())} ${if (no) "미만" else "이상"}"
+            "level" -> "트레이너 레벨 ${c.count} ${if (no) "미만" else "이상"}"
             else -> c.type
         }
     }
@@ -133,6 +137,7 @@ object TrainerEvents {
             val at = "$where 조건 ${i + 1}"
             require(c.type in CONDITION_TYPES) { "$at: 종류는 ${CONDITION_TYPES.joinToString("/")}" }
             if (c.type == "money") require(c.count in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { "$at: 금액은 0~${com.wagyumon.feature.economy.MoneyRules.MAX}" }
+            else if (c.type == "level") require(c.count in 1..com.wagyumon.feature.economy.LevelCurve.MAX_LEVEL) { "$at: 레벨은 1~${com.wagyumon.feature.economy.LevelCurve.MAX_LEVEL}" }
             else require(c.count in 0..10000) { "$at: 수량은 0~10000" }
             require(c.value.length <= 64 && c.value.none { it.isISOControl() }) { "$at: 값은 최대 64자" }
             when (c.type) {

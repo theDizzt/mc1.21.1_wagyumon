@@ -58,7 +58,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "no_tera" to "배틀 중 테라스탈을 쓸 수 없습니다 (테라스탈을 추가하는 모드를 쓸 때).",
     )
     private val conditionLabels = mapOf("badge" to "배지 보유", "badge_count" to "배지 개수", "trainer" to "트레이너 승리",
-        "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러")
+        "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러", "level" to "트레이너 레벨")
     private val actionLabels = mapOf("message" to "대사", "item" to "아이템 지급", "command" to "명령어", "flag" to "플래그 설정",
         "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기")
     private val triggerLabels = mapOf("interact" to "말 걸 때", "win" to "플레이어 승리", "lose" to "플레이어 패배")
@@ -463,6 +463,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 "trainer" -> cells(Cell("트레이너 ID", c, "id", 48), Cell("승리 횟수 (이상)", c, "count", 5))
                 "flag" -> cells(Cell("플래그 키 (소문자·숫자·_.:-)", c, "id", 64), Cell("값 (빈칸: 켜져 있음)", c, "value", 64))
                 "money" -> cells(Cell("보유 포켓달러 (이상, P)", c, "count", 9))
+                "level" -> cells(Cell("트레이너 레벨 (이상, 1~100)", c, "count", 3))
                 else -> cells(Cell("아이템 ID", c, "id", 128), Cell("개수 (이상)", c, "count", 5))
             }
         }
