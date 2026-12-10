@@ -15,11 +15,13 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 import org.joml.Quaternionf
 
-/** 반듯한 직사각형 버튼. [accent] 는 매 프레임 읽는다 (도감 색이 선택에 따라 바뀜). */
+/** 모서리가 살짝 둥근 버튼. [accent] 는 매 프레임 읽는다 (도감 색이 선택에 따라 바뀜). */
 class DexButton(
     x: Int, y: Int, w: Int, h: Int, label: String,
     private val accent: () -> Int,
     private val filled: Boolean = false,
+    /** 두 번째 타입 색: 있으면 테두리·바탕이 왼쪽(타입 1) → 오른쪽(타입 2) 그라데이션. */
+    private val accent2: (() -> Int)? = null,
     private val onPress: () -> Unit,
 ) : AbstractButton(x, y, w, h, Component.literal(label)) {
     var label: String = label
@@ -29,14 +31,27 @@ class DexButton(
 
     override fun renderWidget(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         val color = accent()
+        val color2 = accent2?.invoke() ?: color
         val hover = isHoveredOrFocused && active
         val bg = when {
             !active -> 0xFFE4E6EA.toInt()
             filled -> if (hover) DexDraw.lighten(color, 0.15f) else color
             else -> if (hover) DexDraw.lighten(color, 0.82f) else 0xFFFFFFFF.toInt()
         }
-        DexDraw.pill(g, x, y, width, height, bg)
-        if (!filled) DexDraw.pillOutline(g, x, y, width, height, DexDraw.lighten(color, 0.55f))
+        val bg2 = when {
+            !active -> bg
+            filled -> if (hover) DexDraw.lighten(color2, 0.15f) else color2
+            else -> if (hover) DexDraw.lighten(color2, 0.82f) else 0xFFFFFFFF.toInt()
+        }
+        // 모든 버튼에 테두리: 테두리 색 둥근 사각형 위에 1px 안쪽으로 바탕을 덮는다.
+        // 채운 버튼은 진한 강조색, 빈 버튼은 옅은 강조색 테두리.
+        fun border(c: Int) = when {
+            !active -> 0xFFC9CCD2.toInt()
+            filled -> DexDraw.darken(c, 0.3f)
+            else -> DexDraw.lighten(c, 0.55f)
+        }
+        DexDraw.roundRect(g, x, y, width, height, border(color), color2 = border(color2))
+        DexDraw.roundRect(g, x + 1, y + 1, width - 2, height - 2, bg, BUTTON_RADIUS - 1f, bg2)
         val font = net.minecraft.client.Minecraft.getInstance().font
         val text = DexDraw.bold(label)
         val textColor = when {
@@ -48,11 +63,22 @@ class DexButton(
     }
 
     override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+
+    companion object {
+        const val BUTTON_RADIUS = 3f
+    }
 }
 
 /** 도감 화면 그리기 도우미. */
 object DexDraw {
     fun bold(text: String): Component = Component.literal(text).withStyle { it.withFont(WagyumonFonts.BOLD) }
+
+    /** 확대용 고해상도 굵은 글씨 (폭은 [bold] 와 같다). */
+    fun big(text: String): Component = Component.literal(text).withStyle { it.withFont(WagyumonFonts.BOLD_LARGE) }
+
+    /** 1.5배 이상 키우면 고해상도 글꼴로 바꾼다 (굵은 글씨만). */
+    private fun sharp(text: Component, scale: Float): Component =
+        if (scale >= 1.5f && text.style.font == WagyumonFonts.BOLD && text.siblings.isEmpty()) big(text.string) else text
 
     fun lighten(color: Int, k: Float): Int {
         fun ch(s: Int) = (((color shr s) and 255) + (255 - ((color shr s) and 255)) * k).toInt().coerceIn(0, 255)
@@ -71,6 +97,22 @@ object DexDraw {
         return ch(24) or ch(16) or ch(8) or ch(0)
     }
 
+    /** 두 타입 그라데이션: 위 35% 는 위 색, 아래 35% 는 아래 색 그대로, 가운데 30% 에서만 섞인다. */
+    const val SPLIT_START = 0.35f
+    const val SPLIT_END = 0.65f
+
+    fun split(t: Float) = ((t - SPLIT_START) / (SPLIT_END - SPLIT_START)).coerceIn(0f, 1f)
+
+    /** 사각형 세로 두 색: 위·아래는 단색, 가운데 구간만 그라데이션. */
+    fun fillSplit(g: GuiGraphics, x1: Int, y1: Int, x2: Int, y2: Int, top: Int, bottom: Int) {
+        if (top == bottom) { g.fill(x1, y1, x2, y2, top); return }
+        val a = y1 + ((y2 - y1) * SPLIT_START).toInt()
+        val b = y1 + ((y2 - y1) * SPLIT_END).toInt()
+        g.fill(x1, y1, x2, a, top)
+        g.fillGradient(x1, a, x2, b, top, bottom)
+        g.fill(x1, b, x2, y2, bottom)
+    }
+
     /** 원을 위→아래 그라데이션으로 (top..bottom 은 [gTop]..[gBottom] 높이 기준, 기본은 원 자체). */
     fun discGradient(g: GuiGraphics, cx: Int, cy: Int, r: Int, top: Int, bottom: Int,
                      gTop: Int = cy - r, gBottom: Int = cy + r, clipTop: Int = Int.MIN_VALUE) {
@@ -80,8 +122,15 @@ object DexDraw {
             val y = cy + dy
             if (y < clipTop) continue
             val h = kotlin.math.sqrt((r * r - dy * dy).toDouble()).toInt()
-            g.fill(cx - h, y, cx + h + 1, y + 1, mix(top, bottom, (y - gTop) / span))
+            g.fill(cx - h, y, cx + h + 1, y + 1, mix(top, bottom, split((y - gTop) / span)))
         }
+    }
+
+    /** 가로 그라데이션 사각형 (왼쪽 [left] → 오른쪽 [right]). */
+    fun hGradient(g: GuiGraphics, x1: Int, y1: Int, x2: Int, y2: Int, left: Int, right: Int) {
+        if (left == right) { g.fill(x1, y1, x2, y2, left); return }
+        val n = (x2 - x1).coerceAtLeast(1)
+        for (i in 0 until n) g.fill(x1 + i, y1, x1 + i + 1, y2, mix(left, right, i / (n - 1f).coerceAtLeast(1f)))
     }
 
     fun alpha(color: Int, a: Int) = (color and 0xFFFFFF) or (a.coerceIn(0, 255) shl 24)
@@ -89,6 +138,43 @@ object DexDraw {
     /** 반듯한 직사각형 (버튼·칩·막대 공통). */
     fun pill(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, color: Int) {
         if (w > 0 && h > 0) g.fill(x, y, x + w, y + h, color)
+    }
+
+    /**
+     * 모서리가 둥근 사각형. 둥근 부분은 화면 픽셀 단위로 그려 GUI 배율이 커도 계단이 거칠지 않다.
+     * [radius] 는 GUI 픽셀 기준.
+     */
+    fun roundRect(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, color: Int, radius: Float = DexButton.BUTTON_RADIUS, color2: Int = color) {
+        if (w <= 0 || h <= 0) return
+        val gs = net.minecraft.client.Minecraft.getInstance().window.guiScale.toFloat().coerceAtLeast(1f)
+        val pw = (w * gs).toInt()
+        val ph = (h * gs).toInt()
+        val r = (radius * gs).toInt().coerceIn(0, minOf(pw, ph) / 2)
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate(x.toFloat(), y.toFloat(), 0f)
+        pose.scale(1f / gs, 1f / gs, 1f)
+        if (color2 != color) {
+            // 가로 그라데이션: 화면 픽셀 세로줄마다 색을 섞고, 모서리 줄은 둥근 만큼 위아래를 깎는다.
+            for (cx in 0 until pw) {
+                val edge = minOf(cx, pw - 1 - cx)
+                val inset = if (edge >= r) 0 else {
+                    val d = r - edge - 0.5
+                    (r - kotlin.math.sqrt((r * r - d * d).coerceAtLeast(0.0))).toInt()
+                }
+                g.fill(cx, inset, cx + 1, ph - inset, mix(color, color2, cx / (pw - 1f).coerceAtLeast(1f)))
+            }
+            pose.popPose()
+            return
+        }
+        g.fill(0, r, pw, ph - r, color)
+        for (dy in 0 until r) {
+            val d = r - dy - 0.5
+            val inset = (r - kotlin.math.sqrt((r * r - d * d).coerceAtLeast(0.0))).toInt()
+            g.fill(inset, dy, pw - inset, dy + 1, color)
+            g.fill(inset, ph - dy - 1, pw - inset, ph - dy, color)
+        }
+        pose.popPose()
     }
 
     fun pillOutline(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, color: Int) {
@@ -104,14 +190,27 @@ object DexDraw {
         }
     }
 
-    /** 굵은 글씨 + 1px 테두리 (그림자 없음). */
-    fun outlined(g: GuiGraphics, font: Font, text: String, x: Float, y: Float, scale: Float, fill: Int, outline: Int) {
-        val c = bold(text)
+    /**
+     * 굵은 글씨 + 둥근 테두리 (그림자 없음).
+     * 테두리는 16방향으로 조금씩 밀어 그린 겹침이라 모서리가 각지지 않고, 두께는 화면 기준으로 일정하다
+     * (확대해도 테두리가 같이 굵어지지 않는다). 크게 그릴 땐 고해상도 글꼴을 쓴다.
+     */
+    fun outlined(g: GuiGraphics, font: Font, text: String, x: Float, y: Float, scale: Float, fill: Int, outline: Int,
+                 thickness: Float = if (scale >= 1.5f) 1.4f else 0.9f) {
+        val c = if (scale >= 1.5f) big(text) else bold(text)
         val pose = g.pose()
         pose.pushPose()
         pose.translate(x, y, 0f)
         pose.scale(scale, scale, 1f)
-        for (dx in -1..1) for (dy in -1..1) if (dx != 0 || dy != 0) g.drawString(font, c, dx, dy, outline, false)
+        val r = thickness / scale
+        for (i in 0 until 16) {
+            val a = i * Math.PI / 8
+            pose.pushPose()
+            pose.translate((Math.cos(a) * r).toFloat(), (Math.sin(a) * r).toFloat(), 0f)
+            g.drawString(font, c, 0, 0, outline, false)
+            pose.popPose()
+        }
+        pose.translate(0f, 0f, 0.5f)
         g.drawString(font, c, 0, 0, fill, false)
         pose.popPose()
     }
@@ -121,7 +220,7 @@ object DexDraw {
         pose.pushPose()
         pose.translate(x, y, 0f)
         pose.scale(scale, scale, 1f)
-        g.drawString(font, text, 0, 0, color, shadow)
+        g.drawString(font, sharp(text, scale), 0, 0, color, shadow)
         pose.popPose()
     }
 

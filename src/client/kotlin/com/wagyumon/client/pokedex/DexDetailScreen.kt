@@ -108,9 +108,9 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val right = width - leftW()
         val cx = leftW() + right / 2
         // 아래: ◀ [뒤로] ▶ (그림의 START 자리)
-        addRenderableWidget(DexButton(cx - 92, height - 34, 26, 24, "◀", { accent }) { step(-1) })
-        addRenderableWidget(DexButton(cx - 60, height - 34, 120, 24, "뒤로", { accent }) { onClose() })
-        addRenderableWidget(DexButton(cx + 66, height - 34, 26, 24, "▶", { accent }) { step(1) })
+        addRenderableWidget(DexButton(cx - 92, height - 34, 26, 24, "◀", { accent }, accent2 = { accent2 }) { step(-1) })
+        addRenderableWidget(DexButton(cx - 60, height - 34, 120, 24, "뒤로", { accent }, accent2 = { accent2 }) { onClose() })
+        addRenderableWidget(DexButton(cx + 66, height - 34, 26, 24, "▶", { accent }, accent2 = { accent2 }) { step(1) })
         if (!known) return
         // 오른쪽 위: 모델 조작 (작은 버튼, 너비는 가장 긴 글자에 맞춤)
         val buttons = mutableListOf<Pair<String, () -> Unit>>()
@@ -132,7 +132,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val bx = width - bw - 6
         var by = 6
         for ((label, onPress) in buttons) {
-            addRenderableWidget(DexButton(bx, by, bw, 12, label, { accent }) { onPress(); rebuildWidgets() })
+            addRenderableWidget(DexButton(bx, by, bw, 12, label, { accent }, accent2 = { accent2 }) { onPress(); rebuildWidgets() })
             by += 14
         }
     }
@@ -202,7 +202,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         g.drawString(font, DexDraw.bold(sub), 24, 12, if (row.appendix) 0xFFC9A100.toInt() else 0xFF9AA0A8.toInt(), false)
         val status = when (progress) { PokedexEntryProgress.OWNED -> "● 포획"; PokedexEntryProgress.SEEN -> "○ 발견"; else -> "미발견" }
         g.drawString(font, status, leftW() - 20 - font.width(status), 12, 0xFF9AA0A8.toInt(), false)
-        g.fill(14, 24, 18, 48, accent)
+        DexDraw.fillSplit(g, 14, 24, 18, 48, accent, accent2)
         DexDraw.scaled(g, font, DexDraw.bold(name), 24f, 24f, 2.8f, 0xFF111111.toInt())
 
         renderTabs(g, mouseX, mouseY)
@@ -222,7 +222,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val selected = i == tab
             val hover = mouseY in 64..78 && mouseX in x until x + font.width(text) + 4
             g.drawString(font, text, x, 66, if (selected) accent else if (hover) 0xFF6B7380.toInt() else 0xFFB4B8C0.toInt(), false)
-            if (selected) DexDraw.pill(g, x - 3, 77, font.width(text) + 6, 3, accent)
+            if (selected) DexDraw.hGradient(g, x - 3, 77, x + font.width(text) + 3, 80, accent, accent2)
         }
         g.fill(16, 82, leftW() - 16, 83, 0xFFEDEEF1.toInt())
     }
@@ -254,8 +254,11 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val h = contentBottom() - contentTop
             val thumb = (h * h / contentH).coerceAtLeast(12)
             val ty = contentTop + (h - thumb) * scroll / max
-            g.fill(leftW() - 12, contentTop, leftW() - 10, contentBottom(), 0xFFEDEEF1.toInt())
-            g.fill(leftW() - 12, ty, leftW() - 10, ty + thumb, accent)
+            // 오른쪽 몬스터볼 배경에 묻히지 않게: 흰 바탕 위, 글 영역 바로 옆에 조금 굵게
+            val sx = leftW() - 19
+            g.fill(sx - 3, contentTop - 2, sx + 7, contentBottom() + 2, -1)
+            g.fill(sx, contentTop, sx + 4, contentBottom(), 0xFFD6D9DE.toInt())
+            g.fillGradient(sx, ty, sx + 4, ty + thumb, DexDraw.darken(accent, 0.1f), DexDraw.darken(accent2, 0.1f))
         }
     }
 
@@ -330,20 +333,44 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         // 크기 비교 (Cobblemon 크기 위젯처럼 트레이너 1.8m 와 나란히)
         heading(g, x, y, "크기 비교")
         y += 14
+        // 마인크래프트 플레이어와 포켓몬 모델을 같은 축척(블록당 픽셀)으로 실루엣처럼 나란히 세운다.
         val trainer = 1.8f
         val mon = data.height / 10f
-        val scale = 56f / maxOf(trainer, mon, 0.1f)
-        val base = y + 58
-        val th = (trainer * scale).toInt().coerceAtLeast(2)
-        val mh = (mon * scale).toInt().coerceAtLeast(2)
-        g.fill(x + 10, base - th, x + 22, base, 0xFF6B7380.toInt())
-        DexDraw.disc(g, x + 16, base - th - 4, 4, 0xFF6B7380.toInt())
-        g.fill(x + 40, base - mh, x + 40 + maxOf(10, mh / 2), base, accent)
-        g.fill(x, base, x + 120, base + 1, 0xFFDCDEE2.toInt())
-        g.drawString(font, "트레이너 1.8 m", x + 130, base - 22, 0xFF6B7380.toInt(), false)
-        g.drawString(font, "${if (known) row.species.translatedName.string else "???"} %.1f m".format(mon), x + 130, base - 10, accent, false)
+        val boxH = 72
+        val scale = (boxH - 6) / maxOf(trainer, mon, 0.1f)
+        val base = y + boxH
+        val labelX = x + w - 110
+        val areaR = labelX - 10
+        g.fill(x, base, areaR, base + 1, 0xFFDCDEE2.toInt())
+        // 칸 밖으로 나가지 않게 (아주 넓은 포켓몬은 잘린다)
+        g.enableScissor(x, maxOf(y - 2, contentTop - 2), areaR, minOf(base + 1, contentBottom()))
+        val ticks = (minecraft?.player?.tickCount ?: 0).toFloat()
+        val skin = minecraft?.player?.skin ?: net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin()
+        com.wagyumon.client.card.CardArt.player(g, skin, 0, x + 16f, base.toFloat(), scale, SILHOUETTE_TRAINER)
+        if (known) {
+            val partner = sizePartner()
+            if (partner != null && !partner.failed) {
+                g.flush()
+                com.wagyumon.client.card.CardArt.partner(g, partner, x + 34f + (areaR - x - 34) / 2f, base.toFloat(), scale, ticks,
+                    yaw = -90f, color = SILHOUETTE_MON)
+            }
+        }
+        g.disableScissor()
+        g.drawString(font, "트레이너 1.8 m", labelX, base - 22, 0xFF6B7380.toInt(), false)
+        g.drawString(font, "${if (known) row.species.translatedName.string else "???"} %.1f m".format(mon), labelX, base - 10, accent, false)
         y = base + 8
         return y - y0
+    }
+
+    /** 크기 비교용 모델 (보이는 폼·모양이 바뀌면 새로 만든다). */
+    private var sizeModel: com.wagyumon.client.card.CardPartner? = null
+    private fun sizePartner(): com.wagyumon.client.card.CardPartner? {
+        val aspects = aspects() // 오른쪽 큰 모델과 같은 폼·성별·변형
+        val species = row.species
+        val current = sizeModel
+        if (current != null && current.pokemon.species == species && current.pokemon.aspects == aspects) return current
+        return com.wagyumon.client.card.CardPartner(com.cobblemon.mod.common.pokemon.RenderablePokemon(species, aspects,
+            net.minecraft.world.item.ItemStack.EMPTY)).also { sizeModel = it }
     }
 
     private fun multiplier(m: Float) = when (m) { 0.25f -> "¼"; 0.5f -> "½"; 0f -> "0"; else -> m.toInt().toString() }
@@ -351,12 +378,38 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     // --- 능력치
     /** 종족값 막대 색 (파스텔): HP 빨강, 공격 주황, 방어 노랑, 특공 초록, 특방 파랑, 스피드 보라 */
     private val MAX_TOTAL = 780
+    /** 크기 비교 실루엣 색 */
+    // 모델 색에 곱해지는 색이라 검정이어야 무늬 없는 단색 실루엣이 된다.
+    private val SILHOUETTE_TRAINER = 0xFF000000.toInt()
+    private val SILHOUETTE_MON = 0xFF000000.toInt()
+    private val STAT_ANIM_MS = 600
+
+    private fun Float.roundToIntSafe() = kotlin.math.round(this).toInt()
+    /** 기술 표 열 위치 (왼쪽 끝 기준 / 오른쪽 끝에서 뺀 값) */
+    private val COL_PREFIX = 36
+    private val COL_POWER = 62
+    private val COL_ACCURACY = 30
     private val STAT_COLORS = intArrayOf(0xFFF4A1A1.toInt(), 0xFFF8C291.toInt(), 0xFFF6DE8A.toInt(),
         0xFFA8DCA0.toInt(), 0xFF9FC3EE.toInt(), 0xFFC6A8E8.toInt())
+
+    /** 종족값 막대 애니메이션: 탭을 열거나 폼/포켓몬이 바뀌면 0 에서 차오른다. */
+    private var statAnimStart = 0L
+    private var statAnimLastDraw = 0L
+    private var statAnimKey: Any? = null
+
+    /** [delay] ms 뒤 시작해 [STAT_ANIM_MS] 동안 0→1 (부드럽게 감속). */
+    private fun statProgress(now: Long, delay: Int): Float {
+        val t = ((now - statAnimStart - delay) / STAT_ANIM_MS.toFloat()).coerceIn(0f, 1f)
+        return 1f - (1f - t) * (1f - t) * (1f - t)
+    }
 
     private fun stats(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
         var y = y0
         val data = formData
+        val now = net.minecraft.Util.getMillis()
+        // 다른 탭에 있다가 돌아왔거나(그리기가 끊김) 보여주는 폼이 바뀌면 다시 재생
+        if (statAnimKey !== data || now - statAnimLastDraw > 200) { statAnimStart = now; statAnimKey = data }
+        statAnimLastDraw = now
         val list = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
         val names = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
         val barX = x + 46
@@ -366,9 +419,10 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val v = data.baseStats[stat] ?: 0
             g.drawString(font, names[i], x, y + 1, 0xFF6B7380.toInt(), false)
             DexDraw.pill(g, barX, y, barW, 9, 0xFFEDEEF1.toInt())
-            val fill = (barW * (v.coerceIn(0, 255) / 255f)).toInt().coerceAtLeast(9)
+            val k = statProgress(now, i * 60)
+            val fill = (barW * (v.coerceIn(0, 255) / 255f) * k).toInt()
             DexDraw.pill(g, barX, y, fill, 9, STAT_COLORS[i])
-            val vt = DexDraw.bold(v.toString())
+            val vt = DexDraw.bold((v * k).roundToIntSafe().toString())
             g.drawString(font, vt, x + w - font.width(vt), y + 1, 0xFF30343B.toInt(), false)
             y += 14
         }
@@ -377,13 +431,14 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         y += 2
         g.drawString(font, DexDraw.bold("합계"), x, y + 1, 0xFF30343B.toInt(), false)
         DexDraw.pill(g, barX, y, barW, 9, 0xFFEDEEF1.toInt())
-        val totalFill = (barW * (total.coerceIn(0, MAX_TOTAL) / MAX_TOTAL.toFloat())).toInt()
+        val kt = statProgress(now, 6 * 60)
+        val totalFill = (barW * (total.coerceIn(0, MAX_TOTAL) / MAX_TOTAL.toFloat()) * kt).toInt()
         for (px in 0 until totalFill) {
             // 막대 전체 길이 기준으로 빨강→보라 색이 펼쳐진다 (파스텔 톤)
             val hue = px / barW.toFloat() * 0.8f
             g.fill(barX + px, y, barX + px + 1, y + 9, java.awt.Color.HSBtoRGB(hue, 0.42f, 0.97f) or 0xFF000000.toInt())
         }
-        val tt = DexDraw.bold(total.toString())
+        val tt = DexDraw.bold((total * kt).roundToIntSafe().toString())
         g.drawString(font, tt, x + w - font.width(tt), y + 1, accent, false)
         y += 18
         divider(g, x, y, w); y += 9
@@ -408,38 +463,65 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     }
 
     // --- 기술
+    /** 기술 이름(id) → 기술머신 번호 (서버가 보낸 목록, 없으면 기본 목록). 같은 기술이 여러 장이면 가장 작은 번호. */
+    private val tmNumbers: Map<String, Int> by lazy {
+        val list = com.wagyumon.feature.tm.TechnicalMachines.clientEntries
+            ?: com.wagyumon.feature.tm.TmCatalog.entries.ifEmpty { com.wagyumon.feature.tm.TmCatalog.defaults }
+        list.groupBy { it.move.lowercase() }.mapValues { (_, defs) -> defs.minOf { it.number } }
+    }
+
     private fun moves(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
         var y = y0
         val learnset = formData.moves
         fun section(title: String, moves: List<Pair<String, MoveTemplate>>) {
             if (moves.isEmpty()) return
-            heading(g, x, y, "$title (${moves.size})"); y += 13
-            moves.forEach { (prefix, move) ->
-                if (y > contentTop - 14 && y < contentBottom() + 2) moveRow(g, x, y, w, prefix, move)
-                y += 13
+            heading(g, x, y, "$title (${moves.size})")
+            // 표 머리: 위력 · 명중 · PP
+            val head = 0xFFB4B8C0.toInt()
+            rightText(g, "위력", x + w - COL_POWER, y, head)
+            rightText(g, "명중", x + w - COL_ACCURACY, y, head)
+            rightText(g, "PP", x + w, y, head)
+            y += 12
+            g.fill(x, y - 2, x + w, y - 1, 0xFFEDEEF1.toInt())
+            moves.forEachIndexed { i, (prefix, move) ->
+                if (y > contentTop - 14 && y < contentBottom() + 2) {
+                    if (i % 2 == 1) g.fill(x - 2, y - 1, x + w + 2, y + 11, 0xFFF6F7F9.toInt()) // 줄무늬
+                    moveRow(g, x, y, w, prefix, move)
+                }
+                y += 12
             }
-            y += 6
+            y += 8
         }
-        section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "-" else "Lv.$lv") to it } })
+        section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "기본" else "Lv.$lv") to it } })
         section("진화 시", learnset.evolutionMoves.map { "진화" to it })
-        section("기술머신", learnset.tmMoves.sortedBy { it.displayName.string }.map { "" to it })
+        section("기술머신", learnset.tmMoves.map { (tmNumbers[it.name.lowercase()]) to it }
+            .sortedWith(compareBy({ it.first ?: Int.MAX_VALUE }, { it.second.displayName.string }))
+            .map { (n, m) -> (n?.let { "TM" + it.toString().padStart(3, '0') } ?: "TM —") to m })
         section("알 기술", learnset.eggMoves.sortedBy { it.displayName.string }.map { "" to it })
         section("가르침", learnset.tutorMoves.sortedBy { it.displayName.string }.map { "" to it })
         if (y == y0) return note(g, x, y, "배우는 기술 정보가 없습니다.")
         return y - y0
     }
 
+    private fun rightText(g: GuiGraphics, text: String, right: Int, y: Int, color: Int) =
+        g.drawString(font, text, right - font.width(text), y, color, false)
+
+    /** 한 줄: [레벨/TM 번호] [타입 아이콘 + 분류 마크 + 이름] | 위력 | 명중 | PP (숫자는 오른쪽 정렬) */
     private fun moveRow(g: GuiGraphics, x: Int, y: Int, w: Int, prefix: String, move: MoveTemplate) {
-        var px = x
-        if (prefix.isNotEmpty()) { g.drawString(font, prefix, px, y + 1, 0xFF9AA0A8.toInt(), false); px += 34 }
+        if (prefix.isNotEmpty()) g.drawString(font, prefix, x, y + 1, 0xFF9AA0A8.toInt(), false)
+        var px = x + COL_PREFIX
         MoveVisuals.typeIcon(g, move, px, y, small = true)
-        px += MoveVisuals.SMALL_ICON + 4
-        g.drawString(font, font.plainSubstrByWidth(move.displayName.string, 96), px, y + 1, 0xFF30343B.toInt(), false)
-        val cat = MoveVisuals.categoryName(move)
-        val cx = x + w - 150
-        g.drawString(font, cat, cx, y + 1, DexDraw.darken(MoveVisuals.categoryColor(move), 0.25f), false)
-        val nums = MoveVisuals.numbers(move)
-        g.drawString(font, font.plainSubstrByWidth(nums, 124), x + w - minOf(124, font.width(nums)), y + 1, 0xFF6B7380.toInt(), false)
+        px += MoveVisuals.SMALL_ICON + 2
+        px += MoveVisuals.categoryIcon(g, move, px, y - 1, 11) + 4
+        val nameW = x + w - COL_POWER - 30 - px
+        g.drawString(font, font.plainSubstrByWidth(move.displayName.string, nameW), px, y + 1, 0xFF30343B.toInt(), false)
+        val value = 0xFF30343B.toInt()
+        val none = 0xFFB4B8C0.toInt()
+        val power = move.power.toInt()
+        val accuracy = move.accuracy.toInt()
+        rightText(g, if (power > 0) power.toString() else "—", x + w - COL_POWER, y + 1, if (power > 0) value else none)
+        rightText(g, if (accuracy > 0) accuracy.toString() else "—", x + w - COL_ACCURACY, y + 1, if (accuracy > 0) value else none)
+        rightText(g, move.pp.toString(), x + w, y + 1, value)
     }
 
     // --- 진화
@@ -465,7 +547,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val visible = k != PokedexEntryProgress.UNREGISTERED
             val current = species == row.species
             val h = 30
-            if (current) DexDraw.pill(g, px - 4, y, w - depth * 22 + 4, h, DexDraw.lighten(accent, 0.85f))
+            if (current) DexDraw.hGradient(g, px - 4, y, px + w - depth * 22, y + h, DexDraw.lighten(accent, 0.85f), DexDraw.lighten(accent2, 0.85f))
             if (depth > 0) {
                 g.fill(px - 14, y + h / 2, px - 4, y + h / 2 + 1, 0xFFC9CCD2.toInt())
                 g.fill(px - 14, y - 6, px - 13, y + h / 2, 0xFFC9CCD2.toInt())

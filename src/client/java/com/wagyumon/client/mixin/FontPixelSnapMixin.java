@@ -45,7 +45,7 @@ public abstract class FontPixelSnapMixin {
     private void wagyumon$beginGlyph(int index, Style style, int codePoint, CallbackInfoReturnable<Boolean> callback) {
         // Spaces have no renderChar call, but still carry underline/strikethrough.
         var font = style.getFont();
-        wagyumon$smooth = WagyumonFonts.REGULAR.equals(font) || WagyumonFonts.BOLD.equals(font) || WagyumonFonts.TITLE.equals(font)
+        wagyumon$smooth = WagyumonFonts.REGULAR.equals(font) || WagyumonFonts.BOLD.equals(font) || WagyumonFonts.BOLD_LARGE.equals(font) || WagyumonFonts.TITLE.equals(font)
                 || (WagyumonFonts.active && Style.DEFAULT_FONT.equals(font));
     }
 

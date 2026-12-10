@@ -29,6 +29,13 @@ object WagyumonFonts {
     @JvmField
     val BOLD: ResourceLocation = Wagyumon.id("bold")
 
+    /**
+     * 크게 확대해 그리는 굵은 글씨용 (같은 글꼴·크기 9, oversample 12 로 래스터라이즈).
+     * 글자 폭은 [BOLD] 와 같아서 배치는 그대로, 2배 이상 키워도 흐리지 않다.
+     */
+    @JvmField
+    val BOLD_LARGE: ResourceLocation = Wagyumon.id("bold_large")
+
     /** 지역 타이틀·시작 화면용 장식 글꼴 (학교안심 엣지, scripts/make_title_font.py) */
     @JvmField
     val TITLE: ResourceLocation = Wagyumon.id("title")

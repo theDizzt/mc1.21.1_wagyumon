@@ -433,8 +433,11 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         minecraft!!.setScreen(OptionPickerScreen(this, Component.literal(title), listOf(EditorOptions.NONE) + EditorOptions.moves(), current,
             legal, "배울 수 있는 기술만",
             decorate = { g, option, x, y ->
-                MoveVisuals.move(option.id)?.let { MoveVisuals.typeIcon(g, it, x, y + 2, small = true) }
-                MoveVisuals.SMALL_ICON
+                val move = MoveVisuals.move(option.id)
+                if (move == null) MoveVisuals.SMALL_ICON else {
+                    MoveVisuals.typeIcon(g, move, x, y + 2, small = true)
+                    MoveVisuals.SMALL_ICON + 2 + MoveVisuals.categoryIcon(g, move, x + MoveVisuals.SMALL_ICON + 2, y + 1, 10)
+                }
             },
             detail = { option -> MoveVisuals.move(option.id)?.let { "${MoveVisuals.categoryName(it)} · ${MoveVisuals.numbers(it)}" } },
             onPick = onPick))

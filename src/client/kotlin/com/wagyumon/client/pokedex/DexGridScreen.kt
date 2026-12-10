@@ -57,18 +57,18 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         leftW = (width * 0.56f).toInt()
         val top = 22
         // 도감 전환
-        addRenderableWidget(DexButton(10, top, 16, 16, "◀", { accent }) { switchDex(-1) })
-        addRenderableWidget(DexButton(112, top, 16, 16, "▶", { accent }) { switchDex(1) })
+        addRenderableWidget(DexButton(10, top, 16, 16, "◀", { accent }, accent2 = { accent2 }) { switchDex(-1) })
+        addRenderableWidget(DexButton(112, top, 16, 16, "▶", { accent }, accent2 = { accent2 }) { switchDex(1) })
         search = EditBox(font, 134, top + 1, (leftW - 134 - 150).coerceIn(60, 140), 14, Component.literal("검색"))
         search.setHint(Component.literal("이름·번호 검색"))
         search.value = state.search
         search.setResponder { state.search = it; state.scroll = 0; applyFilter() }
         addRenderableWidget(search)
         val fx = search.x + search.width + 6
-        statusButton = addRenderableWidget(DexButton(fx, top, 62, 16, STATUS[state.status], { accent }) {
+        statusButton = addRenderableWidget(DexButton(fx, top, 62, 16, STATUS[state.status], { accent }, accent2 = { accent2 }) {
             state.status = (state.status + 1) % STATUS.size; state.scroll = 0; statusButton.label = STATUS[state.status]; applyFilter()
         })
-        typeButton = addRenderableWidget(DexButton(fx + 66, top, 66, 16, typeLabel(), { accent }) {
+        typeButton = addRenderableWidget(DexButton(fx + 66, top, 66, 16, typeLabel(), { accent }, accent2 = { accent2 }) {
             state.type = (state.type + 1) % (TYPES.size + 1); state.scroll = 0; typeButton.label = typeLabel(); applyFilter()
         })
 
@@ -78,12 +78,12 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         visibleRows = ((height - gridY - 10) / cell).coerceAtLeast(1)
 
         // 오른쪽 위 구석: 나가기 (큰 도감 번호는 그 아래)
-        addRenderableWidget(DexButton(width - 50, 6, 44, 14, "✕ 나가기", { accent }) { onClose() })
+        addRenderableWidget(DexButton(width - 50, 6, 44, 14, "✕ 나가기", { accent }, accent2 = { accent2 }) { onClose() })
 
         val bx = leftW + (width - leftW) / 2
-        addRenderableWidget(DexButton(bx - 86, height - 30, 24, 20, "◀", { accent }) { move(-1) })
-        addRenderableWidget(DexButton(bx - 56, height - 30, 112, 20, "자세히 보기", { accent }, filled = true) { openDetail() })
-        addRenderableWidget(DexButton(bx + 62, height - 30, 24, 20, "▶", { accent }) { move(1) })
+        addRenderableWidget(DexButton(bx - 86, height - 30, 24, 20, "◀", { accent }, accent2 = { accent2 }) { move(-1) })
+        addRenderableWidget(DexButton(bx - 56, height - 30, 112, 20, "자세히 보기", { accent }, filled = true, accent2 = { accent2 }) { openDetail() })
+        addRenderableWidget(DexButton(bx + 62, height - 30, 24, 20, "▶", { accent }, accent2 = { accent2 }) { move(1) })
         applyFilter()
     }
 
@@ -174,9 +174,10 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         // 화면 위(타입 1) → 아래(타입 2) 그라데이션. 띠가 화면보다 길어 보이는 구간(±height/2)에 맞춘다.
         val vis = height / 2 + 20
         g.fill(-half, -tall, half, -vis, accent)
-        g.fillGradient(-half, -vis, half, vis, accent, accent2)
+        DexDraw.fillSplit(g, -half, -vis, half, vis, accent, accent2)
         g.fill(-half, vis, half, tall, accent2)
-        g.fillGradient(-half, -tall, half, tall, DexDraw.alpha(DexDraw.lighten(accent, 0.25f), 0x50), DexDraw.alpha(DexDraw.darken(accent2, 0.2f), 0x50))
+        // 단일 타입일 때만 명암 그라데이션 (두 타입이면 색이 흐려지지 않게 덮지 않는다)
+        if (accent == accent2) g.fillGradient(-half, -tall, half, tall, DexDraw.alpha(DexDraw.lighten(accent, 0.25f), 0x50), DexDraw.alpha(DexDraw.darken(accent, 0.2f), 0x50))
         // 띠 가운데에 타입 1 문양을 옅게 (모르는 포켓몬이면 없음)
         val sel = selected
         if (sel != null && progress(sel) != PokedexEntryProgress.UNREGISTERED) {
@@ -240,8 +241,12 @@ class DexGridScreen : Screen(Component.literal("도감")) {
                     val color = DexData.color(row.species.primaryType)
                     val color2 = DexData.color2(row.species.primaryType, row.species.secondaryType)
                     val seenOnly = p == PokedexEntryProgress.SEEN
-                    g.fillGradient(x, y, x + cell, y + cell, if (seenOnly) 0xFFC9CCD2.toInt() else DexDraw.lighten(color, 0.15f),
-                        if (seenOnly) 0xFFB4B8C0.toInt() else DexDraw.darken(color2, 0.12f))
+                    when {
+                        seenOnly -> g.fillGradient(x, y, x + cell, y + cell, 0xFFC9CCD2.toInt(), 0xFFB4B8C0.toInt())
+                        // 두 타입: 위·아래는 각 타입 색 그대로, 가운데에서만 섞는다
+                        row.species.secondaryType != null -> DexDraw.fillSplit(g, x, y, x + cell, y + cell, color, color2)
+                        else -> g.fillGradient(x, y, x + cell, y + cell, DexDraw.lighten(color, 0.15f), DexDraw.darken(color, 0.12f))
+                    }
                     // 칸 안 큰 원 무늬
                     DexDraw.disc(g, x + cell * 3 / 4, y + cell / 4, cell / 2, 0x18FFFFFF, y, y + cell)
                     // 큰 포켓몬도 칸(정사각형) 밖으로 나오지 않게 칸마다 잘라 그린다.
@@ -278,7 +283,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
             g.fill(bx, gridY, bx + 3, gridY + h, 0xFFDCDEE2.toInt())
             val thumb = (h * visibleRows / total).coerceAtLeast(10)
             val ty = gridY + (h - thumb) * state.scroll / (total - visibleRows)
-            g.fill(bx, ty, bx + 3, ty + thumb, accent)
+            g.fillGradient(bx, ty, bx + 3, ty + thumb, accent, accent2)
         }
     }
 

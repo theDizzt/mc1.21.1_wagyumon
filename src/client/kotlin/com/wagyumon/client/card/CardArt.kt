@@ -225,7 +225,8 @@ object CardArt {
         pose.pushPose()
         pose.translate(PAD.toFloat(), H - PAD - 24f, 0f)
         pose.scale(3f, 3f, 1f)
-        g.drawString(font, bold(number), 0, 0, -1, true)
+        // 3배 확대라 고해상도 굵은 글꼴 (폭은 같다)
+        g.drawString(font, Component.literal(number).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD_LARGE) }, 0, 0, -1, true)
         pose.popPose()
         val name = font.plainSubstrByWidth(f.name, 68)
         g.drawString(font, bold(name), W - PAD - font.width(bold(name)), H - PAD - 8, -1, true)
@@ -293,8 +294,8 @@ object CardArt {
         g.drawString(font, title, cx + 14, cy - 4, ring, true)
     }
 
-    /** 플레이어 3D 모델. ([x],[feet]) = 발 위치, [scale] = 블록당 픽셀. */
-    private fun player(g: GuiGraphics, skin: PlayerSkin, pose: Int, x: Float, feet: Float, scale: Float) {
+    /** 플레이어 3D 모델. ([x],[feet]) = 발 위치, [scale] = 블록당 픽셀. [color] ≠ -1 이면 그 색으로 물들인다(실루엣, 손 아이템 없음). */
+    fun player(g: GuiGraphics, skin: PlayerSkin, pose: Int, x: Float, feet: Float, scale: Float, color: Int = -1) {
         val m = model(skin.model() == PlayerSkin.Model.SLIM)
         val parts = listOf(m.head, m.hat, m.body, m.rightArm, m.leftArm, m.rightLeg, m.leftLeg, m.jacket, m.rightSleeve, m.leftSleeve, m.rightPants, m.leftPants)
         parts.forEach(ModelPart::resetPose)
@@ -314,8 +315,8 @@ object CardArt {
         stack.translate(0f, -1.501f, 0f)
         Lighting.setupForEntityInInventory()
         val buffer = g.bufferSource().getBuffer(RenderType.entityTranslucent(skin.texture()))
-        m.renderToBuffer(stack, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY)
-        held(pose).forEach { (arm, itemId) -> holdItem(g, m, arm, itemId) }
+        m.renderToBuffer(stack, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, color)
+        if (color == -1) held(pose).forEach { (arm, itemId) -> holdItem(g, m, arm, itemId) }
         g.flush()
         Lighting.setupFor3DItems()
         stack.popPose()
@@ -423,7 +424,7 @@ object CardArt {
      * 파트너 포켓몬을 실제 크기로: 석상·엔티티 렌더러와 같은 방식(종 기본 크기, -1.501 올림)에
      * 플레이어와 같은 블록당 픽셀 [scale] 을 쓴다. ([x],[feet]) = 발 위치. 큰 포켓몬은 카드 밖으로 잘린다.
      */
-    private fun partner(g: GuiGraphics, p: CardPartner, x: Float, feet: Float, scale: Float, ticks: Float) {
+    fun partner(g: GuiGraphics, p: CardPartner, x: Float, feet: Float, scale: Float, ticks: Float, yaw: Float = -25f, color: Int = -1) {
         val stack = g.pose()
         stack.pushPose()
         try {
@@ -444,7 +445,7 @@ object CardArt {
 
             stack.translate(x, feet, 100f)
             stack.scale(scale, scale, -scale)
-            stack.mulPose(Axis.YP.rotationDegrees(-25f))
+            stack.mulPose(Axis.YP.rotationDegrees(yaw))
             val base = p.pokemon.species.getForm(p.pokemon.aspects).baseScale
             stack.scale(base, base, base)
             stack.translate(0f, -1.501f, 0f)
@@ -452,7 +453,7 @@ object CardArt {
             val buffers = g.bufferSource()
             val buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(VaryingModelRepository.getTexture(id, state)))
             model.withLayerContext(buffers, state, VaryingModelRepository.getLayers(id, state)) {
-                model.render(pokemonContext, stack, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1)
+                model.render(pokemonContext, stack, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, color)
             }
             g.flush()
             Lighting.setupFor3DItems()
