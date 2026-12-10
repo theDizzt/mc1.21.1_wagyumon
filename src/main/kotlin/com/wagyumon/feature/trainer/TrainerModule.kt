@@ -285,7 +285,9 @@ object TrainerModule : WagyumonModule {
      * pass (checked just before it runs, so an earlier event's flag can enable a later one). One failing action is
      * logged and the rest continue.
      */
-    private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String) {
+    /** Returns true when an action opened a shop screen (the interact dialogue is then skipped). */
+    private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String): Boolean {
+        var shopOpened = false
         t.events.forEachIndexed { index, event ->
             if (event.trigger != trigger) return@forEachIndexed
             val onceKey = TrainerEvents.onceKey(t.id, index)
@@ -301,11 +303,13 @@ object TrainerModule : WagyumonModule {
             for (action in event.actions) {
                 val proceed = try { runAction(player, t, action) }
                 catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e); true }
+                if (action.type == "shop" && proceed) shopOpened = true
                 if (!proceed) { completed = false; break }
             }
             // A "once" event that stopped (e.g. could not pay) stays available.
             if (event.once && completed) PlayerDataStore.edit(player) { it.flags[onceKey] = "true" }
         }
+        return shopOpened
     }
     /** false: stop this event's remaining actions (e.g. not enough money to pay). */
     private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction): Boolean {
@@ -315,6 +319,9 @@ object TrainerModule : WagyumonModule {
             "command" -> runRewardCommands(player, t, listOf(action.value))
             "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
             "heal" -> CobblemonBridge.healParty(player)
+            "shop" -> if (!com.wagyumon.feature.shop.ShopModule.open(player, action.id, npcPosition[player.uuid])) {
+                tell(player, "상점을 열 수 없습니다: ${action.id}"); return false
+            }
             "money" -> {
                 val reason = "trainer:${t.id}:event"
                 if (action.count > 0) com.wagyumon.feature.economy.Money.give(player.uuid, action.count.toLong(), reason)
@@ -359,6 +366,8 @@ object TrainerModule : WagyumonModule {
         if (t.rematch != "once" || !active() || player.hasPermissions(2)) return false
         return try { cleared(player, t) } catch (e: Exception) { false }
     }
+    /** Position of the NPC whose interact events are running (shop distance check). */
+    private val npcPosition = HashMap<UUID, net.minecraft.world.phys.Vec3>()
     private fun open(player: ServerPlayer, npc: NPCEntity, reach: Double = 6.0) {
         val tick = player.server.tickCount
         if (tick - (lastOpen[player.uuid] ?: (tick - 10)) < 10) return
@@ -367,7 +376,12 @@ object TrainerModule : WagyumonModule {
         if (t == null || !active()) { tell(player, "이 트레이너는 현재 이용할 수 없습니다."); return }
         approaching.remove(npc.uuid)
         // Interact events run before the status check, so their flags/items can open the challenge right away.
-        if (t.events.isNotEmpty()) runEvents(player, t, "interact")
+        // A "상점 열기" (shop) result opens the shop instead of the challenge dialogue.
+        if (t.events.isNotEmpty()) {
+            npcPosition[player.uuid] = npc.position()
+            val shop = try { runEvents(player, t, "interact") } finally { npcPosition.remove(player.uuid) }
+            if (shop) return
+        }
         val status = unavailable(player, npc, t, reach)
         val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach)
         dialogues[player.uuid] = session

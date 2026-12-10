@@ -60,7 +60,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private val conditionLabels = mapOf("badge" to "배지 보유", "badge_count" to "배지 개수", "trainer" to "트레이너 승리",
         "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러")
     private val actionLabels = mapOf("message" to "대사", "item" to "아이템 지급", "command" to "명령어", "flag" to "플래그 설정",
-        "heal" to "파티 회복", "money" to "포켓달러")
+        "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기")
     private val triggerLabels = mapOf("interact" to "말 걸 때", "win" to "플레이어 승리", "lose" to "플레이어 패배")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
@@ -488,6 +488,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 "command" -> text("명령어 ({player}, {uuid}, 서버 권한 실행)", a, "value", 256)
                 "flag" -> cells(Cell("플래그 키", a, "id", 64), Cell("값 (빈칸: true, -: 지움)", a, "value", 64))
                 "money" -> cells(Cell("금액 P (음수: 차감, 모자라면 남은 결과 중단)", a, "count", 10))
+                "shop" -> {
+                    cells(Cell("상점 ID (shops.json, /wm shop list)", a, "id", 48))
+                    note("§7말 걸 때 시점이면 도전 대화창 대신 상점이 열립니다 (상점 NPC).")
+                }
                 else -> note("§7플레이어 파티를 모두 회복합니다.")
             }
         }

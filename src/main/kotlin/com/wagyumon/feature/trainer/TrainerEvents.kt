@@ -62,7 +62,7 @@ interface NpcFacts {
 
 object TrainerEvents {
     val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money")
-    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money")
+    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop")
     val TRIGGERS = listOf("interact", "win", "lose")
     val FLAG_KEY = Regex("[a-z0-9_.:-]{1,64}")
     private val ID = Regex("[a-z0-9_-]{1,48}")
@@ -160,6 +160,7 @@ object TrainerEvents {
                     "item" -> require(itemExists(a.id) && a.count in 1..64) { "$ap: 알 수 없는 아이템이거나 수량이 1~64가 아닙니다: ${a.id}" }
                     "command" -> require(a.value.isNotBlank() && a.value.length <= 256) { "$ap: 명령어는 1~256자" }
                     "flag" -> require(a.id.matches(FLAG_KEY) && a.value.length <= 64) { "$ap: 플래그 키는 소문자·숫자·_.:- 1~64자, 값은 최대 64자" }
+                    "shop" -> require(a.id.matches(ID)) { "$ap: 상점 ID(shops.json)를 입력하세요." }
                     "money" -> require(a.count != 0 && kotlin.math.abs(a.count.toLong()) <= com.wagyumon.feature.economy.MoneyRules.MAX) { "$ap: 금액은 0이 아니고 ±999,999,999 이내 (음수: 차감)" }
                 }
             }
