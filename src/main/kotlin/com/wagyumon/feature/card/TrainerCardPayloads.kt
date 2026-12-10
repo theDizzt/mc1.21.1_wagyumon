@@ -28,6 +28,19 @@ object CardSignature {
     fun blank(bits: ByteArray) = bits.all { it.toInt() == 0 }
 }
 
+/** 카드 꾸미기 선택지. 이름 순서 = 저장 번호. */
+object CardStyle {
+    val DESIGNS = listOf("스카이", "선셋", "포레스트", "미드나잇", "체리", "볼트", "모노")
+    val POSES = listOf("기본", "손 흔들기", "만세", "볼 던지기", "가리키기", "허리에 손", "갸웃")
+    const val MAX_JERSEY = 999
+    const val NO_JERSEY = -1
+    /** 저장된 파트너 사진: "종ID|aspect,aspect" */
+    const val PARTNER_KEY = "card.partner"
+    const val JERSEY_KEY = "card.jersey"
+    const val DESIGN_KEY = "card.design"
+    const val POSE_KEY = "card.pose"
+}
+
 /** 카드 뒷면 배지 칸 하나. */
 data class CardBadge(val icon: String, val color: Int, val owned: Boolean)
 
@@ -54,6 +67,13 @@ data class TrainerCardPayload(
     val signature: ByteArray,
     /** 보는 사람이 카드 주인이면 서명을 고칠 수 있다. */
     val editable: Boolean,
+    /** 저지 넘버 0~999, [CardStyle.NO_JERSEY] = 아직 정하지 않음. */
+    val jersey: Int = CardStyle.NO_JERSEY,
+    val design: Int = 0,
+    val pose: Int = 0,
+    /** 파트너 포켓몬 종 ID (빈칸 = 혼자 찍은 사진). */
+    val partnerSpecies: String = "",
+    val partnerAspects: List<String> = emptyList(),
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -69,6 +89,8 @@ data class TrainerCardPayload(
                 b.writeLong(v.journeyStart); b.writeLong(v.hallOfFame)
                 b.writeVarLong(v.linkWins); b.writeVarLong(v.linkLosses); b.writeVarLong(v.trades)
                 b.writeByteArray(v.signature); b.writeBoolean(v.editable)
+                b.writeVarInt(v.jersey + 1); b.writeVarInt(v.design); b.writeVarInt(v.pose)
+                b.writeUtf(v.partnerSpecies, 128); b.writeVarInt(v.partnerAspects.size); v.partnerAspects.forEach { b.writeUtf(it, 64) }
             }
             override fun decode(b: RegistryFriendlyByteBuf): TrainerCardPayload {
                 val owner = b.readUUID(); val name = b.readUtf(64); val tag = b.readVarInt(); val money = b.readVarLong()
@@ -80,8 +102,13 @@ data class TrainerCardPayload(
                 val wins = b.readVarLong(); val losses = b.readVarLong(); val trades = b.readVarLong()
                 val signature = b.readByteArray(CardSignature.BYTES)
                 require(signature.isEmpty() || signature.size == CardSignature.BYTES)
+                val editable = b.readBoolean()
+                val jersey = b.readVarInt() - 1; val design = b.readVarInt(); val pose = b.readVarInt()
+                val species = b.readUtf(128); val aspectCount = b.readVarInt()
+                require(aspectCount in 0..32)
+                val aspects = List(aspectCount) { b.readUtf(64) }
                 return TrainerCardPayload(owner, name, tag, money, earned, badges, dexOwned, dexSeen, play, journey, hall,
-                    wins, losses, trades, signature, b.readBoolean())
+                    wins, losses, trades, signature, editable, jersey, design, pose, species, aspects)
             }
         }
     }
@@ -95,6 +122,26 @@ data class CardSignaturePayload(val signature: ByteArray) : CustomPacketPayload 
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, CardSignaturePayload> {
             override fun encode(b: RegistryFriendlyByteBuf, v: CardSignaturePayload) { b.writeByteArray(v.signature) }
             override fun decode(b: RegistryFriendlyByteBuf) = CardSignaturePayload(b.readByteArray(CardSignature.BYTES))
+        }
+    }
+}
+
+/**
+ * 클라 → 서버: 카드 꾸미기 저장.
+ * partnerSlot: 파티 칸 0~5 = 그 포켓몬과 사진, [PARTNER_NONE] = 혼자, [PARTNER_KEEP] = 그대로.
+ */
+data class CardCustomizePayload(val jersey: Int, val design: Int, val pose: Int, val partnerSlot: Int) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        const val PARTNER_NONE = -1
+        const val PARTNER_KEEP = -2
+        val TYPE = WagyumonNetwork.type<CardCustomizePayload>("trainer_card_customize")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, CardCustomizePayload> {
+            override fun encode(b: RegistryFriendlyByteBuf, v: CardCustomizePayload) {
+                b.writeVarInt(v.jersey + 1); b.writeVarInt(v.design); b.writeVarInt(v.pose); b.writeVarInt(v.partnerSlot + 2)
+            }
+            override fun decode(b: RegistryFriendlyByteBuf) =
+                CardCustomizePayload(b.readVarInt() - 1, b.readVarInt(), b.readVarInt(), b.readVarInt() - 2)
         }
     }
 }

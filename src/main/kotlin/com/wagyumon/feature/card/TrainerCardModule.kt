@@ -32,6 +32,7 @@ object TrainerCardModule : WagyumonModule {
     override fun onInitialize() {
         WagyumonNetwork.s2c(TrainerCardPayload.TYPE, TrainerCardPayload.CODEC)
         WagyumonNetwork.c2s(CardSignaturePayload.TYPE, CardSignaturePayload.CODEC) { payload, player -> saveSignature(player, payload.signature) }
+        WagyumonNetwork.c2s(CardCustomizePayload.TYPE, CardCustomizePayload.CODEC) { payload, player -> customize(player, payload) }
     }
 
     override fun onPlayerLeave(player: ServerPlayer) { lastAction.remove(player.uuid) }
@@ -62,6 +63,7 @@ object TrainerCardModule : WagyumonModule {
             Wagyumon.LOGGER.warn("트레이너 카드 도감 조회 실패: {}", owner.uuid, e)
         }
         val signature = UserDatabase.signature(owner.uuid)?.takeIf { it.size == CardSignature.BYTES } ?: ByteArray(0)
+        val partner = data.flags[CardStyle.PARTNER_KEY].orEmpty()
         return WagyumonNetwork.send(viewer, TrainerCardPayload(
             owner = owner.uuid,
             name = (nick?.name?.takeIf { it.isNotEmpty() } ?: owner.gameProfile.name).take(64),
@@ -79,7 +81,43 @@ object TrainerCardModule : WagyumonModule {
             trades = data.stat(StatKeys.TRADES),
             signature = signature,
             editable = viewer.uuid == owner.uuid,
+            jersey = data.flags[CardStyle.JERSEY_KEY]?.toIntOrNull()?.takeIf { it in 0..CardStyle.MAX_JERSEY } ?: CardStyle.NO_JERSEY,
+            design = data.flags[CardStyle.DESIGN_KEY]?.toIntOrNull()?.takeIf { it in CardStyle.DESIGNS.indices } ?: 0,
+            pose = data.flags[CardStyle.POSE_KEY]?.toIntOrNull()?.takeIf { it in CardStyle.POSES.indices } ?: 0,
+            partnerSpecies = partner.substringBefore('|').take(128),
+            partnerAspects = partner.substringAfter('|', "").split(',').filter { it.isNotBlank() && it.length <= 64 }.take(32),
         ))
+    }
+
+    private fun customize(player: ServerPlayer, request: CardCustomizePayload) {
+        if (!ModuleManager.isEnabled(this)) return
+        if (throttled(player)) { Messages.send(player, "§c잠시 후 다시 저장하세요."); return }
+        if (request.jersey !in CardStyle.NO_JERSEY..CardStyle.MAX_JERSEY || request.design !in CardStyle.DESIGNS.indices ||
+            request.pose !in CardStyle.POSES.indices || request.partnerSlot !in CardCustomizePayload.PARTNER_KEEP..5) return
+        if (PlayerDataStore.isReadOnly(player.uuid)) { Messages.send(player, "§c플레이어 데이터가 읽기 전용입니다."); return }
+        // 사진은 찍은 순간의 모습으로 남긴다: 나중에 그 포켓몬을 보내거나 진화해도 카드는 그대로.
+        val partner = when (request.partnerSlot) {
+            CardCustomizePayload.PARTNER_KEEP -> null
+            CardCustomizePayload.PARTNER_NONE -> ""
+            else -> {
+                val pokemon = com.cobblemon.mod.common.Cobblemon.storage.getParty(player).get(request.partnerSlot)
+                if (pokemon == null) { Messages.send(player, "§c그 칸에 포켓몬이 없습니다."); return }
+                (pokemon.species.resourceIdentifier.toString() + "|" + pokemon.aspects.filter { it.length <= 64 && ',' !in it && '|' !in it }
+                    .take(32).joinToString(",")).take(1000)
+            }
+        }
+        PlayerDataStore.edit(player) {
+            if (request.jersey == CardStyle.NO_JERSEY) it.flags.remove(CardStyle.JERSEY_KEY) else it.flags[CardStyle.JERSEY_KEY] = request.jersey.toString()
+            it.flags[CardStyle.DESIGN_KEY] = request.design.toString()
+            it.flags[CardStyle.POSE_KEY] = request.pose.toString()
+            when (partner) {
+                null -> {}
+                "" -> it.flags.remove(CardStyle.PARTNER_KEY)
+                else -> it.flags[CardStyle.PARTNER_KEY] = partner
+            }
+        }
+        Messages.send(player, "트레이너 카드를 꾸몄습니다.")
+        open(player, player)
     }
 
     private fun saveSignature(player: ServerPlayer, bits: ByteArray) {

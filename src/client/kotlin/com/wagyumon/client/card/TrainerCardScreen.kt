@@ -2,7 +2,6 @@ package com.wagyumon.client.card
 
 import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.systems.RenderSystem
-import com.mojang.math.Axis
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.card.CardSignature
@@ -75,6 +74,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
     private val cx get() = width / 2
     private val cy get() = (height - 22) / 2
 
+    private val partner = CardPartner.of(data.partnerSpecies, data.partnerAspects)
     private val skin: PlayerSkin by lazy {
         Minecraft.getInstance().connection?.getPlayerInfo(data.owner)?.skin ?: DefaultPlayerSkin.get(data.owner)
     }
@@ -83,7 +83,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         cardScale = ((height - 44) / H.toFloat()).coerceIn(0.6f, 1.25f)
         if (signature == null && data.signature.isNotEmpty()) signature = SignatureTexture.create().also { it.update(data.signature) }
         val bottom = cy + (H * cardScale / 2).toInt() + 6
-        val labels = listOfNotNull("뒤집기", if (data.editable) "서명하기" else null, "닫기")
+        val labels = listOfNotNull("뒤집기", if (data.editable) "꾸미기" else null, if (data.editable) "서명하기" else null, "닫기")
         val bw = 60
         var x = cx - (labels.size * bw + (labels.size - 1) * 4) / 2
         labels.forEach { label ->
@@ -91,6 +91,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
                 when (label) {
                     "뒤집기" -> flip()
                     "서명하기" -> minecraft?.setScreen(SignatureScreen(this, data.signature))
+                    "꾸미기" -> minecraft?.setScreen(CardCustomizeScreen(this, data))
                     else -> onClose()
                 }
             }.bounds(x, minOf(bottom, height - 22), bw, 18).build())
@@ -148,7 +149,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         pose.translate(cx.toFloat(), cy.toFloat(), 0f)
         pose.scale(cardScale * sx, cardScale, 1f)
         pose.translate(-W / 2f, -H / 2f, 0f)
-        if (showBack) renderBack(g) else renderFront(g)
+        if (showBack) renderBack(g) else renderFront(g, partialTick)
         pose.popPose()
         g.disableScissor()
         // 테두리
@@ -156,84 +157,18 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         g.fill(x1, y1, x1 + 1, y2, 0x44FFFFFF); g.fill(x2 - 1, y1, x2, y2, 0x44000000)
     }
 
-    // ---------- 앞면 ----------
-
-    private fun renderFront(g: GuiGraphics) {
-        val pose = g.pose()
-        g.fill(0, 0, W, H, 0xFF3FB8D8.toInt())
-        // 사선 줄무늬 배경
-        pose.pushPose()
-        pose.translate(W / 2f, H / 2f, 0f)
-        pose.mulPose(Axis.ZP.rotationDegrees(-28f))
-        var x = -260
-        while (x < 260) {
-            g.fill(x, -220, x + 11, 220, 0xFF66D3EA.toInt())
-            g.fill(x + 11, -220, x + 14, 220, 0xFFF4FBFF.toInt())
-            g.fill(x + 14, -220, x + 24, 220, 0xFF2F86CF.toInt())
-            g.fill(x + 24, -220, x + 28, 220, 0xFFE9628E.toInt())
-            x += 28
-        }
-        pose.popPose()
-
-        g.drawString(font, bold("WAGYUMON"), W - 6 - font.width(bold("WAGYUMON")), 6, 0xFFFFFFFF.toInt(), true)
-        g.drawString(font, bold("TRAINER CARD"), 6, 6, 0xFFFFFFFF.toInt(), true)
-
-        renderBust(g, W / 2, 30, 6)
-
-        // 아래 띠: 초록 선 + 보라 그라데이션, 살짝 기울임.
-        pose.pushPose()
-        pose.translate(0f, H - 44f, 0f)
-        pose.mulPose(Axis.ZP.rotationDegrees(-7f))
-        g.fill(-30, -3, W + 40, 0, 0xFF46D67E.toInt())
-        g.fillGradient(-30, 0, W + 40, 80, 0xFF7A3299.toInt(), 0xFF3B1758.toInt())
-        pose.popPose()
-
-        // 서명: 그림 오른쪽 위에 겹친다.
-        val sig = signature
-        if (sig != null) sig.draw(g, W - 104, H - 108, 96, 36)
-        else if (data.editable) {
-            g.drawString(font, "서명 없음", W - 56 - font.width("서명 없음") / 2, H - 92, 0xCCFFFFFF.toInt(), true)
-        }
-
-        val number = if (data.tag in 1..9999) data.tag.toString().padStart(4, '0') else "----"
-        pose.pushPose()
-        pose.translate(7f, H - 31f, 0f)
-        pose.scale(3f, 3f, 1f)
-        g.drawString(font, bold(number), 0, 0, 0xFFFFFFFF.toInt(), true)
-        pose.popPose()
-        val name = font.plainSubstrByWidth(data.name, 68)
-        g.drawString(font, bold(name), W - 7 - font.width(bold(name)), H - 14, 0xFFFFFFFF.toInt(), true)
-    }
-
-    /** 스킨 텍스처로 그린 상반신 (머리 꼭대기 [top], 스킨 1칸 = [k] 픽셀). */
-    private fun renderBust(g: GuiGraphics, centerX: Int, top: Int, k: Int) {
-        val tex = skin.texture()
-        val aw = if (skin.model() == PlayerSkin.Model.SLIM) 3 else 4
-        fun part(x: Int, y: Int, w: Int, h: Int, u: Int, v: Int) =
-            g.blit(tex, x, y, w * k, h * k, u.toFloat(), v.toFloat(), w, h, 64, 64)
-        RenderSystem.enableBlend()
-        val left = centerX - 4 * k
-        val body = top + 8 * k
-        val legs = body + 12 * k
-        // 다리 (아래 띠에 대부분 가려짐)
-        part(left, legs, 4, 12, 4, 20); part(left + 4 * k, legs, 4, 12, 20, 52)
-        part(left, legs, 4, 12, 4, 36); part(left + 4 * k, legs, 4, 12, 4, 52)
-        // 몸통과 팔
-        part(left, body, 8, 12, 20, 20); part(left, body, 8, 12, 20, 36)
-        part(left - aw * k, body, aw, 12, 44, 20); part(left - aw * k, body, aw, 12, 44, 36)
-        part(left + 8 * k, body, aw, 12, 36, 52); part(left + 8 * k, body, aw, 12, 52, 52)
-        // 머리, 모자 층은 조금 크게
-        part(left, top, 8, 8, 8, 8)
-        g.blit(tex, left - k / 2, top - k / 2, 8 * k + k, 8 * k + k, 40f, 8f, 8, 8, 64, 64)
-        RenderSystem.disableBlend()
+    private fun renderFront(g: GuiGraphics, partialTick: Float) {
+        CardArt.front(g, font, CardFront(data.name, data.jersey, data.design, data.pose, skin, partner, signature, data.editable),
+            (minecraft?.player?.tickCount ?: 0) + partialTick)
     }
 
     // ---------- 뒷면 ----------
 
     private fun renderBack(g: GuiGraphics) {
         g.fill(0, 0, W, H, 0xFFF6F3EC.toInt())
-        g.fillGradient(0, 0, W, 22, 0xFF3FB8D8.toInt(), 0xFF2F86CF.toInt())
-        g.fill(0, 22, W, 24, 0xFFE9628E.toInt())
+        val theme = CardArt.theme(data.design)
+        g.fillGradient(0, 0, W, 22, theme.base, theme.stripes[2])
+        g.fill(0, 22, W, 24, theme.stripes[3])
         g.drawString(font, bold("TRAINER CARD"), 7, 7, 0xFFFFFFFF.toInt(), true)
         val id = "IDNo. " + if (data.tag in 1..9999) data.tag.toString().padStart(4, '0') else "----"
         g.drawString(font, id, W - 7 - font.width(id), 7, 0xFFFFFFFF.toInt(), true)
@@ -295,12 +230,11 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
     private fun date(millis: Long, none: String) = if (millis <= 0L) none
         else DateTimeFormatter.ofPattern("yyyy.MM.dd").format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
-    private fun bold(text: String): Component =
-        Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD) }
+    private fun bold(text: String) = CardArt.bold(text)
 
     companion object {
-        const val W = 160
-        const val H = 200
+        const val W = CardArt.W
+        const val H = CardArt.H
         private const val FLIP_MS = 280L
     }
 }
