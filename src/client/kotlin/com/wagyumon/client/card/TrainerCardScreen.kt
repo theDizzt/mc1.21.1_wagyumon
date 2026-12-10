@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.systems.RenderSystem
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.feature.card.CardFriendActionPayload
+import com.wagyumon.feature.card.CardRelation
 import com.wagyumon.feature.card.CardSignature
 import com.wagyumon.feature.card.TrainerCardPayload
 import net.minecraft.Util
@@ -75,27 +77,43 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
     private val cy get() = (height - 22) / 2
 
     private val partner = CardPartner.of(data.partnerSpecies, data.partnerAspects)
-    private val skin: PlayerSkin by lazy {
-        Minecraft.getInstance().connection?.getPlayerInfo(data.owner)?.skin ?: DefaultPlayerSkin.get(data.owner)
-    }
+    private val skin: PlayerSkin get() = CardArt.skin(data.owner, data.skin)
 
     override fun init() {
         cardScale = ((height - 44) / H.toFloat()).coerceIn(0.6f, 1.25f)
         if (signature == null && data.signature.isNotEmpty()) signature = SignatureTexture.create().also { it.update(data.signature) }
         val bottom = cy + (H * cardScale / 2).toInt() + 6
-        val labels = listOfNotNull("뒤집기", if (data.editable) "꾸미기" else null, if (data.editable) "서명하기" else null, "닫기")
-        val bw = 60
+        val labels = when (data.relation) {
+            CardRelation.SELF -> listOf("뒤집기", "꾸미기", "서명하기", "카드첩", "닫기")
+            CardRelation.STRANGER -> listOf("뒤집기", "카드 교환 신청", "닫기")
+            CardRelation.SENT -> listOf("뒤집기", "신청 보냄", "닫기")
+            CardRelation.RECEIVED -> listOf("뒤집기", "교환 수락", "거절", "닫기")
+            else -> listOf("뒤집기", "카드첩", "닫기")
+        }
+        val bw = minOf(if (labels.size <= 3) 80 else 60, (width - 16) / labels.size - 4)
         var x = cx - (labels.size * bw + (labels.size - 1) * 4) / 2
         labels.forEach { label ->
-            addRenderableWidget(Button.builder(Component.literal(label)) {
+            val button = Button.builder(Component.literal(label)) {
                 when (label) {
                     "뒤집기" -> flip()
                     "서명하기" -> minecraft?.setScreen(SignatureScreen(this, data.signature))
                     "꾸미기" -> minecraft?.setScreen(CardCustomizeScreen(this, data))
+                    "카드첩" -> friendAction(CardFriendActionPayload.LIST)
+                    "카드 교환 신청" -> friendAction(CardFriendActionPayload.REQUEST)
+                    "교환 수락" -> friendAction(CardFriendActionPayload.ACCEPT)
+                    "거절" -> { friendAction(CardFriendActionPayload.DECLINE); onClose() }
                     else -> onClose()
                 }
-            }.bounds(x, minOf(bottom, height - 22), bw, 18).build())
+            }.bounds(x, minOf(bottom, height - 22), bw, 18).build()
+            if (label == "신청 보냄") button.active = false
+            addRenderableWidget(button)
             x += bw + 4
+        }
+    }
+
+    private fun friendAction(action: Int) {
+        if (!WagyumonClientNetwork.send(CardFriendActionPayload(action, data.owner))) {
+            minecraft?.player?.displayClientMessage(Component.literal("서버가 카드 교환을 지원하지 않습니다."), false)
         }
     }
 
@@ -155,10 +173,17 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         // 테두리
         g.fill(x1, y1, x2, y1 + 1, 0x66FFFFFF); g.fill(x1, y2 - 1, x2, y2, 0x66000000)
         g.fill(x1, y1, x1 + 1, y2, 0x44FFFFFF); g.fill(x2 - 1, y1, x2, y2, 0x44000000)
+        val note = when (data.relation) {
+            CardRelation.FRIEND -> "친구 · ${date(data.friendSince, "-")} 카드 교환"
+            CardRelation.RECEIVED -> "카드 교환 신청을 받았습니다"
+            CardRelation.SENT -> "카드 교환 신청을 보냈습니다"
+            else -> null
+        }
+        if (note != null && y1 >= 12) g.drawCenteredString(font, note, cx, y1 - 11, 0xFFE8E4F0.toInt())
     }
 
     private fun renderFront(g: GuiGraphics, partialTick: Float) {
-        CardArt.front(g, font, CardFront(data.name, data.jersey, data.design, data.pose, skin, partner, signature, data.editable),
+        CardArt.front(g, font, CardFront(data.name, data.jersey, data.design, data.pose, skin, partner, signature, data.editable, data.role),
             (minecraft?.player?.tickCount ?: 0) + partialTick)
     }
 
@@ -243,6 +268,9 @@ object TrainerCardClient {
     fun register() {
         WagyumonClientNetwork.receive(TrainerCardPayload.TYPE) { payload, client ->
             if (client.player != null && client.level != null) client.setScreen(TrainerCardScreen(payload))
+        }
+        WagyumonClientNetwork.receive(com.wagyumon.feature.card.CardFriendListPayload.TYPE) { payload, client ->
+            if (client.player != null && client.level != null) client.setScreen(CardBinderScreen(payload))
         }
     }
 }

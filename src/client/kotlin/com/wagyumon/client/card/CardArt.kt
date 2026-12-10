@@ -53,6 +53,8 @@ class CardFront(
     val partner: CardPartner?,
     val signature: SignatureTexture?,
     val signatureHint: Boolean,
+    /** [com.wagyumon.feature.card.CardRole] 번호 */
+    val role: Int = 0,
 )
 
 /** 트레이너 카드 앞면 그리기 (카드 화면과 꾸미기 미리보기가 같이 쓴다). 좌표는 0..W, 0..H. */
@@ -79,6 +81,21 @@ object CardArt {
     private val models = HashMap<Boolean, PlayerModel<LivingEntity>>()
     private fun model(slim: Boolean) = models.getOrPut(slim) {
         PlayerModel(Minecraft.getInstance().entityModels.bakeLayer(if (slim) ModelLayers.PLAYER_SLIM else ModelLayers.PLAYER), slim)
+    }
+
+    private val profiles = HashMap<Pair<java.util.UUID, String>, com.mojang.authlib.GameProfile>()
+
+    /** 접속 중이면 탭 목록의 스킨, 아니면 서버가 보낸 textures 값으로 받은 스킨, 그것도 없으면 기본 스킨. */
+    fun skin(owner: java.util.UUID, textures: String): PlayerSkin {
+        val mc = Minecraft.getInstance()
+        mc.connection?.getPlayerInfo(owner)?.skin?.let { return it }
+        if (textures.isEmpty()) return net.minecraft.client.resources.DefaultPlayerSkin.get(owner)
+        val profile = profiles.getOrPut(owner to textures) {
+            com.mojang.authlib.GameProfile(owner, "card").also {
+                it.properties.put("textures", com.mojang.authlib.properties.Property("textures", textures))
+            }
+        }
+        return mc.skinManager.getInsecureSkin(profile)
     }
 
     fun bold(text: String): Component =
@@ -129,6 +146,8 @@ object CardArt {
         if (f.signature != null) f.signature.draw(g, W - 104, H - 108, 96, 36)
         else if (f.signatureHint) g.drawString(font, "서명 없음", W - 56 - font.width("서명 없음") / 2, H - 92, 0xCCFFFFFF.toInt(), true)
 
+        if (f.role != com.wagyumon.feature.card.CardRole.NONE) roleEmblem(g, font, f.role, 18, 31)
+
         val number = if (f.jersey >= 0) f.jersey.toString() else "--"
         pose.pushPose()
         pose.translate(7f, H - 31f, 0f)
@@ -138,6 +157,45 @@ object CardArt {
         val name = font.plainSubstrByWidth(f.name, 68)
         g.drawString(font, bold(name), W - 7 - font.width(bold(name)), H - 14, -1, true)
         pose.popPose()
+    }
+
+    private fun disc(g: GuiGraphics, cx: Int, cy: Int, r: Int, color: Int) {
+        for (dy in -r..r) {
+            val h = kotlin.math.sqrt((r * r - dy * dy).toDouble() + r * 0.8).toInt()
+            g.fill(cx - h, cy + dy, cx + h + 1, cy + dy + 1, color)
+        }
+    }
+
+    /**
+     * 개발자/기여자 심볼: 왼쪽 위 원형 엠블럼 + 칭호 글자.
+     * 개발자 = 금색 테두리에 "</>", 기여자 = 민트색 테두리에 반짝이 별.
+     */
+    fun roleEmblem(g: GuiGraphics, font: Font, role: Int, cx: Int, cy: Int) {
+        val developer = role == com.wagyumon.feature.card.CardRole.DEVELOPER
+        val ring = if (developer) c(0xFFFFD54A) else c(0xFF7FE3C9)
+        val inner = if (developer) c(0xFF2B2140) else c(0xFF1F3B4D)
+        disc(g, cx + 1, cy + 2, 11, 0x55000000)
+        disc(g, cx, cy, 11, ring)
+        disc(g, cx, cy, 9, inner)
+        disc(g, cx - 3, cy - 4, 2, 0x33FFFFFF)
+        if (developer) {
+            val glyph = Component.literal("</>")
+            g.pose().pushPose()
+            g.pose().translate(cx.toFloat(), cy - 3f, 0f)
+            g.pose().scale(0.8f, 0.8f, 1f)
+            g.drawString(font, glyph, -font.width(glyph) / 2, 0, ring, false)
+            g.pose().popPose()
+        } else {
+            // 네 갈래 반짝이 별
+            for (d in -7..7) {
+                val w = (7 - kotlin.math.abs(d)) / 3
+                g.fill(cx - w, cy + d, cx + w + 1, cy + d + 1, ring)
+                g.fill(cx + d, cy - w, cx + d + 1, cy + w + 1, ring)
+            }
+            g.fill(cx, cy, cx + 1, cy + 1, -1)
+        }
+        val title = bold(if (developer) "DEVELOPER" else "CONTRIBUTOR")
+        g.drawString(font, title, cx + 14, cy - 4, ring, true)
     }
 
     /** 플레이어 3D 모델. ([x],[feet]) = 발 위치, [scale] = 블록당 픽셀. */

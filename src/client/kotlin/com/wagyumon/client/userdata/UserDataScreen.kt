@@ -5,6 +5,7 @@ import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.userdata.UserDataApplyPayload
 import com.wagyumon.feature.userdata.UserDataDetailPayload
 import com.wagyumon.feature.userdata.UserDataFlagOp
+import com.wagyumon.feature.card.CardRole
 import com.wagyumon.feature.userdata.UserDataLimits
 import com.wagyumon.feature.userdata.UserDataOpenPayload
 import com.wagyumon.feature.userdata.UserDataPlayer
@@ -127,6 +128,20 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
 
     private fun moneyChanged() = detail?.let { money.trim() != it.money.toString() } == true
     private fun moneyValue(): Long? = com.wagyumon.feature.economy.MoneyRules.parse(money)
+
+    // 트레이너 카드 심볼 (플래그 card.role): 없음 → 개발자 → 기여자 순서로 바꾼다.
+    private fun roleRow() = flags.firstOrNull { it.key == CardRole.KEY }
+    private fun role() = roleRow()?.takeUnless { it.deleted }?.value.orEmpty()
+    private fun roleChanged() = roleRow()?.changed == true
+    private fun cycleRole() {
+        val next = CardRole.next(role())
+        val row = roleRow()
+        when {
+            row == null -> if (next.isNotEmpty()) flags.add(Row(CardRole.KEY, null, next))
+            next.isEmpty() -> if (row.original == null) flags.remove(row) else row.deleted = true
+            else -> { row.deleted = false; row.value = next }
+        }
+    }
 
     private fun hasChanges() = detail != null && (nicknameChanged() || journeyChanged() || moneyChanged() || stats.any { it.changed } || flags.any { it.changed })
 
@@ -298,6 +313,13 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         field("money", money, 10, "0", fieldW, editable, "포켓달러 잔액 (0~999,999,999). 저장 시 편집하는 동안 잔액이 바뀌었으면 거절합니다.",
             label = { (if (moneyChanged() && moneyValue() == null) "§c" else if (moneyChanged()) "§6" else "§f") + "포켓달러 P" }) { money = it }
             ?.setFilter { it.all(Char::isDigit) }
+        content.row(20)?.let { y ->
+            labels += Label(rightX, y + 6, labelWidth - 4) { (if (roleChanged()) "§6" else "§f") + "카드 심볼" }
+            button(CardRole.label(role()), rightX + labelWidth, y, fieldW.coerceAtMost(120),
+                "트레이너 카드 앞면에 개발자/기여자 심볼을 그립니다. 누를 때마다 없음 → 개발자 → 기여자 (플래그 ${CardRole.KEY}, 저장해야 적용)", editable) {
+                cycleRole(); rebuildWidgets()
+            }
+        }
 
         content.space(4)
         content.row(20)?.let { y ->

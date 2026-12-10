@@ -29,11 +29,12 @@ public abstract class PokedexSlotNumberMixin {
         return DexNumbering.number(species);
     }
 
-    /** 4자리 → 3자리, 부록 도감(B) 순번은 노란색. */
+    /** 4자리 → 3자리, 부록 도감(B) 순번은 노란색. 칸 번호는 작게(0.5배) 그려져 잘 안 보이므로 굵게. */
     @ModifyExpressionValue(method = "render", remap = false,
             at = @At(value = "INVOKE", target = TEXT, ordinal = 0, remap = false),
             slice = @Slice(from = @At(value = "INVOKE", target = PAD, remap = false)))
     private MutableComponent wagyumon$label(MutableComponent original) {
-        return wagyumon$species == null ? original : DexNumbering.label(wagyumon$species);
+        MutableComponent label = wagyumon$species == null ? original : DexNumbering.label(wagyumon$species);
+        return label.withStyle(style -> style.withBold(true));
     }
 }

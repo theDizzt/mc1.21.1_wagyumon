@@ -30,8 +30,26 @@ object LogoText {
     // 테두리 두께 (글꼴 단위, 9 = 글자 높이)
     private const val CHROME_R = 1.15f
     private const val INNER_R = 0.6f
-    private val CHROME_RING = ring(CHROME_R, 16)
-    private val INNER_RING = ring(INNER_R, 12)
+
+    /**
+     * 테두리 = 글자를 원 둘레 위 여러 지점에 겹쳐 그린 것. 지점 사이가 화면에서 1px 보다 벌어지면
+     * 글자 모서리 사본이 하나씩 튀어나와 톱날처럼 보이므로, 실제 화면 크기에 맞춰 지점 수를 정한다.
+     * 큰 반지름 테두리는 안쪽 고리도 함께 그려 가는 획 주변에 틈이 생기지 않게 한다.
+     */
+    private val rings = HashMap<Int, List<Pair<Float, Float>>>()
+    private fun outline(pose: com.mojang.blaze3d.vertex.PoseStack, radius: Float, inner: Boolean): List<Pair<Float, Float>> {
+        val m = pose.last().pose()
+        val unitPx = kotlin.math.sqrt(m.m00() * m.m00() + m.m01() * m.m01()) *
+            net.minecraft.client.Minecraft.getInstance().window.guiScale.toFloat()
+        val radiusPx = radius * unitPx
+        val n = kotlin.math.ceil(2 * Math.PI * radiusPx / 0.8).toInt().coerceIn(16, 160)
+        // 반지름별로 따로 캐시 (키: 반지름 1/100 단위 * 1000 + 지점 수)
+        val outer = rings.getOrPut((radius * 100).roundToInt() * 1000 + n) { ring(radius, n) }
+        if (!inner) return outer
+        val r2 = radius * 0.55f
+        val n2 = (n * 0.55f).toInt().coerceAtLeast(12)
+        return outer + rings.getOrPut((r2 * 100).roundToInt() * 1000 + n2) { ring(r2, n2, phase = 0.5f) }
+    }
 
     /**
      * 후광: 반지름을 조금씩 키운 옅은 고리를 겹친다. 글자에 가까울수록 많이 겹쳐 진하고,
@@ -63,15 +81,15 @@ object LogoText {
             }
             Layer.SHADOW -> {
                 val src = tinted(g.bufferSource()) { _, _ -> 0x04040C }
-                for ((ox, oy) in CHROME_RING) put(pose, font, text, ox + 0.45f, oy + 0.9f, (a * 0.45f).roundToInt(), src)
+                for ((ox, oy) in outline(pose, CHROME_R, false)) put(pose, font, text, ox + 0.45f, oy + 0.9f, (a * 0.45f).roundToInt(), src)
             }
             Layer.CHROME -> {
                 val src = tinted(g.bufferSource()) { _, y -> chrome(box, y) }
-                for ((ox, oy) in CHROME_RING) put(pose, font, text, ox, oy, a, src)
+                for ((ox, oy) in outline(pose, CHROME_R, true)) put(pose, font, text, ox, oy, a, src)
             }
             Layer.INNER -> {
                 val src = tinted(g.bufferSource()) { _, _ -> 0x0A0F2E }
-                for ((ox, oy) in INNER_RING) put(pose, font, text, ox, oy, a, src)
+                for ((ox, oy) in outline(pose, INNER_R, false)) put(pose, font, text, ox, oy, a, src)
                 put(pose, font, text, 0f, 0f, a, src)
             }
             Layer.FILL -> put(pose, font, text, 0f, 0f, a, tinted(g.bufferSource()) { x, y -> fill(box, x, y) })

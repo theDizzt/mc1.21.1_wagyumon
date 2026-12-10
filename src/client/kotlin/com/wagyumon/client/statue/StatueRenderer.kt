@@ -40,6 +40,9 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
     }
 
     private val caches = WeakHashMap<StatueBlockEntity, Cache>()
+
+    // 리소스 다시 읽기 때 렌더러가 새로 만들어지므로, 그때 재질 텍스처도 새 리소스로 다시 만든다.
+    init { StatueMaterials.clear() }
     private val failed = HashSet<String>()
     private val renderContext = RenderContext().apply {
         put(RenderContext.RENDER_STATE, RenderContext.RenderState.WORLD)
@@ -90,7 +93,9 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
 
             transform(pose, statue, base + cache.groundShift, modelScale, withOffset = true)
             val material = MATERIALS[statue.material()]
-            val texture = material ?: VaryingModelRepository.getTexture(id, state)
+            val speciesTexture = VaryingModelRepository.getTexture(id, state)
+            // 재질은 포켓몬 텍스처의 투명 영역을 그대로 따른다 (투명 파츠가 판처럼 칠해지지 않게).
+            val texture = material?.let { StatueMaterials.masked(speciesTexture, it) ?: it } ?: speciesTexture
             val buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(texture))
             if (material == null) {
                 // Natural skin keeps the model's extra layers (emissive eyes, shiny overlays, etc).

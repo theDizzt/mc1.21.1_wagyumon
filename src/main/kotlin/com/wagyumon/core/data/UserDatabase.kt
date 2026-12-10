@@ -37,6 +37,7 @@ object UserDatabase {
                 s.execute("CREATE INDEX IF NOT EXISTS money_log_player ON money_log(uuid, at)")
                 s.execute("CREATE TABLE IF NOT EXISTS trainer_exp (uuid TEXT PRIMARY KEY, exp INTEGER NOT NULL CHECK(exp >= 0))")
                 s.execute("CREATE TABLE IF NOT EXISTS card_signature (uuid TEXT PRIMARY KEY, data BLOB NOT NULL)")
+                s.execute("CREATE TABLE IF NOT EXISTS friends (uuid TEXT NOT NULL, friend TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(uuid,friend))")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -207,6 +208,26 @@ object UserDatabase {
         }
     }
     data class MoneyLog(val delta: Long, val balance: Long, val reason: String, val at: Long)
+    /** 카드를 교환한 친구와 교환 시각, 오래된 순. */
+    fun friends(uuid: UUID): List<Pair<UUID, Long>> = db.prepareStatement("SELECT friend,since FROM friends WHERE uuid=? ORDER BY since,friend").use { s ->
+        s.setString(1, uuid.toString())
+        s.executeQuery().use { r -> buildList { while (r.next()) runCatching { UUID.fromString(r.getString(1)) }.getOrNull()?.let { add(it to r.getLong(2)) } } }
+    }
+    fun friendSince(uuid: UUID, friend: UUID): Long? = db.prepareStatement("SELECT since FROM friends WHERE uuid=? AND friend=?").use { s ->
+        s.setString(1, uuid.toString()); s.setString(2, friend.toString()); s.executeQuery().use { if (it.next()) it.getLong(1) else null }
+    }
+    /** 양쪽에 함께 기록한다. */
+    fun addFriend(a: UUID, b: UUID, since: Long) = transaction {
+        db.prepareStatement("INSERT OR IGNORE INTO friends(uuid,friend,since) VALUES (?,?,?)").use { s ->
+            for ((x, y) in listOf(a to b, b to a)) { s.setString(1, x.toString()); s.setString(2, y.toString()); s.setLong(3, since); s.executeUpdate() }
+        }
+    }
+    fun removeFriend(a: UUID, b: UUID): Boolean = transaction {
+        db.prepareStatement("DELETE FROM friends WHERE (uuid=? AND friend=?) OR (uuid=? AND friend=?)").use { s ->
+            s.setString(1, a.toString()); s.setString(2, b.toString()); s.setString(3, b.toString()); s.setString(4, a.toString()); s.executeUpdate() > 0
+        }
+    }
+
     /** 트레이너 카드 서명 비트맵. 없으면 null. */
     fun signature(uuid: UUID): ByteArray? = db.prepareStatement("SELECT data FROM card_signature WHERE uuid=?").use { s ->
         s.setString(1, uuid.toString()); s.executeQuery().use { if (it.next()) it.getBytes(1) else null }

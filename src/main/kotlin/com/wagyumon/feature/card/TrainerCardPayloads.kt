@@ -28,6 +28,24 @@ object CardSignature {
     fun blank(bits: ByteArray) = bits.all { it.toInt() == 0 }
 }
 
+/**
+ * 카드 심볼(개발자·기여자). 관리자가 유저 데이터 편집기에서 플래그 [KEY] 로 정한다.
+ * 번호: 0 없음, 1 개발자, 2 기여자.
+ */
+object CardRole {
+    const val KEY = "card.role"
+    const val NONE = 0
+    const val DEVELOPER = 1
+    const val CONTRIBUTOR = 2
+    /** 플래그 값, 번호 순서. */
+    val VALUES = listOf("", "developer", "contributor")
+    val LABELS = listOf("없음", "개발자", "기여자")
+
+    fun of(flag: String?): Int = VALUES.indexOf(flag?.trim()?.lowercase().orEmpty()).coerceAtLeast(NONE)
+    fun next(value: String): String = VALUES[(of(value) + 1) % VALUES.size]
+    fun label(value: String): String = LABELS[of(value)]
+}
+
 /** 카드 꾸미기 선택지. 이름 순서 = 저장 번호. */
 object CardStyle {
     val DESIGNS = listOf("스카이", "선셋", "포레스트", "미드나잇", "체리", "볼트", "모노")
@@ -74,6 +92,14 @@ data class TrainerCardPayload(
     /** 파트너 포켓몬 종 ID (빈칸 = 혼자 찍은 사진). */
     val partnerSpecies: String = "",
     val partnerAspects: List<String> = emptyList(),
+    /** 보는 사람과의 관계 ([CardRelation]). */
+    val relation: Int = CardRelation.SELF,
+    /** 친구가 된(카드를 교환한) 시각, 친구가 아니면 0. */
+    val friendSince: Long = 0,
+    /** 스킨 textures 속성 값 (오프라인 친구 카드용, 없으면 빈칸). */
+    val skin: String = "",
+    /** [CardRole] 번호 */
+    val role: Int = CardRole.NONE,
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -91,6 +117,8 @@ data class TrainerCardPayload(
                 b.writeByteArray(v.signature); b.writeBoolean(v.editable)
                 b.writeVarInt(v.jersey + 1); b.writeVarInt(v.design); b.writeVarInt(v.pose)
                 b.writeUtf(v.partnerSpecies, 128); b.writeVarInt(v.partnerAspects.size); v.partnerAspects.forEach { b.writeUtf(it, 64) }
+                b.writeVarInt(v.relation); b.writeLong(v.friendSince); b.writeUtf(v.skin, CardRelation.MAX_SKIN)
+                b.writeVarInt(v.role)
             }
             override fun decode(b: RegistryFriendlyByteBuf): TrainerCardPayload {
                 val owner = b.readUUID(); val name = b.readUtf(64); val tag = b.readVarInt(); val money = b.readVarLong()
@@ -107,8 +135,10 @@ data class TrainerCardPayload(
                 val species = b.readUtf(128); val aspectCount = b.readVarInt()
                 require(aspectCount in 0..32)
                 val aspects = List(aspectCount) { b.readUtf(64) }
+                val relation = b.readVarInt(); val since = b.readLong(); val skin = b.readUtf(CardRelation.MAX_SKIN)
                 return TrainerCardPayload(owner, name, tag, money, earned, badges, dexOwned, dexSeen, play, journey, hall,
-                    wins, losses, trades, signature, editable, jersey, design, pose, species, aspects)
+                    wins, losses, trades, signature, editable, jersey, design, pose, species, aspects, relation, since, skin,
+                    b.readVarInt().coerceIn(CardRole.NONE, CardRole.CONTRIBUTOR))
             }
         }
     }
@@ -142,6 +172,68 @@ data class CardCustomizePayload(val jersey: Int, val design: Int, val pose: Int,
             }
             override fun decode(b: RegistryFriendlyByteBuf) =
                 CardCustomizePayload(b.readVarInt() - 1, b.readVarInt(), b.readVarInt(), b.readVarInt() - 2)
+        }
+    }
+}
+
+/** 카드 주인과 보는 사람의 관계. */
+object CardRelation {
+    const val SELF = 0
+    const val STRANGER = 1
+    const val FRIEND = 2
+    /** 내가 교환을 신청해 두었다. */
+    const val SENT = 3
+    /** 상대가 나에게 교환을 신청했다. */
+    const val RECEIVED = 4
+    const val MAX_FRIENDS = 100
+    const val MAX_SKIN = 1024
+}
+
+/** 클라 → 서버: 카드 교환(친구) 동작. [LIST] 는 target 을 쓰지 않는다. */
+data class CardFriendActionPayload(val action: Int, val target: UUID) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        const val REQUEST = 0
+        const val ACCEPT = 1
+        const val DECLINE = 2
+        const val REMOVE = 3
+        const val VIEW = 4
+        const val LIST = 5
+        val TYPE = WagyumonNetwork.type<CardFriendActionPayload>("trainer_card_friend")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, CardFriendActionPayload> {
+            override fun encode(b: RegistryFriendlyByteBuf, v: CardFriendActionPayload) { b.writeVarInt(v.action); b.writeUUID(v.target) }
+            override fun decode(b: RegistryFriendlyByteBuf) = CardFriendActionPayload(b.readVarInt(), b.readUUID())
+        }
+    }
+}
+
+data class CardFriend(val uuid: UUID, val name: String, val tag: Int, val jersey: Int, val design: Int, val online: Boolean, val since: Long)
+data class CardFriendRequest(val uuid: UUID, val name: String)
+
+/** 서버 → 클라: 카드첩 (교환한 카드 = 친구 목록, 받은 교환 신청). */
+data class CardFriendListPayload(val friends: List<CardFriend>, val incoming: List<CardFriendRequest>) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<CardFriendListPayload>("trainer_card_friends")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, CardFriendListPayload> {
+            override fun encode(b: RegistryFriendlyByteBuf, v: CardFriendListPayload) {
+                require(v.friends.size <= CardRelation.MAX_FRIENDS && v.incoming.size <= 64)
+                b.writeVarInt(v.friends.size)
+                v.friends.forEach {
+                    b.writeUUID(it.uuid); b.writeUtf(it.name, 64); b.writeVarInt(it.tag); b.writeVarInt(it.jersey + 1)
+                    b.writeVarInt(it.design); b.writeBoolean(it.online); b.writeLong(it.since)
+                }
+                b.writeVarInt(v.incoming.size)
+                v.incoming.forEach { b.writeUUID(it.uuid); b.writeUtf(it.name, 64) }
+            }
+            override fun decode(b: RegistryFriendlyByteBuf): CardFriendListPayload {
+                val count = b.readVarInt(); require(count in 0..CardRelation.MAX_FRIENDS)
+                val friends = List(count) {
+                    CardFriend(b.readUUID(), b.readUtf(64), b.readVarInt(), b.readVarInt() - 1, b.readVarInt(), b.readBoolean(), b.readLong())
+                }
+                val requests = b.readVarInt(); require(requests in 0..64)
+                return CardFriendListPayload(friends, List(requests) { CardFriendRequest(b.readUUID(), b.readUtf(64)) })
+            }
         }
     }
 }

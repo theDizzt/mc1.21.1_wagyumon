@@ -31,9 +31,7 @@ class CardCustomizeScreen(private val parent: Screen, private val data: TrainerC
     private var previewX = 0
     private var previewY = 0
 
-    private val skin: PlayerSkin by lazy {
-        Minecraft.getInstance().connection?.getPlayerInfo(data.owner)?.skin ?: DefaultPlayerSkin.get(data.owner)
-    }
+    private val skin: PlayerSkin get() = CardArt.skin(data.owner, data.skin)
 
     private fun party() = runCatching { CobblemonClient.storage.party.slots.take(6) }.getOrDefault(emptyList())
 
@@ -109,7 +107,7 @@ class CardCustomizeScreen(private val parent: Screen, private val data: TrainerC
         g.pose().pushPose()
         g.pose().translate(previewX.toFloat(), previewY.toFloat(), 0f)
         g.pose().scale(previewScale, previewScale, 1f)
-        CardArt.front(g, font, CardFront(data.name, jersey(), design, pose, skin, partner(), null, false),
+        CardArt.front(g, font, CardFront(data.name, jersey(), design, pose, skin, partner(), null, false, data.role),
             (minecraft?.player?.tickCount ?: 0) + partialTick)
         g.pose().popPose()
         g.disableScissor()
