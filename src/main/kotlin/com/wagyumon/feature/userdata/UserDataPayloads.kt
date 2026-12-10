@@ -74,6 +74,8 @@ data class UserDataDetailPayload(
     val flags: List<Pair<String, String>>,
     val message: String,
     val error: Boolean,
+    /** 포켓달러 잔액 (money 테이블). */
+    val money: Long = 0,
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -89,7 +91,7 @@ data class UserDataDetailPayload(
                 val flagCount = buf.readVarInt(); require(flagCount in 0..UserDataLimits.MAX_ENTRIES)
                 val flags = List(flagCount) { buf.readUtf(UserDataLimits.KEY) to buf.readUtf(UserDataLimits.VALUE) }
                 return UserDataDetailPayload(uuid, name, online, readOnly, firstJoin, lastSeen, journeyStart, nickname, tag, stats, flags,
-                    buf.readUtf(UserDataLimits.MESSAGE), buf.readBoolean())
+                    buf.readUtf(UserDataLimits.MESSAGE), buf.readBoolean(), buf.readVarLong())
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: UserDataDetailPayload) {
                 buf.writeUUID(value.uuid); buf.writeUtf(value.name, UserDataLimits.NAME)
@@ -99,6 +101,7 @@ data class UserDataDetailPayload(
                 buf.writeVarInt(value.stats.size); value.stats.forEach { buf.writeUtf(it.first, UserDataLimits.KEY); buf.writeLong(it.second) }
                 buf.writeVarInt(value.flags.size); value.flags.forEach { buf.writeUtf(it.first, UserDataLimits.KEY); buf.writeUtf(it.second, UserDataLimits.VALUE) }
                 buf.writeUtf(value.message, UserDataLimits.MESSAGE); buf.writeBoolean(value.error)
+                buf.writeVarLong(value.money)
             }
         }
     }
@@ -120,6 +123,9 @@ data class UserDataApplyPayload(
     val tag: Int,
     /** null = 그대로, 0 = 지움(시작 전), 그 외 = epoch 밀리초 */
     val journeyStart: Long? = null,
+    /** null = 그대로. 바꿀 때는 [moneyBase](편집기가 받은 잔액)와 현재 잔액이 같을 때만 적용한다. */
+    val money: Long? = null,
+    val moneyBase: Long = 0,
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -133,7 +139,9 @@ data class UserDataApplyPayload(
                 val flags = List(flagCount) { UserDataFlagOp(buf.readUtf(UserDataLimits.KEY), if (buf.readBoolean()) buf.readUtf(UserDataLimits.VALUE) else null) }
                 val nickname = if (buf.readBoolean()) buf.readUtf(UserDataLimits.NAME) else null
                 val tag = buf.readVarInt()
-                return UserDataApplyPayload(uuid, stats, flags, nickname, tag, if (buf.readBoolean()) buf.readLong() else null)
+                val journey = if (buf.readBoolean()) buf.readLong() else null
+                val money = if (buf.readBoolean()) buf.readVarLong() else null
+                return UserDataApplyPayload(uuid, stats, flags, nickname, tag, journey, money, buf.readVarLong())
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: UserDataApplyPayload) {
                 buf.writeUUID(value.uuid)
@@ -146,6 +154,9 @@ data class UserDataApplyPayload(
                 buf.writeVarInt(value.tag)
                 buf.writeBoolean(value.journeyStart != null)
                 value.journeyStart?.let(buf::writeLong)
+                buf.writeBoolean(value.money != null)
+                value.money?.let(buf::writeVarLong)
+                buf.writeVarLong(value.moneyBase)
             }
         }
     }

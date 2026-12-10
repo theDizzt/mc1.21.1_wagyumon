@@ -264,6 +264,7 @@ object TrainerModule : WagyumonModule {
             if (!BuiltInRegistries.ITEM.containsKey(key)) return 0
             return player.inventory.countItem(BuiltInRegistries.ITEM.get(key))
         }
+        override fun money() = com.wagyumon.feature.economy.Money.balance(player)
     }
     /** [10]·[11]·[09] The first variant whose conditions all pass for this player (null: none / no variants). */
     private fun variant(player: ServerPlayer, t: TrainerDefinition): TrainerVariant? =
@@ -290,21 +291,40 @@ object TrainerModule : WagyumonModule {
             val onceKey = TrainerEvents.onceKey(t.id, index)
             if (event.once && PlayerDataStore[player].flags[onceKey] == "true") return@forEachIndexed
             if (TrainerEvents.unmet(event.conditions, facts(player)).isNotEmpty()) return@forEachIndexed
-            if (event.once) PlayerDataStore.edit(player) { it.flags[onceKey] = "true" }
-            event.actions.forEach { action ->
-                try { runAction(player, t, action) }
-                catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e) }
+            // Pay first: an event that charges more than the player has runs none of its actions.
+            val cost = event.actions.filter { it.type == "money" && it.count < 0 }.sumOf { -it.count.toLong() }
+            if (cost > 0 && com.wagyumon.feature.economy.Money.balance(player) < cost) {
+                tell(player, "포켓달러가 부족합니다. (필요 ${com.wagyumon.feature.economy.MoneyRules.format(cost)})")
+                return@forEachIndexed
             }
+            var completed = true
+            for (action in event.actions) {
+                val proceed = try { runAction(player, t, action) }
+                catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e); true }
+                if (!proceed) { completed = false; break }
+            }
+            // A "once" event that stopped (e.g. could not pay) stays available.
+            if (event.once && completed) PlayerDataStore.edit(player) { it.flags[onceKey] = "true" }
         }
     }
-    private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction) {
+    /** false: stop this event's remaining actions (e.g. not enough money to pay). */
+    private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction): Boolean {
         when (action.type) {
             "message" -> tell(player, "${display(t)}: ${action.value.replace("{player}", player.gameProfile.name)}")
             "item" -> giveItems(player, listOf(TrainerReward(action.id, action.count)))
             "command" -> runRewardCommands(player, t, listOf(action.value))
             "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
             "heal" -> CobblemonBridge.healParty(player)
+            "money" -> {
+                val reason = "trainer:${t.id}:event"
+                if (action.count > 0) com.wagyumon.feature.economy.Money.give(player.uuid, action.count.toLong(), reason)
+                else if (!com.wagyumon.feature.economy.Money.take(player.uuid, -action.count.toLong(), reason)) {
+                    tell(player, "포켓달러가 부족합니다. (필요 ${com.wagyumon.feature.economy.MoneyRules.format(-action.count.toLong())})")
+                    return false
+                }
+            }
         }
+        return true
     }
     /** Beaten at least once (win counter, or the first-reward flag kept by older versions). */
     private fun cleared(player: ServerPlayer, t: TrainerDefinition): Boolean {

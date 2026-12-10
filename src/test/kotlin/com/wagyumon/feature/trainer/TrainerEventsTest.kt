@@ -9,7 +9,9 @@ class TrainerEventsTest {
         val wins: Map<String, Long> = emptyMap(),
         val flags: Map<String, String> = emptyMap(),
         val inventory: Map<String, Int> = emptyMap(),
+        val balance: Long = 0,
     ) : NpcFacts {
+        override fun money() = balance
         override fun badges() = badgeSet
         override fun trainerWins(id: String) = wins[id] ?: 0L
         override fun flag(key: String) = flags[key]
@@ -94,5 +96,16 @@ class TrainerEventsTest {
             TrainerEvents.validateVariants("t", listOf(TrainerVariant(rewardCommands = mutableListOf(" "))), items)
         }
         assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateVariants("t", List(9) { TrainerVariant() }, items) }
+    }
+
+    @Test fun `money condition and action validation`() {
+        assertTrue(TrainerEvents.test(NpcCondition("money", count = 500), Facts(balance = 500)))
+        assertFalse(TrainerEvents.test(NpcCondition("money", count = 501), Facts(balance = 500)))
+        TrainerEvents.validateConditions("t", listOf(NpcCondition("money", count = 50_000)), { false })
+        val ok = { _: String -> true }
+        TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("money", count = -300)))), ok)
+        assertThrows(IllegalArgumentException::class.java) {
+            TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("money", count = 0)))), ok)
+        }
     }
 }

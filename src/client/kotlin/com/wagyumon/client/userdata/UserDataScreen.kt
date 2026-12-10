@@ -44,6 +44,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     private var nickname = ""
     private var tag = ""
     private var journey = ""
+    private var money = ""
     private var flagTab = false
     private var search = ""
     private var keyFilter = ""
@@ -82,6 +83,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         nickname = payload.nickname
         tag = if (payload.tag == 0) "" else payload.tag.toString()
         journey = journeyText(payload.journeyStart)
+        money = payload.money.toString()
     }
 
     private fun select(uuid: UUID, force: Boolean = false) {
@@ -123,7 +125,10 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
             .getOrNull()?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
     }
 
-    private fun hasChanges() = detail != null && (nicknameChanged() || journeyChanged() || stats.any { it.changed } || flags.any { it.changed })
+    private fun moneyChanged() = detail?.let { money.trim() != it.money.toString() } == true
+    private fun moneyValue(): Long? = com.wagyumon.feature.economy.MoneyRules.parse(money)
+
+    private fun hasChanges() = detail != null && (nicknameChanged() || journeyChanged() || moneyChanged() || stats.any { it.changed } || flags.any { it.changed })
 
     private fun invalid(row: Row) = !flagTab && !row.deleted && row.value.toLongOrNull() == null
     private fun tagInvalid() = tag.isNotEmpty() && tag.toIntOrNull()?.let { it in 1..9999 } != true
@@ -133,6 +138,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         stats.any { !it.deleted && it.value.toLongOrNull() == null } -> "통계 값은 정수여야 합니다."
         tagInvalid() -> "태그는 비우거나(자동) 1~9999 사이 숫자여야 합니다."
         tag.isNotEmpty() && nickname.isEmpty() -> "닉네임 없이 태그만 지정할 수 없습니다."
+        moneyChanged() && moneyValue() == null -> "포켓달러는 0~999,999,999 사이 숫자입니다."
         journeyChanged() && journeyMillis() == null -> "여행 시작은 yyyy-MM-dd HH:mm 또는 yyyy-MM-dd 형식입니다. 비우면 시작 전."
         else -> null
     }
@@ -157,7 +163,8 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         }
         val payload = UserDataApplyPayload(d.uuid, statOps, flagOps,
             if (nicknameChanged()) nickname.trim() else null, tag.toIntOrNull() ?: 0,
-            if (journeyChanged()) journeyMillis() else null)
+            if (journeyChanged()) journeyMillis() else null,
+            if (moneyChanged()) moneyValue() else null, d.money)
         if (WagyumonClientNetwork.send(payload)) { status = "저장하는 중..."; statusOk = true }
         else { status = "서버에 보낼 수 없습니다."; statusOk = false }
     }
@@ -288,6 +295,9 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
             ?.setFilter { it.all(Char::isDigit) }
         field("journey", journey, 16, "시작 전", fieldW, editable, "yyyy-MM-dd HH:mm 또는 yyyy-MM-dd, 빈칸: 시작 전",
             label = { (if (journeyChanged()) "§6" else "§f") + "여행 시작" }) { journey = it }
+        field("money", money, 10, "0", fieldW, editable, "포켓달러 잔액 (0~999,999,999). 저장 시 편집하는 동안 잔액이 바뀌었으면 거절합니다.",
+            label = { (if (moneyChanged() && moneyValue() == null) "§c" else if (moneyChanged()) "§6" else "§f") + "포켓달러 P" }) { money = it }
+            ?.setFilter { it.all(Char::isDigit) }
 
         content.space(4)
         content.row(20)?.let { y ->

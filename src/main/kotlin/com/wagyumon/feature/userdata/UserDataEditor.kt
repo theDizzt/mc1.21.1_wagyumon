@@ -126,6 +126,7 @@ object UserDataEditor {
                 flags = flags.take(UserDataLimits.MAX_ENTRIES),
                 message = note.take(UserDataLimits.MESSAGE),
                 error = error || readOnly,
+                money = com.wagyumon.feature.economy.Money.balance(uuid),
             ))
         } finally {
             // 오프라인 유저는 열람만 해도 캐시에 올라오므로 바로 내린다.
@@ -151,6 +152,17 @@ object UserDataEditor {
         val journey = payload.journeyStart
         if (journey != null && journey != 0L && journey !in JOURNEY_MIN..System.currentTimeMillis() + 86_400_000L) {
             fail("여행 시작 날짜가 올바르지 않습니다. (2020년 이후, 미래 불가)"); return
+        }
+
+        val money = payload.money
+        if (money != null && money !in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { fail("포켓달러는 0~999,999,999P 입니다."); return }
+        // 포켓달러 먼저: 편집하는 동안 잔액이 바뀌었으면(보상·구매 등) 아무것도 바꾸지 않는다.
+        var moneyNote = ""
+        if (money != null) {
+            if (!com.wagyumon.feature.economy.Money.set(uuid, money, "admin:${admin.gameProfile.name}:userdata", expected = payload.moneyBase)) {
+                fail("편집하는 동안 포켓달러 잔액이 바뀌었습니다. 다시 불러온 값을 확인하고 저장하세요."); return
+            }
+            moneyNote = " 포켓달러: ${com.wagyumon.feature.economy.MoneyRules.format(money)}."
         }
 
         // 닉네임 먼저: 실패하면 통계·플래그도 바꾸지 않는다.
@@ -179,17 +191,17 @@ object UserDataEditor {
         payload.stats.forEach { op -> if (op.value == null) data.stats.remove(op.key) else data.stats[op.key] = op.value }
         payload.flags.forEach { op -> if (op.value == null) data.flags.remove(op.key) else data.flags[op.key] = op.value }
         if (journey != null) data.journeyStart = journey
-        val changed = payload.stats.size + payload.flags.size + (if (journey != null) 1 else 0)
+        val changed = payload.stats.size + payload.flags.size + (if (journey != null) 1 else 0) + (if (money != null) 1 else 0)
         if (changed > 0) PlayerDataStore.markDirty(uuid)
         // 오프라인이면 저장 후 캐시에서 내린다. 실패하면 캐시에 남아 주기 저장 때 다시 시도된다.
         val saved = PlayerDataStore.flush(uuid, evict = online == null)
 
         Wagyumon.LOGGER.info("[유저 데이터] {} 가 {}({}) 의 기록을 수정: 통계 [{}] 플래그 [{}]{}", admin.gameProfile.name,
             data.lastKnownName, uuid, payload.stats.joinToString { "${it.key}=${it.value ?: "삭제"}" },
-            payload.flags.joinToString { "${it.key}=${it.value ?: "삭제"}" }, nicknameNote + (journey?.let { " 여행 시작=$it" } ?: ""))
+            payload.flags.joinToString { "${it.key}=${it.value ?: "삭제"}" }, nicknameNote + moneyNote + (journey?.let { " 여행 시작=$it" } ?: ""))
         // 목록(닉네임 표시)을 먼저 갱신하고, 그다음 상세를 보낸다.
         if (nicknameNote.isNotEmpty()) WagyumonNetwork.send(admin, UserDataOpenPayload(players(server), uuid))
-        if (saved) sendDetail(admin, uuid, "저장했습니다. (항목 ${changed}개)$nicknameNote", false)
+        if (saved) sendDetail(admin, uuid, "저장했습니다. (항목 ${changed}개)$nicknameNote$moneyNote", false)
         else fail("DB 저장에 실패했습니다. 잠시 후 자동으로 다시 저장합니다.")
     }
 

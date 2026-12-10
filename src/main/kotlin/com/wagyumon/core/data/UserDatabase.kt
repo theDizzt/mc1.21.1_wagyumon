@@ -32,6 +32,9 @@ object UserDatabase {
                 s.execute("CREATE TABLE IF NOT EXISTS tower_runs (id TEXT PRIMARY KEY, uuid TEXT NOT NULL, wins INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, started_at INTEGER NOT NULL)")
                 s.execute("CREATE UNIQUE INDEX IF NOT EXISTS tower_active_player ON tower_runs(uuid) WHERE status='active'")
                 s.execute("CREATE TABLE IF NOT EXISTS tower_rewards (uuid TEXT NOT NULL, number INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(uuid,number))")
+                s.execute("CREATE TABLE IF NOT EXISTS money (uuid TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance >= 0))")
+                s.execute("CREATE TABLE IF NOT EXISTS money_log (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL, delta INTEGER NOT NULL, balance INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)")
+                s.execute("CREATE INDEX IF NOT EXISTS money_log_player ON money_log(uuid, at)")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -168,6 +171,36 @@ object UserDatabase {
             it.setString(1, owner.toString()); it.setString(2, name); it.setInt(3, tag); it.executeUpdate()
         }
     }
+    // ------------------------------------------------------------------ 포켓달러 (feature/economy/Money 만 호출)
+
+    fun money(uuid: UUID): Long = db.prepareStatement("SELECT balance FROM money WHERE uuid=?").use { s ->
+        s.setString(1, uuid.toString()); s.executeQuery().use { if (it.next()) it.getLong(1) else 0L }
+    }
+    /**
+     * Sets the balance to [compute](current) in one transaction and logs the change. [compute] returns null to refuse
+     * (nothing written). Returns (old, new) or null when refused.
+     */
+    fun changeMoney(uuid: UUID, reason: String, compute: (Long) -> Long?): Pair<Long, Long>? = transaction {
+        val old = money(uuid)
+        val new = compute(old) ?: return@transaction null
+        require(new >= 0) { "잔액은 0 이상이어야 합니다." }
+        if (new != old) {
+            db.prepareStatement("INSERT INTO money(uuid,balance) VALUES (?,?) ON CONFLICT(uuid) DO UPDATE SET balance=excluded.balance").use {
+                it.setString(1, uuid.toString()); it.setLong(2, new); it.executeUpdate()
+            }
+            db.prepareStatement("INSERT INTO money_log(uuid,delta,balance,reason,at) VALUES (?,?,?,?,?)").use {
+                it.setString(1, uuid.toString()); it.setLong(2, new - old); it.setLong(3, new); it.setString(4, reason.take(128))
+                it.setLong(5, System.currentTimeMillis()); it.executeUpdate()
+            }
+        }
+        old to new
+    }
+    data class MoneyLog(val delta: Long, val balance: Long, val reason: String, val at: Long)
+    fun moneyLog(uuid: UUID, limit: Int): List<MoneyLog> = db.prepareStatement("SELECT delta,balance,reason,at FROM money_log WHERE uuid=? ORDER BY id DESC LIMIT ?").use { s ->
+        s.setString(1, uuid.toString()); s.setInt(2, limit)
+        s.executeQuery().use { rows -> buildList { while (rows.next()) add(MoneyLog(rows.getLong(1), rows.getLong(2), rows.getString(3), rows.getLong(4))) } }
+    }
+
     fun migrated(key: String): Boolean = db.prepareStatement("SELECT 1 FROM metadata WHERE key=?").use {
         it.setString(1, key); it.executeQuery().use { rows -> rows.next() }
     }

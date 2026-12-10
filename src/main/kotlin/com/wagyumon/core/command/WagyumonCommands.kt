@@ -123,6 +123,7 @@ object WagyumonCommands {
         com.wagyumon.feature.moves.MoveEditor.registerCommands(root)
         com.wagyumon.feature.samples.PokemonSamples.registerCommands(root)
         com.wagyumon.feature.badges.Badges.registerCommands(root)
+        com.wagyumon.feature.economy.Money.registerCommands(root)
         val node = dispatcher.register(root)
         dispatcher.register(Commands.literal("wm").redirect(node))
     }
