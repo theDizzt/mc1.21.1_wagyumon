@@ -319,6 +319,29 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 ]
 ```
 
+### 조건부 분기
+
+편집기 **이벤트** 탭의 "조건부 분기"에서 설정합니다(`variants`). 위에서부터 조건이 모두 맞는 **첫 분기 하나만** 적용하고, 조건이 없는 분기는 항상 맞습니다. 조건 종류는 도전 조건과 같습니다.
+
+| 필드 | 동작 |
+|---|---|
+| `dialogue` | 대화창 대사를 이 줄들로 바꿈 (빈 목록: 기본·클리어 후 대사) |
+| `winMessage` / `loseMessage` | 승리·패배 대사 (빈칸: 기본) |
+| `rewards` / `experience` / `rewardCommands` | 기본 보상(첫/반복)에 **더해** 승리마다 지급, 보상 배율 적용 |
+| `bypassRematch` | 재도전 제한(쿨타임·1회·하루 1회) 무시 |
+
+- 배틀 결과의 분기는 결과를 기록하기 **전** 상태로 고릅니다(대화창에서 본 분기와 같음).
+- `rematch: once`는 이긴 플레이어에게 NPC가 숨겨지므로 `bypassRematch`를 쓰려면 `once_per_player`를 쓰세요.
+- 최대 8개, 분기별 대사 12줄·아이템 16종·명령어 8개.
+
+```json
+"variants": [
+  { "conditions": [ { "type": "flag", "id": "story", "value": "5" } ],
+    "dialogue": [ "소문 들었어요, 챔피언!" ], "bypassRematch": true,
+    "rewardCommands": [ "eco give {player} {x:1000}" ] }
+]
+```
+
 ### 트레이너 프리셋
 
 자주 쓰는 트레이너 구성(이름·스킨·대사·파티·배틀 설정·이동 경로·보상·배틀 음악)을 서버 `config/wagyumon/trainer_presets/<프리셋ID>.json`에 저장해 두고 다른 트레이너에 적용합니다.

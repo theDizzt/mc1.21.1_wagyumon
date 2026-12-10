@@ -20,16 +20,18 @@ import java.util.Locale
 
 object ClockHud {
     /** Client-side base size; the server's hudScale (clock.json) multiplies on top of this. */
-    private const val BASE_SCALE = 0.65f
+    private const val BASE_SCALE = 0.6f
     private var payload: ClockPayload? = null
     private var received = 0L
     private var zone = ZoneId.of("Asia/Seoul")
+    private const val PANEL_Y = 10
+    private const val PANEL_HEIGHT = 21
     private val realTime = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
     /** Same scanline silhouette and navy border as the battle gauges, without an XP notch. */
     private fun clockPanel(g: GuiGraphics, width: Int) {
-        val y = 12
-        val height = 29
-        val cut = 10
+        val y = PANEL_Y
+        val height = PANEL_HEIGHT
+        val cut = 7
         for (row in 0 until height) {
             val start = (cut - row).coerceAtLeast(0)
             val end = width - (row - (height - cut - 1)).coerceAtLeast(0)
@@ -67,7 +69,7 @@ object ClockHud {
             val dateText = Component.literal(date).withStyle(ChatFormatting.BOLD)
             val gameText = Component.literal(game).withStyle(ChatFormatting.BOLD)
             val realText = Component.literal(now.format(realTime)).withStyle(ChatFormatting.BOLD)
-            val width = maxOf(92f, font.width(dateText) * 0.85f + 12f, font.width(gameText) * 1.85f + 16f)
+            val width = maxOf(60f, font.width(dateText) * 0.85f + 4f, font.width(gameText) * 1.7f + 18f)
             val scale = p.scale * BASE_SCALE
             g.pose().pushPose()
             g.pose().translate(g.guiWidth() - width * scale - 6f, 6f, 0f)
@@ -81,8 +83,8 @@ object ClockHud {
                 g.pose().popPose()
             }
             line(dateText, 0f, 0.85f, 0xFFFFFF)
-            line(gameText, 18f, 1.85f, 0xFFFFFF)
-            line(realText, 45f, 0.85f, 0xFFFFFF)
+            line(gameText, PANEL_Y + 4f, 1.7f, 0xFFFFFF)
+            line(realText, PANEL_Y + PANEL_HEIGHT + 3f, 0.85f, 0xFFFFFF)
             g.pose().popPose()
         }
     }

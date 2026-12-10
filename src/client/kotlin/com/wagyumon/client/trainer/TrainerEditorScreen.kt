@@ -380,6 +380,42 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         conditionList(array(draft, "requirements"))
         text("조건 미충족 시 대사 (빈칸: 조건 목록 표시)", draft, "requirementMessage")
 
+        val variants = array(draft, "variants")
+        for (i in 0 until variants.size()) {
+            val v = variants[i].asJsonObject
+            val bypass = flag(v, "bypassRematch")
+            section("조건부 분기 ${i + 1}")
+            buttons(
+                Btn(if (bypass) "재도전 제한 무시: 켬" else "재도전 제한 무시: 끔", "켬: 이 분기가 적용되면 쿨타임·1회·하루 1회 제한 없이 도전할 수 있습니다.\n(rematch once 는 이긴 플레이어에게 NPC 가 숨겨지므로 once_per_player 를 쓰세요)") {
+                    v.addProperty("bypassRematch", !bypass); rebuildWidgets()
+                },
+                Btn("▲", "앞으로 옮기기 (위에 있는 분기가 먼저 적용)", i > 0) { val prev = variants[i - 1]; variants.set(i - 1, variants[i]); variants.set(i, prev); rebuildWidgets() },
+                Btn("× 분기 삭제") { variants.remove(i); rebuildWidgets() },
+            )
+            conditionList(array(v, "conditions"))
+            val lines = array(v, "dialogue")
+            for (j in 0 until lines.size()) listItem("대사 ${j + 1}번째 줄 (기본·클리어 후 대사 대신)", lines, j, 512, true)
+            text("승리 대사 (빈칸: 기본)", v, "winMessage")
+            text("패배 대사 (빈칸: 기본)", v, "loseMessage")
+            cells(Cell("추가 경험치 (0~10000)", v, "experience", 10))
+            val items = array(v, "rewards")
+            for (j in 0 until items.size()) {
+                val reward = items[j].asJsonObject
+                cells(Cell("추가 아이템 ${j + 1} · ID", reward, "item", 128), Cell("수량 (1~64)", reward, "count", 2)) { items.remove(j); rebuildWidgets() }
+            }
+            val commands = array(v, "rewardCommands")
+            for (j in 0 until commands.size()) listItem("추가 명령어 ${j + 1} ({player}, {uuid}, {x:N})", commands, j, 256, true)
+            buttons(
+                Btn("+ 대사 줄 (${lines.size()}/12)", active = lines.size() < 12) { lines.add("새 대사"); rebuildWidgets() },
+                Btn("+ 아이템 (${items.size()}/16)", active = items.size() < 16) { items.add(gson.toJsonTree(TrainerReward())); rebuildWidgets() },
+                Btn("+ 명령어 (${commands.size()}/8)", active = commands.size() < 8) { commands.add("give {player} minecraft:emerald 1"); rebuildWidgets() },
+            )
+        }
+        buttons(Btn("+ 조건부 분기 추가 (${variants.size()}/${TrainerEvents.MAX_VARIANTS})", active = variants.size() < TrainerEvents.MAX_VARIANTS) {
+            variants.add(gson.toJsonTree(TrainerVariant())); rebuildWidgets()
+        })
+        note("§7위에서부터 조건이 모두 맞는 첫 분기 하나만 적용합니다. 빈 대사는 기본값, 보상은 기본 보상에 더해 승리마다 지급(보상 배율 적용).")
+
         val events = array(draft, "events")
         for (i in 0 until events.size()) {
             val e = events[i].asJsonObject

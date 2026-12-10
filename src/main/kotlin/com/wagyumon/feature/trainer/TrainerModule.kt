@@ -229,7 +229,7 @@ object TrainerModule : WagyumonModule {
             player.level() != npc.level() || player.distanceToSqr(npc) > reach * reach || !player.hasLineOfSight(npc)) return "트레이너 가까이에서 다시 대화하세요."
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "이미 배틀 중입니다."
         if (busy(npc)) return "이 트레이너는 다른 배틀을 진행 중입니다."
-        rematchBlock(player, t)?.let { return it }
+        if (variant(player, t)?.bypassRematch != true) rematchBlock(player, t)?.let { return it }
         requirementBlock(player, t)?.let { return it }
         if (!t.rules.fullHeal && CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
         return clauseBlock(player, t.rules)
@@ -265,6 +265,9 @@ object TrainerModule : WagyumonModule {
             return player.inventory.countItem(BuiltInRegistries.ITEM.get(key))
         }
     }
+    /** [10]·[11]·[09] The first variant whose conditions all pass for this player (null: none / no variants). */
+    private fun variant(player: ServerPlayer, t: TrainerDefinition): TrainerVariant? =
+        if (t.variants.isEmpty()) null else TrainerEvents.variant(t.variants, facts(player))
     private fun describe(c: NpcCondition) = TrainerEvents.describe(c,
         badgeName = { com.wagyumon.feature.badges.BadgeCatalog.name(it) },
         trainerName = { id -> definitions[id]?.let(::display) ?: id },
@@ -358,7 +361,8 @@ object TrainerModule : WagyumonModule {
             hasRepeat -> "반복 승리 보상 지급"
             else -> "첫 승리 보상 수령 완료"
         } + TrainerRewards.multiplier(t).let { if (it != 1.0) " ×${TrainerRewards.format(it)}" else "" }
-        val lines = if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
+        val lines = variant(player, t)?.dialogue?.takeIf { it.isNotEmpty() }
+            ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
         if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines,
                 status ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
                     listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText).joinToString(" · "), status == null))) {
@@ -463,7 +467,12 @@ object TrainerModule : WagyumonModule {
         val t = match.trainer // Snapshot: config changes during a battle do not change its reward.
         val won = event.winners.any { match.player in it.getPlayerUUIDs() } &&
             event.losers.filterIsInstance<NPCBattleActor>().any { it.npc.uuid == match.npc }
-        if (!won) { tell(player, "${display(t)}: ${t.loseMessage}"); runEvents(player, t, "lose"); return }
+        // Variant is chosen from the player's state before this result is recorded (same as the dialogue they saw).
+        val variant = variant(player, t)
+        if (!won) {
+            tell(player, "${display(t)}: ${variant?.loseMessage?.takeIf { it.isNotEmpty() } ?: t.loseMessage}")
+            runEvents(player, t, "lose"); return
+        }
         com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
         val data = PlayerDataStore[player]
         val firstClear = !cleared(player, t)
@@ -479,13 +488,15 @@ object TrainerModule : WagyumonModule {
         val (baseItems, baseExperience, baseCommands) = if (giveReward) Triple(t.rewards, t.experience, t.rewardCommands)
             else Triple(t.repeatRewards, t.repeatExperience, t.repeatRewardCommands)
         val multiplier = TrainerRewards.multiplier(t)
-        val items = baseItems.map { it.copy(count = TrainerRewards.count(it.count, multiplier)) }.filter { it.count > 0 }
-        val experience = TrainerRewards.experience(baseExperience, multiplier)
-        val commands = baseCommands.map { TrainerRewards.command(it, multiplier) }
+        val items = (baseItems + variant?.rewards.orEmpty()).map { it.copy(count = TrainerRewards.count(it.count, multiplier)) }.filter { it.count > 0 }
+        val experience = TrainerRewards.experience(baseExperience + (variant?.experience ?: 0), multiplier)
+        val commands = (baseCommands + variant?.rewardCommands.orEmpty()).map { TrainerRewards.command(it, multiplier) }
         giveItems(player, items)
         if (experience > 0) player.giveExperiencePoints(experience)
         runRewardCommands(player, t, commands)
-        tell(player, "${display(t)}: ${if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage}")
+        val winMessage = variant?.winMessage?.takeIf { it.isNotEmpty() }
+            ?: if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage
+        tell(player, "${display(t)}: $winMessage")
         if (items.isNotEmpty() || experience > 0 || commands.isNotEmpty()) {
             val note = if (multiplier != 1.0) " (보상 ×${TrainerRewards.format(multiplier)})" else ""
             tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다$note. 인벤토리가 가득 차면 발밑에 떨어집니다.")

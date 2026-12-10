@@ -75,4 +75,24 @@ class TrainerEventsTest {
             TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("message")))), items)
         }
     }
+
+    @Test fun `first matching variant wins`() {
+        val gym = TrainerVariant(mutableListOf(NpcCondition("badge_count", count = 3)), winMessage = "강하군요")
+        val any = TrainerVariant(winMessage = "기본 분기")
+        assertSame(gym, TrainerEvents.variant(listOf(gym, any), Facts(badgeSet = setOf("a", "b", "c"))))
+        assertSame(any, TrainerEvents.variant(listOf(gym, any), Facts(badgeSet = setOf("a"))))
+        assertNull(TrainerEvents.variant(listOf(gym), Facts()))
+    }
+
+    @Test fun `variant validation`() {
+        val items = { id: String -> id == "minecraft:apple" }
+        TrainerEvents.validateVariants("t", listOf(TrainerVariant(rewards = mutableListOf(TrainerReward("minecraft:apple", 2)))), items)
+        assertThrows(IllegalArgumentException::class.java) {
+            TrainerEvents.validateVariants("t", listOf(TrainerVariant(rewards = mutableListOf(TrainerReward("minecraft:stone", 1)))), items)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrainerEvents.validateVariants("t", listOf(TrainerVariant(rewardCommands = mutableListOf(" "))), items)
+        }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateVariants("t", List(9) { TrainerVariant() }, items) }
+    }
 }

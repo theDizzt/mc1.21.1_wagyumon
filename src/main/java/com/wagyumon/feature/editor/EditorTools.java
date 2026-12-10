@@ -32,7 +32,8 @@ import net.minecraft.world.level.Level;
 
 /** Trainer tools open a dedicated screen; other tools suggest editable commands. */
 public final class EditorTools {
-    private static final String[] IDS = {"map_editor", "trainer_editor", "pole_sign_editor", "sign_board_editor"};
+    private static final String[] IDS = {"map_editor", "trainer_editor", "pole_sign_editor", "sign_board_editor", "pokemon_editor"};
+    private static final int POKEMON = 4;
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("wagyumon", path); }
 
     public static void register() {
@@ -45,7 +46,8 @@ public final class EditorTools {
                 String trainer = entity.getTags().stream().filter(tag -> tag.startsWith("wagyumon.trainer."))
                         .map(tag -> tag.substring("wagyumon.trainer.".length())).filter(value -> value.matches("[a-z0-9_-]{1,48}"))
                         .findFirst().orElse(null);
-                if (tool.kind == 1 && trainer != null) trainerMenu(admin, trainer);
+                if (tool.kind == POKEMON) pokemonTarget(admin, entity);
+                else if (tool.kind == 1 && trainer != null) trainerMenu(admin, trainer);
                 else admin.sendSystemMessage(Component.literal("트레이너 편집 도구로 와규몬 트레이너를 우클릭하세요."));
             }
             return InteractionResult.SUCCESS;
@@ -150,6 +152,23 @@ public final class EditorTools {
         option(player, "물줄기 시작점 보정 (입 기준) 오른쪽 위 앞", c + "jetorigin " + s.jetX() + " " + s.jetY() + " " + s.jetZ());
         option(player, "물줄기 각도 세기", c + "jetaim " + s.jetPitch() + " " + s.jetPower());
     }
+    /** Pokémon editor tool on an entity: a player opens that player's party/PC, an owned Pokémon opens its owner's. */
+    private static void pokemonTarget(ServerPlayer admin, net.minecraft.world.entity.Entity entity) {
+        ServerPlayer target = null;
+        if (entity instanceof ServerPlayer player) target = player;
+        else if (entity instanceof com.cobblemon.mod.common.entity.pokemon.PokemonEntity pokemon
+                && pokemon.getOwner() instanceof ServerPlayer owner) target = owner;
+        if (target == null) {
+            admin.sendSystemMessage(Component.literal("플레이어나 플레이어의 포켓몬을 우클릭하세요. 허공 우클릭은 내 포켓몬을 엽니다.").withStyle(ChatFormatting.YELLOW));
+            return;
+        }
+        openPokemonEditor(admin, target);
+    }
+    private static void openPokemonEditor(ServerPlayer admin, ServerPlayer target) {
+        if (!com.wagyumon.feature.editor.PokemonEditor.INSTANCE.open(admin, target)) {
+            admin.sendSystemMessage(Component.literal("편집 화면을 열 수 없습니다. 클라이언트에 Wagyumon 이 설치되어 있는지 확인하세요.").withStyle(ChatFormatting.RED));
+        }
+    }
     private static void trainerMenu(ServerPlayer player, String id) {
         com.wagyumon.feature.trainer.TrainerEditorUi.open(player, id);
     }
@@ -159,7 +178,8 @@ public final class EditorTools {
         private Tool(int kind) { super(new Item.Properties().stacksTo(1)); this.kind = kind; }
 
         @Override public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> lines, TooltipFlag flag) {
-            lines.add(Component.translatable(kind == 1 ? "item.wagyumon.trainer_editor.help" : "item.wagyumon.editor.help").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable(kind == 1 ? "item.wagyumon.trainer_editor.help"
+                    : kind == POKEMON ? "item.wagyumon.pokemon_editor.help" : "item.wagyumon.editor.help").withStyle(ChatFormatting.GRAY));
             if (kind == 0) lines.add(Component.translatable("item.wagyumon.map_editor.help").withStyle(ChatFormatting.GRAY));
         }
 
@@ -186,6 +206,8 @@ public final class EditorTools {
                 option(player, "선택 해제", "/wm region edit clear");
             } else if (kind == 1) {
                 com.wagyumon.feature.trainer.TrainerEditorUi.open(player, "");
+            } else if (kind == POKEMON) {
+                openPokemonEditor(player, player);
             } else {
                 title(player, kind == 2 ? "폴사인 블록의 어느 부분이든 우클릭하세요" : "입체 간판 블록을 우클릭하세요");
                 if (kind == 3) option(player, "디자인 목록", "/wm signboard list");

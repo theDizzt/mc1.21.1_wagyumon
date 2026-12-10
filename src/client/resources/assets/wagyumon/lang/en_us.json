@@ -12,6 +12,8 @@
   "item.wagyumon.town_map": "Town Map",
   "itemGroup.wagyumon": "Wagyumon",
   "item.wagyumon.map_editor": "Map Editor",
+  "item.wagyumon.pokemon_editor": "Pokémon Editor",
+  "item.wagyumon.pokemon_editor.help": "Right-click: edit your Pokémon · on a player/Pokémon: edit that player's Pokémon (operators only)",
   "item.wagyumon.trainer_editor": "Trainer Editor",
   "item.wagyumon.pole_sign_editor": "Pole Sign Editor",
   "item.wagyumon.sign_board_editor": "Sign Board Editor",

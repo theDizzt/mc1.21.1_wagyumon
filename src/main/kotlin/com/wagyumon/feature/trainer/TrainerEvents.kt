@@ -33,6 +33,22 @@ data class NpcEvent(
     var actions: MutableList<NpcAction> = mutableListOf(),
 )
 
+/**
+ * [10]·[11]·[09] 조건부 분기. 위에서부터 조건이 모두 맞는 첫 변형 하나만 적용한다 (조건이 없으면 항상 맞음).
+ * 빈 대사·메시지는 기본값을 그대로 쓰고, 보상은 기본 보상(첫/반복)에 **더해서** 승리마다 지급한다.
+ * [bypassRematch] 면 재도전 제한(쿨타임·1회·하루 1회)을 무시한다.
+ */
+data class TrainerVariant(
+    var conditions: MutableList<NpcCondition> = mutableListOf(),
+    var dialogue: MutableList<String> = mutableListOf(),
+    var winMessage: String = "",
+    var loseMessage: String = "",
+    var bypassRematch: Boolean = false,
+    var rewards: MutableList<TrainerReward> = mutableListOf(),
+    var experience: Int = 0,
+    var rewardCommands: MutableList<String> = mutableListOf(),
+)
+
 /** 조건 검사에 필요한 플레이어 정보. */
 interface NpcFacts {
     fun badges(): Set<String>
@@ -52,6 +68,26 @@ object TrainerEvents {
     const val MAX_CONDITIONS = 8
     const val MAX_ACTIONS = 8
     const val MAX_EVENTS = 16
+    const val MAX_VARIANTS = 8
+
+    /** 조건이 모두 맞는 첫 변형, 없으면 null. */
+    fun variant(variants: List<TrainerVariant>, facts: NpcFacts): TrainerVariant? = variants.firstOrNull { unmet(it.conditions, facts).isEmpty() }
+
+    fun validateVariants(where: String, variants: List<TrainerVariant>, itemExists: (String) -> Boolean) {
+        require(variants.size <= MAX_VARIANTS) { "$where: 조건부 변형은 최대 $MAX_VARIANTS 개" }
+        variants.forEachIndexed { i, v ->
+            val at = "$where 변형 ${i + 1}"
+            validateConditions(at, requireNotNull(v.conditions) { "$at: conditions가 비었습니다." }, itemExists)
+            val dialogue = requireNotNull(v.dialogue) { "$at: dialogue가 비었습니다." }
+            require(dialogue.size <= 12 && dialogue.all { it.length <= 512 }) { "$at: 대사는 최대 12줄, 줄당 512자" }
+            require((v.winMessage ?: "").length <= 512 && (v.loseMessage ?: "").length <= 512) { "$at: 결과 대사는 최대 512자" }
+            val rewards = requireNotNull(v.rewards) { "$at: rewards가 비었습니다." }
+            require(rewards.size <= 16 && v.experience in 0..10000) { "$at: 추가 보상 최대 16종, 경험치 0~10000" }
+            rewards.forEach { require(itemExists(it.item) && it.count in 1..64) { "$at: 알 수 없는 보상 아이템 또는 수량: ${it.item}" } }
+            val commands = requireNotNull(v.rewardCommands) { "$at: rewardCommands가 비었습니다." }
+            require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) { "$at: 보상 명령어는 최대 8개, 각 1~256자" }
+        }
+    }
 
     fun test(c: NpcCondition, facts: NpcFacts): Boolean {
         val result = when (c.type) {
