@@ -58,9 +58,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "no_tera" to "배틀 중 테라스탈을 쓸 수 없습니다 (테라스탈을 추가하는 모드를 쓸 때).",
     )
     private val conditionLabels = mapOf("badge" to "배지 보유", "badge_count" to "배지 개수", "trainer" to "트레이너 승리",
-        "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러", "level" to "트레이너 레벨")
+        "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러", "level" to "트레이너 레벨", "quest" to "퀘스트 상태")
     private val actionLabels = mapOf("message" to "대사", "item" to "아이템 지급", "command" to "명령어", "flag" to "플래그 설정",
-        "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기")
+        "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기",
+        "quest_start" to "퀘스트 시작", "quest_complete" to "퀘스트 완료(보고)")
     private val triggerLabels = mapOf("interact" to "말 걸 때", "win" to "플레이어 승리", "lose" to "플레이어 패배")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
@@ -211,6 +212,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         text("ID (소문자·숫자·_·-, 저장 후 변경 불가)", draft, "id", 48, editable = view.originalId.isEmpty())
         text("이름 (유저 닉네임 규칙)", draft, "name", 64)
         text("NPC 클래스", draft, "npcClass", 128)
+        val talkOnly = flag(draft, "talkOnly")
+        buttons(Btn(if (talkOnly) "대화 전용 NPC: 켬 (배틀 없음)" else "대화 전용 NPC: 끔 (트레이너)",
+            "켬: 말 걸면 배틀 대화창 대신 이벤트 탭의 '말 걸 때' 이벤트만 실행합니다.\n실행된 이벤트가 없으면 대사 탭의 대사를 채팅으로 보여 줍니다.\n퀘스트 의뢰·상점·안내 NPC용. 시선 감지로 다가오지 않습니다.") {
+            draft.addProperty("talkOnly", !talkOnly); rebuildWidgets()
+        })
         section("외형")
         val skinFile = draft.get("skinFile")?.asString.orEmpty()
         val slim = draft.get("skinModel")?.asString == "slim"
@@ -464,6 +470,15 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 "flag" -> cells(Cell("플래그 키 (소문자·숫자·_.:-)", c, "id", 64), Cell("값 (빈칸: 켜져 있음)", c, "value", 64))
                 "money" -> cells(Cell("보유 포켓달러 (이상, P)", c, "count", 9))
                 "level" -> cells(Cell("트레이너 레벨 (이상, 1~100)", c, "count", 3))
+                "quest" -> {
+                    cells(Cell("퀘스트 ID (quests.json, /wm quest list)", c, "id", 48))
+                    val state = c.get("value")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it in TrainerEvents.QUEST_STATE_LABELS } ?: "done"
+                    buttons(Btn("상태: ${TrainerEvents.QUEST_STATE_LABELS.getValue(state)}",
+                        "누를 때마다 바뀝니다\n완료: 한 번 이상 완료 · 진행 중: 받아서 진행 중 · 보고 가능: 진행 중이고 목표를 모두 채움\n받을 수 있음: 선행 퀘스트 완료·진행 중 아님 · 받지 않음: 아직 받은 적 없음") {
+                        val all = TrainerEvents.QUEST_STATE_LABELS.keys.toList()
+                        c.addProperty("value", all[(all.indexOf(state) + 1) % all.size]); rebuildWidgets()
+                    })
+                }
                 else -> cells(Cell("아이템 ID", c, "id", 128), Cell("개수 (이상)", c, "count", 5))
             }
         }
@@ -489,6 +504,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 "command" -> text("명령어 ({player}, {uuid}, 서버 권한 실행)", a, "value", 256)
                 "flag" -> cells(Cell("플래그 키", a, "id", 64), Cell("값 (빈칸: true, -: 지움)", a, "value", 64))
                 "money" -> cells(Cell("금액 P (음수: 차감, 모자라면 남은 결과 중단)", a, "count", 10))
+                "quest_start" -> {
+                    cells(Cell("퀘스트 ID (quests.json)", a, "id", 48))
+                    note("§7받을 수 없으면(진행 중·완료·선행 퀘스트 미완료) 알리고 남은 결과를 멈춥니다.")
+                }
+                "quest_complete" -> {
+                    cells(Cell("퀘스트 ID (quests.json)", a, "id", 48))
+                    note("§7목표를 모두 채웠으면 전달 아이템을 가져가고 보상 지급. 아니면 진행도를 알리고 남은 결과를 멈춥니다.")
+                }
                 "shop" -> {
                     cells(Cell("상점 ID (shops.json, /wm shop list)", a, "id", 48))
                     note("§7말 걸 때 시점이면 도전 대화창 대신 상점이 열립니다 (상점 NPC).")

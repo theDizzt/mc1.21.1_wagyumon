@@ -22,6 +22,8 @@ Cobblemon 서버용 Fabric 확장 모드 (Minecraft 1.21.1).
 
 배지 케이스는 `/wm badges` 또는 `wagyumon:badge_case` 우클릭으로 엽니다. 지정 트레이너 승리·DB 획득 기록·공개 전시·공중날기 해금 조건은 [배지 안내](docs/BADGES.md)를 참고하세요.
 
+포켓달러·트레이너 레벨·와규몬 상점은 [경제 안내](docs/ECONOMY.md), 퀘스트(**J** 키 로그·NPC 이벤트로 받기/보고·지역 개방)는 [퀘스트 안내](docs/QUESTS.md)를 참고하세요.
+
 랜덤 엔트리 배틀 타워는 `/wm tower`에서 시작합니다. 임시 파티·연승 기록·단계별 보상·서버 설정은 [배틀 타워 안내](docs/BATTLE_TOWER.md)를 참고하세요.
 
 ## 빌드 / 실행

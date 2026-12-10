@@ -67,6 +67,7 @@ object TownMapFlight {
         return buildMap {
             RegionModule.definitions().filter { it.id in places && it.fly?.enabled == true }.forEach { region ->
                 val reason = Badges.missingMessage(owned, config.requiredFlyBadges + requireNotNull(region.fly).requiredBadges)
+                    .ifEmpty { com.wagyumon.feature.quest.QuestModule.regionLock(player, region.id).orEmpty() }
                 if (reason.isNotEmpty()) put(region.id, reason)
             }
         }
@@ -85,6 +86,7 @@ object TownMapFlight {
             val destination = requireNotNull(region.fly)
             val badgeReason = Badges.missingMessage(player, RegionModule.townMapConfig().requiredFlyBadges + destination.requiredBadges)
             require(badgeReason.isEmpty()) { badgeReason }
+            com.wagyumon.feature.quest.QuestModule.regionLock(player, region.id)?.let { throw IllegalArgumentException(it) }
             require(destination.enabled && region.dimension == s.dimension && player.level().dimension().location().toString() == region.dimension) { "현재 차원에서는 이동할 수 없습니다." }
             val level = player.serverLevel()
             val pos = BlockPos.containing(destination.x, destination.y, destination.z)

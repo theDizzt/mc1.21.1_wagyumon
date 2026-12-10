@@ -52,6 +52,8 @@ object TrainerModule : WagyumonModule {
     private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition,
         val badges: List<com.wagyumon.feature.badges.BadgeDefinition>)
     private var definitions = emptyMap<String, TrainerDefinition>()
+    /** Display name of trainer [id] (its ID when unknown). */
+    fun trainerName(id: String): String = definitions[id]?.let(::display) ?: id
     fun sampleUsers(id: String): List<String> = definitions.values
         .filter { t -> t.party.any { TrainerParty.sampleId(it) == id } }.map { it.id }
     private val npcs = mutableMapOf<UUID, NPCEntity>()
@@ -266,6 +268,7 @@ object TrainerModule : WagyumonModule {
         }
         override fun money() = com.wagyumon.feature.economy.Money.balance(player)
         override fun level() = com.wagyumon.feature.economy.TrainerLevel.level(player.uuid)
+        override fun quest(id: String, state: String) = com.wagyumon.feature.quest.QuestModule.check(player, id, state)
     }
     /** [10]·[11]·[09] The first variant whose conditions all pass for this player (null: none / no variants). */
     private fun variant(player: ServerPlayer, t: TrainerDefinition): TrainerVariant? =
@@ -273,7 +276,8 @@ object TrainerModule : WagyumonModule {
     private fun describe(c: NpcCondition) = TrainerEvents.describe(c,
         badgeName = { com.wagyumon.feature.badges.BadgeCatalog.name(it) },
         trainerName = { id -> definitions[id]?.let(::display) ?: id },
-        itemName = { id -> ResourceLocation.tryParse(id)?.let { BuiltInRegistries.ITEM.get(it).description.string } ?: id })
+        itemName = { id -> ResourceLocation.tryParse(id)?.let { BuiltInRegistries.ITEM.get(it).description.string } ?: id },
+        questName = { com.wagyumon.feature.quest.QuestModule.name(it) })
     /** [13] Challenge requirements: the custom message, or the unmet conditions. */
     private fun requirementBlock(player: ServerPlayer, t: TrainerDefinition): String? {
         if (t.requirements.isEmpty()) return null
@@ -287,8 +291,11 @@ object TrainerModule : WagyumonModule {
      * logged and the rest continue.
      */
     /** Returns true when an action opened a shop screen (the interact dialogue is then skipped). */
+    /** Number of events whose actions ran in the last [runEvents] call (talk-only NPCs fall back to dialogue when 0). */
+    private var eventsRan = 0
     private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String): Boolean {
         var shopOpened = false
+        eventsRan = 0
         t.events.forEachIndexed { index, event ->
             if (event.trigger != trigger) return@forEachIndexed
             val onceKey = TrainerEvents.onceKey(t.id, index)
@@ -301,6 +308,7 @@ object TrainerModule : WagyumonModule {
                 return@forEachIndexed
             }
             var completed = true
+            eventsRan++
             for (action in event.actions) {
                 val proceed = try { runAction(player, t, action) }
                 catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e); true }
@@ -320,6 +328,11 @@ object TrainerModule : WagyumonModule {
             "command" -> runRewardCommands(player, t, listOf(action.value))
             "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
             "heal" -> CobblemonBridge.healParty(player)
+            "quest_start", "quest_complete" -> {
+                val problem = if (action.type == "quest_start") com.wagyumon.feature.quest.QuestModule.start(player, action.id)
+                    else com.wagyumon.feature.quest.QuestModule.complete(player, action.id)
+                if (problem != null) { tell(player, problem); return false }
+            }
             "shop" -> if (!com.wagyumon.feature.shop.ShopModule.open(player, action.id, npcPosition[player.uuid])) {
                 tell(player, "상점을 열 수 없습니다: ${action.id}"); return false
             }
@@ -377,11 +390,23 @@ object TrainerModule : WagyumonModule {
         if (t == null || !active()) { tell(player, "이 트레이너는 현재 이용할 수 없습니다."); return }
         approaching.remove(npc.uuid)
         // Interact events run before the status check, so their flags/items can open the challenge right away.
+        // [17] "talk" objectives count before this NPC's events, so the same conversation can report the quest.
+        runCatching { com.wagyumon.feature.quest.QuestModule.onTalk(player, t.id) }
+            .onFailure { Wagyumon.LOGGER.error("[퀘스트] 대화 목표 처리 실패", it) }
         // A "상점 열기" (shop) result opens the shop instead of the challenge dialogue.
         if (t.events.isNotEmpty()) {
             npcPosition[player.uuid] = npc.position()
             val shop = try { runEvents(player, t, "interact") } finally { npcPosition.remove(player.uuid) }
             if (shop) return
+        } else eventsRan = 0
+        // [17] Talk-only NPC: no challenge dialogue. Without a matching event, say the dialogue lines in chat.
+        if (t.talkOnly) {
+            if (eventsRan == 0) {
+                val lines = variant(player, t)?.dialogue?.takeIf { it.isNotEmpty() }
+                    ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
+                lines.forEach { player.sendSystemMessage(Component.literal("${display(t)}: ${it.replace("{player}", player.gameProfile.name)}")) }
+            }
+            return
         }
         val status = unavailable(player, npc, t, reach)
         val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach)
@@ -516,6 +541,8 @@ object TrainerModule : WagyumonModule {
             runEvents(player, t, "lose"); return
         }
         com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
+        runCatching { com.wagyumon.feature.quest.QuestModule.onTrainerWin(player, t.id) }
+            .onFailure { Wagyumon.LOGGER.error("[퀘스트] 트레이너 승리 목표 처리 실패", it) }
         val data = PlayerDataStore[player]
         val firstClear = !cleared(player, t)
         // First reward: every win without rewardOnce, otherwise only until the flag is set. Later wins: repeat reward.
@@ -607,7 +634,7 @@ object TrainerModule : WagyumonModule {
         for (npc in npcs.values.toList()) {
             val t = definitions[trainerId(npc) ?: continue] ?: continue
             val b = t.behavior
-            if (!b.engage || npc.isRemoved || npc.uuid in approaching || busy(npc)) continue
+            if (!b.engage || t.talkOnly || npc.isRemoved || npc.uuid in approaching || busy(npc)) continue
             if (dialogues.values.any { it.npc == npc.uuid && it.expires >= now }) continue
             val range = b.sightRange.toDouble()
             val target = (npc.level() as? net.minecraft.server.level.ServerLevel ?: continue).players()

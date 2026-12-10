@@ -75,6 +75,8 @@ data class TrainerDefinition(
     var prizeBase: Int = 16,
     /** 0보다 크면 prizeBase 대신 이 금액을 그대로 지급 (배율 미적용, 부적금화는 적용). */
     var prizeMoney: Long = 0,
+    /** [17] 대화 전용 NPC: 배틀 대화창을 열지 않고 말 걸 때 이벤트만 실행 (실행된 이벤트가 없으면 대사를 채팅으로). 시선 감지도 안 함. */
+    var talkOnly: Boolean = false,
 ) {
     companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
 }

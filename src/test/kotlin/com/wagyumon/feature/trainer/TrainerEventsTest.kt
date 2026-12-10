@@ -120,4 +120,21 @@ class TrainerEventsTest {
         assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("level", count = 0)), { false }) }
         assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("level", count = 101)), { false }) }
     }
+
+    @Test fun `quest condition`() {
+        val f = object : NpcFacts {
+            override fun badges() = emptySet<String>()
+            override fun trainerWins(id: String) = 0L
+            override fun flag(key: String): String? = null
+            override fun items(id: String) = 0
+            override fun quest(id: String, state: String) = id == "intro" && state == "done"
+        }
+        assertTrue(TrainerEvents.test(NpcCondition("quest", "intro"), f)) // empty value = done
+        assertFalse(TrainerEvents.test(NpcCondition("quest", "intro", "active"), f))
+        assertTrue(TrainerEvents.test(NpcCondition("quest", "intro", "active", negate = true), f))
+        TrainerEvents.validateConditions("t", listOf(NpcCondition("quest", "intro", "ready")), { false })
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("quest", "intro", "bogus")), { false }) }
+        TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("quest_start", "intro")))), { true })
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("quest_complete", "")))), { true }) }
+    }
 }

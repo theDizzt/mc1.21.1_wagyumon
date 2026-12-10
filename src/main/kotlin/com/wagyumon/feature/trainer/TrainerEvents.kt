@@ -60,11 +60,13 @@ interface NpcFacts {
     fun money(): Long = 0
     /** 트레이너(유저) 레벨. */
     fun level(): Int = 1
+    /** 퀘스트 [id] 가 [state] 인가 (QuestRules.STATES). */
+    fun quest(id: String, state: String): Boolean = false
 }
 
 object TrainerEvents {
-    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level")
-    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop")
+    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level", "quest")
+    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop", "quest_start", "quest_complete")
     val TRIGGERS = listOf("interact", "win", "lose")
     val FLAG_KEY = Regex("[a-z0-9_.:-]{1,64}")
     private val ID = Regex("[a-z0-9_-]{1,48}")
@@ -73,6 +75,8 @@ object TrainerEvents {
     const val MAX_ACTIONS = 8
     const val MAX_EVENTS = 16
     const val MAX_VARIANTS = 8
+    /** 조건 `quest` 상태 표시 이름. */
+    val QUEST_STATE_LABELS = linkedMapOf("done" to "완료", "active" to "진행 중", "ready" to "보고 가능", "available" to "받을 수 있음", "not_started" to "받지 않음")
 
     /** 조건이 모두 맞는 첫 변형, 없으면 null. */
     fun variant(variants: List<TrainerVariant>, facts: NpcFacts): TrainerVariant? = variants.firstOrNull { unmet(it.conditions, facts).isEmpty() }
@@ -102,6 +106,7 @@ object TrainerEvents {
             "item" -> facts.items(c.id) >= c.count
             "money" -> facts.money() >= c.count
             "level" -> facts.level() >= c.count
+            "quest" -> facts.quest(c.id, c.value.ifEmpty { "done" })
             else -> false
         }
         return result != c.negate
@@ -116,6 +121,7 @@ object TrainerEvents {
         badgeName: (String) -> String = { it },
         trainerName: (String) -> String = { it },
         itemName: (String) -> String = { it },
+        questName: (String) -> String = { it },
     ): String {
         val no = c.negate
         return when (c.type) {
@@ -126,6 +132,7 @@ object TrainerEvents {
             "item" -> "${itemName(c.id)} ${c.count}개 ${if (no) "미만" else "이상"}"
             "money" -> "${com.wagyumon.feature.economy.MoneyRules.format(c.count.toLong())} ${if (no) "미만" else "이상"}"
             "level" -> "트레이너 레벨 ${c.count} ${if (no) "미만" else "이상"}"
+            "quest" -> "퀘스트 '${questName(c.id)}' ${QUEST_STATE_LABELS[c.value.ifEmpty { "done" }] ?: c.value}${if (no) " 아님" else ""}"
             else -> c.type
         }
     }
@@ -144,6 +151,10 @@ object TrainerEvents {
                 "badge", "trainer" -> require(c.id.matches(ID)) { "$at: ID는 소문자·숫자·_·- 1~48자" }
                 "flag" -> require(c.id.matches(FLAG_KEY)) { "$at: 플래그 키는 소문자·숫자·_.:- 1~64자" }
                 "item" -> require(itemExists(c.id)) { "$at: 알 수 없는 아이템 ${c.id}" }
+                "quest" -> {
+                    require(c.id.matches(ID)) { "$at: 퀘스트 ID는 소문자·숫자·_·- 1~48자" }
+                    require(c.value.isEmpty() || c.value in com.wagyumon.feature.quest.QuestRules.STATES) { "$at: 퀘스트 상태는 ${com.wagyumon.feature.quest.QuestRules.STATES.joinToString("/")}" }
+                }
             }
         }
     }
@@ -166,6 +177,7 @@ object TrainerEvents {
                     "command" -> require(a.value.isNotBlank() && a.value.length <= 256) { "$ap: 명령어는 1~256자" }
                     "flag" -> require(a.id.matches(FLAG_KEY) && a.value.length <= 64) { "$ap: 플래그 키는 소문자·숫자·_.:- 1~64자, 값은 최대 64자" }
                     "shop" -> require(a.id.matches(ID)) { "$ap: 상점 ID(shops.json)를 입력하세요." }
+                    "quest_start", "quest_complete" -> require(a.id.matches(ID)) { "$ap: 퀘스트 ID(quests.json)를 입력하세요." }
                     "money" -> require(a.count != 0 && kotlin.math.abs(a.count.toLong()) <= com.wagyumon.feature.economy.MoneyRules.MAX) { "$ap: 금액은 0이 아니고 ±999,999,999 이내 (음수: 차감)" }
                 }
             }
