@@ -22,7 +22,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.item.ItemStack
 
 /** 상점 편집기 (OP): 왼쪽 상점 목록, 오른쪽 기본 정보와 판매(구매 목록)·매입 목록. 저장하면 서버가 검증해 shops.json 에 쓴다. */
-class ShopEditorScreen(private var view: ShopEditorView) : Screen(Component.literal("상점 편집기")), com.wagyumon.client.editor.ThemedEditor {
+class ShopEditorScreen(private var view: ShopEditorView) : Screen(Component.literal("상점 편집기")), com.wagyumon.client.editor.LightEditor {
     private val gson = ShopConfig.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()

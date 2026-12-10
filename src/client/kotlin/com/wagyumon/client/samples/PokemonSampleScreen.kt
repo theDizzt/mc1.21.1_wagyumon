@@ -17,7 +17,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 
 /** Edits detached sample documents; never sends the live Pokemon editor's apply packet. */
-class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component.literal("포켓몬 샘플")), ThemedEditor {
+class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component.literal("포켓몬 샘플")), com.wagyumon.client.editor.LightEditor {
     companion object {
         private var sequence = 0
         fun register() {
@@ -47,7 +47,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
     }
 
     /** Fetch on each opening, without refreshing or discarding the trainer's unsaved draft. */
-    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit) : Screen(Component.literal("파티용 샘플")), ThemedEditor {
+    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit) : Screen(Component.literal("파티용 샘플")), com.wagyumon.client.editor.LightEditor {
         private var pending = -1
         private var ticks = 0
         private var message = "샘플 목록을 불러오는 중…"

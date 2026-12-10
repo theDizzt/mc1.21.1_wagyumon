@@ -19,7 +19,7 @@ import net.minecraft.network.chat.Component
  * Trainer editor: trainer list on the left, categories along the top and one scrolling column of sections per
  * category. The panel follows the window size (never larger than the screen); rows that do not fit scroll.
  */
-class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")), com.wagyumon.client.editor.ThemedEditor {
+class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")), com.wagyumon.client.editor.LightEditor {
     private val gson = TrainerEditorUi.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()
@@ -668,7 +668,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             }
         }
     }
-    private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.ThemedEditor {
+    private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.LightEditor {
         private var query = ""
         private val scroll = EditorScroll(23)
         override fun init() {

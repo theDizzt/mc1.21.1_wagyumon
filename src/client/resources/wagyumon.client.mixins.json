@@ -17,6 +17,8 @@
     "GuiGraphicsTooltipMixin",
     "EditorButtonThemeMixin",
     "EditorEditBoxThemeMixin",
+    "LightEditorTextMixin",
+    "LightEditorListMixin",
     "BattleOptionTileMixin",
     "BattleOverlayLayoutMixin",
     "ClientLevelMarkerMixin",

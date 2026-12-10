@@ -20,7 +20,7 @@ import net.minecraft.network.chat.Component
  * [draft] returns the editor's current draft; [onApply] receives a preset trainer (without ID) and a status message.
  */
 class TrainerPresetScreen(private val parent: Screen, private val draft: () -> JsonObject,
-    private val onApply: (JsonObject, String) -> Unit) : Screen(Component.literal("트레이너 프리셋")), com.wagyumon.client.editor.ThemedEditor {
+    private val onApply: (JsonObject, String) -> Unit) : Screen(Component.literal("트레이너 프리셋")), com.wagyumon.client.editor.LightEditor {
     private var presets: List<TrainerPresetSummary> = emptyList()
     private var focused = ""
     private var query = ""

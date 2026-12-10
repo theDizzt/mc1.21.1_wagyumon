@@ -100,21 +100,6 @@ class OptionPickerScreen(
 
         override fun getRowWidth() = if (detail != null) 360 else 300
 
-        // 밝은 화면: 바닐라의 어두운 목록 바탕·구분선 대신 옅은 판, 고른 줄은 옅은 파랑
-        override fun renderListBackground(g: GuiGraphics) {
-            g.fill(rowLeft - 4, y, rowLeft + rowWidth + 4, y + height, 0xC8F4F6F9.toInt())
-        }
-
-        override fun renderListSeparators(g: GuiGraphics) {
-            g.fill(rowLeft - 4, y, rowLeft + rowWidth + 4, y + 1, LightTheme.DIVIDER)
-            g.fill(rowLeft - 4, y + height - 1, rowLeft + rowWidth + 4, y + height, LightTheme.DIVIDER)
-        }
-
-        override fun renderSelection(g: GuiGraphics, top: Int, width: Int, height: Int, outerColor: Int, innerColor: Int) {
-            val left = x + (this.width - width) / 2
-            g.fill(left, top - 2, left + width, top + height + 2, LightTheme.ACCENT_SOFT)
-            g.fill(left, top - 2, left + 2, top + height + 2, LightTheme.ACCENT)
-        }
     }
 
     private inner class OptionEntry(val option: Option) : ObjectSelectionList.Entry<OptionEntry>() {

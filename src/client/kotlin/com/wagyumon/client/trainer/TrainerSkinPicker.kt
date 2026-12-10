@@ -86,7 +86,7 @@ object TrainerSkinTextures {
  * (the trainer then uses skinPlayer, or the NPC class default).
  */
 class TrainerSkinPicker(private val parent: Screen, private var current: String, private var model: String,
-    private val select: (String, String) -> Unit) : Screen(Component.literal("트레이너 스킨 선택")), com.wagyumon.client.editor.ThemedEditor {
+    private val select: (String, String) -> Unit) : Screen(Component.literal("트레이너 스킨 선택")), com.wagyumon.client.editor.LightEditor {
     private var skins: List<TrainerSkinChoice> = emptyList()
     private var loaded = false
     private var requested = false

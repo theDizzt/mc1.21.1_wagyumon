@@ -22,7 +22,7 @@ import org.lwjgl.glfw.GLFW
  * values; [저장] sends every value back and the server answers with the refreshed form (or an error).
  * All fields sit in one list that scrolls with the mouse wheel or the scrollbar; Tab scrolls to the focused field.
  */
-class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(form.title)), ThemedEditor {
+class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(form.title)), com.wagyumon.client.editor.LightEditor {
     private val values = linkedMapOf<String, String>()
     private var scroll = 0
     private var maxScroll = 0
@@ -240,7 +240,7 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
             if (y + 10 < viewTop || y > viewBottom) return@forEach
             if (label.header) {
                 g.drawString(font, font.plainSubstrByWidth(label.text, label.width), label.x, y, 0xFFF3B0, false)
-                g.fill(label.x, y + 11, label.x + label.width, y + 12, 0x80EFFFFF.toInt())
+                g.fill(label.x, y + 11, label.x + label.width, y + 12, LightTheme.ACCENT)
             } else g.drawString(font, font.plainSubstrByWidth(label.text, label.width), label.x, y, 0xEFFFFF)
         }
         g.disableScissor()
@@ -248,11 +248,11 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
             val track = viewBottom - viewTop
             val thumb = thumbHeight()
             val thumbY = viewTop + ((track - thumb) * scroll / maxScroll.toDouble()).toInt()
-            g.fill(barX, viewTop, barX + 4, viewBottom, 0x60103040)
-            g.fill(barX, thumbY, barX + 4, thumbY + thumb, if (dragging) 0xFFFFFFFF.toInt() else 0xFFBFEFF5.toInt())
+            g.fill(barX, viewTop, barX + 4, viewBottom, LightTheme.TRACK)
+            g.fill(barX, thumbY, barX + 4, thumbY + thumb, if (dragging) LightTheme.ACCENT_TEXT else LightTheme.ACCENT)
             // Fade hints that more fields are above/below.
-            if (scroll > 0) g.fillGradient(left + 2, viewTop, left + w - 12, viewTop + 6, 0x60000000, 0x00000000)
-            if (scroll < maxScroll) g.fillGradient(left + 2, viewBottom - 6, left + w - 12, viewBottom, 0x00000000, 0x60000000)
+            if (scroll > 0) g.fillGradient(left + 2, viewTop, left + w - 12, viewTop + 6, 0x18000000, 0x00000000)
+            if (scroll < maxScroll) g.fillGradient(left + 2, viewBottom - 6, left + w - 12, viewBottom, 0x00000000, 0x18000000)
         }
         val status = when {
             waiting -> "§7저장 중..."

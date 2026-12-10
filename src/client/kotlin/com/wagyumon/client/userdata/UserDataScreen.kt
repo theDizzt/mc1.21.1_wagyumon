@@ -31,7 +31,7 @@ import java.util.UUID
  * 고친 값은 화면에만 모아 두었다가 [저장] 때 바뀐 항목만 서버로 보낸다.
  * 서버가 거절하면 입력한 값은 그대로 두고 상태 줄에 이유를 보여 준다.
  */
-class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.literal("유저 데이터")), com.wagyumon.client.editor.ThemedEditor {
+class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.literal("유저 데이터")), com.wagyumon.client.editor.LightEditor {
     /** 편집 중인 한 줄. original == null 이면 새로 추가한 항목. */
     private class Row(val key: String, val original: String?, var value: String) {
         var deleted = false

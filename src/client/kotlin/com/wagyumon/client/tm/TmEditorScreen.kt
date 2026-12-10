@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기술머신 편집")), com.wagyumon.client.editor.ThemedEditor {
+class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기술머신 편집")), com.wagyumon.client.editor.LightEditor {
     private var original = 0
     private var values = linkedMapOf<String, String>()
     private var baseline = emptyMap<String, String>()

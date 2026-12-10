@@ -71,6 +71,112 @@ object LightTheme {
         g.renderOutline(x, y, w, h, if (focused) ACCENT else FIELD_EDGE)
     }
 
+    // ------------------------------------------------------------ 바닐라 버튼 (밝은 화면의 Button.builder 버튼)
+
+    private const val DANGER = 0xFFE0675C.toInt()
+    private val DANGER_LABELS = setOf("닫기", "취소")
+
+    /** 글자 앞 색 코드(§e 등). 편집기들은 고른 탭·항목을 §e 로 표시한다. */
+    private fun colorCode(label: String): Char? {
+        val i = label.indexOf('§')
+        return if (i >= 0 && i + 1 < label.length) label[i + 1].lowercaseChar() else null
+    }
+
+    private fun isFilled(label: String) = colorCode(label) == 'e'
+
+    private fun buttonAccent(label: String) = if (net.minecraft.ChatFormatting.stripFormatting(label)?.trim() in DANGER_LABELS) DANGER else ACCENT
+
+    /** 도감 버튼 모양: 테두리 + 안쪽 바탕 (고른 것은 채움). */
+    @JvmStatic fun vanillaButton(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, active: Boolean, hovered: Boolean, label: String) {
+        val accent = buttonAccent(label)
+        val filled = active && isFilled(label)
+        val border = when {
+            !active -> 0xFFD3D7DD.toInt()
+            filled -> DexDraw.mix(accent, 0xFF000000.toInt(), 0.18f)
+            else -> accent
+        }
+        val bg = when {
+            !active -> 0xFFF1F2F4.toInt()
+            filled -> if (hovered) DexDraw.mix(accent, -1, 0.15f) else accent
+            else -> if (hovered) DexDraw.mix(accent, -1, 0.80f) else -1
+        }
+        val r = DexButton.BUTTON_RADIUS
+        DexDraw.roundRect(g, x, y, w, h, border, r)
+        DexDraw.roundRect(g, x + 1, y + 1, w - 2, h - 2, bg, r - 1f)
+    }
+
+    /** 버튼 글자: 색 코드를 지우고 흰 바탕에서 읽히는 색으로 (길면 … 로 자름). */
+    @JvmStatic fun vanillaLabel(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, active: Boolean, label: String) {
+        val font = Minecraft.getInstance().font
+        val plain = net.minecraft.ChatFormatting.stripFormatting(label) ?: label
+        val color = when {
+            !active -> TEXT_FAINT
+            isFilled(label) -> -1
+            colorCode(label) == 'c' -> BAD
+            colorCode(label) == 'a' -> GOOD
+            colorCode(label) == '7' || colorCode(label) == '8' -> TEXT_DIM
+            buttonAccent(label) == DANGER -> DANGER
+            else -> ACCENT_TEXT
+        }
+        var shown = plain
+        if (font.width(shown) > w - 6) {
+            while (shown.isNotEmpty() && font.width("$shown…") > w - 6) shown = shown.dropLast(1)
+            shown += "…"
+        }
+        g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + (h - 8) / 2, color, false)
+    }
+
+    // ------------------------------------------------------------ 글자 색 바꾸기 (LightEditorTextMixin)
+
+    /**
+     * 밝은 화면에서 옛 방식 색(알파 없는 0xFFFFFF, §e 등)으로 그린 글자를 흰 바탕에서 읽히게 바꾼다.
+     * 회색·흰색은 밝을수록 진한 글자색, 노랑(고른 것 표시)은 강조 파랑, 다른 밝은 색은 같은 색조로 어둡게.
+     * 이미 어두운 색은 그대로.
+     */
+    @JvmStatic fun ink(rgb: Int): Int {
+        val r = (rgb shr 16) and 255; val gr = (rgb shr 8) and 255; val b = rgb and 255
+        val lum = (0.299f * r + 0.587f * gr + 0.114f * b) / 255f
+        if (lum < 0.55f) return rgb and 0xFFFFFF
+        val max = maxOf(r, gr, b); val min = minOf(r, gr, b)
+        if (r > 0xD8 && gr > 0xC8 && b < 0xA0 && gr >= r - 0x30) return ACCENT_TEXT and 0xFFFFFF // 노랑
+        if (max == 0 || (max - min) / max.toFloat() < 0.2f)
+            return DexDraw.mix(TEXT_FAINT, TEXT, ((lum - 0.55f) / 0.4f).coerceIn(0f, 1f)) and 0xFFFFFF
+        val f = 0.42f / lum
+        fun ch(c: Int) = (c * f).toInt().coerceIn(0, 255)
+        return (ch(r) shl 16) or (ch(gr) shl 8) or ch(b)
+    }
+
+    /** 알파 없이 준 색(옛 방식)만 바꾼다. 0xFF 알파를 붙인 색은 일부러 고른 색이라 그대로 둔다 (채운 버튼의 흰 글자 등). */
+    @JvmStatic fun inkBase(color: Int): Int = if ((color and 0xFC000000.toInt()) == 0) ink(color) else color
+
+    @JvmStatic fun inkStyle(style: net.minecraft.network.chat.Style): net.minecraft.network.chat.Style {
+        val c = style.color ?: return style
+        val mapped = ink(c.value)
+        return if (mapped == c.value) style else style.withColor(mapped)
+    }
+
+    // ------------------------------------------------------------ 목록 (LightEditorListMixin)
+
+    private fun listSpan(list: net.minecraft.client.gui.components.AbstractSelectionList<*>) =
+        (list.getRowLeft() - 4) to (list.getRowLeft() + list.getRowWidth() + 4)
+
+    @JvmStatic fun listBackground(g: GuiGraphics, list: net.minecraft.client.gui.components.AbstractSelectionList<*>) {
+        val (l, r) = listSpan(list)
+        g.fill(l, list.getY(), r, list.getBottom(), 0xC8F4F6F9.toInt())
+    }
+
+    @JvmStatic fun listSeparators(g: GuiGraphics, list: net.minecraft.client.gui.components.AbstractSelectionList<*>) {
+        val (l, r) = listSpan(list)
+        g.fill(l, list.getY(), r, list.getY() + 1, DIVIDER)
+        g.fill(l, list.getBottom() - 1, r, list.getBottom(), DIVIDER)
+    }
+
+    @JvmStatic fun listSelection(g: GuiGraphics, list: net.minecraft.client.gui.components.AbstractSelectionList<*>, top: Int, width: Int, height: Int) {
+        val left = list.getX() + (list.getWidth() - width) / 2
+        g.fill(left, top - 2, left + width, top + height + 2, ACCENT_SOFT)
+        g.fill(left, top - 2, left + 2, top + height + 2, ACCENT)
+    }
+
     /** 스크롤 막대 */
     fun scrollBar(g: GuiGraphics, x: Int, top: Int, bottom: Int, thumbY: Int, thumbH: Int) {
         g.fill(x, top, x + 3, bottom, TRACK)

@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 기술 스펙 편집")), com.wagyumon.client.editor.ThemedEditor {
+class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 기술 스펙 편집")), com.wagyumon.client.editor.LightEditor {
     private var state = initial
     private var selected = ""
     private var query = ""

@@ -29,7 +29,7 @@ import kotlin.math.sign
  * 왼쪽: 종 목록 (검색, 수정된 종만 보기). 오른쪽: [기본] 타입·종족값·특성, [기술] 배우는 기술.
  * 원래 값(Cobblemon·애드온)과 다른 값은 빨간색으로 보인다. [저장] 은 파일에만 쓰고, [반영] 을 눌러야 서버에 적용된다.
  */
-class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("종 데이터 편집")), com.wagyumon.client.editor.ThemedEditor {
+class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("종 데이터 편집")), com.wagyumon.client.editor.LightEditor {
     private var status: SpeciesStatus = open.status
     private var selected: String? = open.focus.ifEmpty { null }
     private var live: SpeciesData? = null

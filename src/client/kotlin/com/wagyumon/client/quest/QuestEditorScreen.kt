@@ -22,7 +22,7 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
 /** 퀘스트 편집기 (OP): 왼쪽 퀘스트 목록, 오른쪽 기본·목표·보상·지역 개방. 저장하면 서버가 검증해 quests.json 에 쓴다. */
-class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.literal("퀘스트 편집기")), com.wagyumon.client.editor.ThemedEditor {
+class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.literal("퀘스트 편집기")), com.wagyumon.client.editor.LightEditor {
     private val gson = QuestConfig.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()

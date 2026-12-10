@@ -17,7 +17,7 @@ import net.minecraft.network.chat.Component
  * [onApply] receives the drawn sample IDs in party order; nothing is saved until the editor's 저장.
  */
 class TrainerPartyDrawScreen(private val parent: Screen, private val onApply: (List<String>) -> Unit) :
-    Screen(Component.literal("무작위 파티 구성")), com.wagyumon.client.editor.ThemedEditor {
+    Screen(Component.literal("무작위 파티 구성")), com.wagyumon.client.editor.LightEditor {
     private companion object {
         var count = 3
         var typeIndex = 0 // 0 = any; persists between openings like the other options

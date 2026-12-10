@@ -12,21 +12,23 @@ interface ThemedEditor
  * are recoloured by EditorButtonThemeMixin / EditorEditBoxThemeMixin.
  */
 object EditorTheme {
-    const val EDGE = 0xFF12161C.toInt()
-    const val BODY = 0xFF232A35.toInt()
-    const val HEADER = 0xFF1A2029.toInt()
-    const val HEADER_LINE = 0xFF10141A.toInt()
-    const val PANEL = 0xFF1D232C.toInt()
-    const val PANEL_LIGHT = 0xFF2A323E.toInt()
-    const val CARD = 0xFF2B3441.toInt()
-    const val ROW_HIGHLIGHT = 0xFF343E4C.toInt()
-    const val DIVIDER = 0xFF3A4452.toInt()
-    const val ACCENT = 0xFF52C77E.toInt()
-    const val ACCENT_DARK = 0xFF1B2A22.toInt()
-    const val TEXT = 0xFFE6EBF1.toInt()
-    const val TEXT_DIM = 0xFF9AA5B4.toInt()
-    const val TEXT_FAINT = 0xFF6B7685.toInt()
-    const val INSET = 0xFF1D232C.toInt()
+    // 색은 화면에 따라 바뀐다: [LightEditor] 화면이면 밝은 도감 디자인, 아니면 어두운 슬레이트.
+    private val light get() = LightTheme.active()
+    val EDGE get() = if (light) LightTheme.DIVIDER else 0xFF12161C.toInt()
+    val BODY get() = if (light) -1 else 0xFF232A35.toInt()
+    val HEADER get() = if (light) LightTheme.ACCENT_PALE else 0xFF1A2029.toInt()
+    val HEADER_LINE get() = if (light) LightTheme.ACCENT_SOFT else 0xFF10141A.toInt()
+    val PANEL get() = if (light) LightTheme.PANEL else 0xFF1D232C.toInt()
+    val PANEL_LIGHT get() = if (light) -1 else 0xFF2A323E.toInt()
+    val CARD get() = if (light) LightTheme.PANEL else 0xFF2B3441.toInt()
+    val ROW_HIGHLIGHT get() = if (light) LightTheme.ACCENT_SOFT else 0xFF343E4C.toInt()
+    val DIVIDER get() = if (light) LightTheme.DIVIDER else 0xFF3A4452.toInt()
+    val ACCENT get() = if (light) LightTheme.ACCENT else 0xFF52C77E.toInt()
+    val ACCENT_DARK get() = if (light) LightTheme.ACCENT_SOFT else 0xFF1B2A22.toInt()
+    val TEXT get() = if (light) LightTheme.TEXT else 0xFFE6EBF1.toInt()
+    val TEXT_DIM get() = if (light) LightTheme.TEXT_DIM else 0xFF9AA5B4.toInt()
+    val TEXT_FAINT get() = if (light) LightTheme.TEXT_FAINT else 0xFF6B7685.toInt()
+    val INSET get() = if (light) LightTheme.PANEL else 0xFF1D232C.toInt()
     const val HEADER_HEIGHT = 17
 
     private const val BUTTON = 0xFF323C4A.toInt()
@@ -52,8 +54,14 @@ object EditorTheme {
         accentMark(g, x1 + 4, y1 + 7, HEADER_HEIGHT - 6)
     }
 
-    /** Whole-screen editors: the frame fills the window. */
-    fun screen(g: GuiGraphics, width: Int, height: Int) = frame(g, 0, 0, width, height)
+    /** Whole-screen editors: the frame fills the window (밝은 화면은 흰 바탕 + 몬스터볼 문양 위에 제목 띠). */
+    fun screen(g: GuiGraphics, width: Int, height: Int) {
+        if (!light) { frame(g, 0, 0, width, height); return }
+        LightTheme.screen(g, width, height)
+        g.fill(0, 3, width, 4 + HEADER_HEIGHT, LightTheme.ACCENT_PALE)
+        g.fill(0, 4 + HEADER_HEIGHT, width, 5 + HEADER_HEIGHT, LightTheme.ACCENT_SOFT)
+        accentMark(g, 4, 7, HEADER_HEIGHT - 6)
+    }
 
     /** Whole-screen editor with a left list panel and a right detail panel split at [splitX]. */
     fun split(g: GuiGraphics, width: Int, height: Int, splitX: Int, top: Int = HEADER_HEIGHT + 3) {
@@ -78,6 +86,7 @@ object EditorTheme {
         button(g, x, y, w, h, active, hovered, focused, "")
 
     @JvmStatic fun button(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, active: Boolean, hovered: Boolean, focused: Boolean, label: String) {
+        if (light) { LightTheme.vanillaButton(g, x, y, w, h, active, hovered || focused, label); return }
         if (active && label in DANGER_LABELS) {
             g.fill(x, y, x + w, y + h, DANGER_EDGE)
             g.fill(x + 1, y + 1, x + w - 1, y + h - 1, if (hovered) DANGER_HOVER else DANGER)
