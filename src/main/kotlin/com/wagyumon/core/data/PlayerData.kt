@@ -47,4 +47,9 @@ object StatKeys {
     const val PLAY_SECONDS = "play_seconds"
     const val BATTLES_LOST = "battles_lost"
     const val TRAINER_BATTLES_WON = "trainer_battles_won"
+    const val PVP_BATTLES_LOST = "pvp_battles_lost"
+    const val TRADES = "trades"
+    /** 첫 전당 등록 시각 (epoch 밀리초). 없으면 아직 등록 전. */
+    const val HALL_OF_FAME_FIRST = "hall_of_fame.first"
+    const val HALL_OF_FAME_COUNT = "hall_of_fame.count"
 }

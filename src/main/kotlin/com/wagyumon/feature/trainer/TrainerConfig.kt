@@ -139,9 +139,10 @@ object TrainerConfig {
             val heal = ResourceLocation.tryParse(t.healItem ?: "")
             require(heal != null && BuiltInRegistries.ITEM.containsKey(heal)) { "${t.id}: 알 수 없는 회복 아이템: ${t.healItem}" }
             val itemExists = { id: String -> ResourceLocation.tryParse(id)?.let { it != ResourceLocation.withDefaultNamespace("air") && BuiltInRegistries.ITEM.containsKey(it) } == true }
-            TrainerEvents.validateConditions("${t.id} 도전", requireNotNull(t.requirements) { "${t.id}: requirements가 비었습니다." }, itemExists)
+            val pokemonCheck = { value: String, create: Boolean -> TrainerInteractions.checkPokemon(value, create, resolveSamples) }
+            TrainerEvents.validateConditions("${t.id} 도전", requireNotNull(t.requirements) { "${t.id}: requirements가 비었습니다." }, itemExists, pokemonCheck)
             require((t.requirementMessage ?: "").length <= 512) { "${t.id}: 조건 미충족 대사는 최대 512자" }
-            TrainerEvents.validateEvents(t.id, requireNotNull(t.events) { "${t.id}: events가 비었습니다." }, itemExists)
+            TrainerEvents.validateEvents(t.id, requireNotNull(t.events) { "${t.id}: events가 비었습니다." }, itemExists, pokemonCheck, TrainerInteractions::moveExists)
             require(t.prizeBase in 0..10000) { "${t.id}: 상금 기본 배율은 0~10000" }
             require(t.prizeMoney in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { "${t.id}: 고정 상금은 0~999,999,999" }
             TrainerEvents.validateVariants(t.id, requireNotNull(t.variants) { "${t.id}: variants가 비었습니다." }, itemExists)

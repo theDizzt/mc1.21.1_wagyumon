@@ -63,8 +63,19 @@ object StatsModule : WagyumonModule {
         val winners = event.winners.filterIsInstance<PlayerBattleActor>().mapNotNull { it.entity?.uuid }.toSet()
         event.losers.filterIsInstance<PlayerBattleActor>().mapNotNull { it.entity }.distinctBy { it.uuid }
             .filter { it.uuid !in winners }.forEach { player ->
-                PlayerDataStore.edit(player) { it.increment(StatKeys.BATTLES_LOST) }
+                PlayerDataStore.edit(player) {
+                    it.increment(StatKeys.BATTLES_LOST)
+                    if (winners.isNotEmpty()) it.increment(StatKeys.PVP_BATTLES_LOST)
+                }
             }
+    }
+
+    override fun onTradeCompleted(event: com.cobblemon.mod.common.api.events.pokemon.TradeEvent.Post) {
+        val server = Wagyumon.server ?: return
+        listOf(event.tradeParticipant1, event.tradeParticipant2).map { it.uuid }.distinct().forEach { uuid ->
+            val player = server.playerList.getPlayer(uuid) ?: return@forEach
+            PlayerDataStore.edit(player) { it.increment(StatKeys.TRADES) }
+        }
     }
 
     override fun onEvolutionComplete(event: EvolutionCompleteEvent) {
@@ -97,6 +108,8 @@ object StatsModule : WagyumonModule {
             " - 야생" to StatKeys.WILD_BATTLES_WON,
             " - 플레이어" to StatKeys.PVP_BATTLES_WON,
             " - 트레이너" to StatKeys.TRAINER_BATTLES_WON,
+            "통신 대전 패배" to StatKeys.PVP_BATTLES_LOST,
+            "통신 교환" to StatKeys.TRADES,
             "배틀 패배" to StatKeys.BATTLES_LOST,
             "진화" to StatKeys.EVOLUTIONS,
         ).map { (label, key) -> "$label: ${data.stat(key)}" }.toMutableList()

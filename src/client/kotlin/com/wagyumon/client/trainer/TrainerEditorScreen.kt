@@ -58,11 +58,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "no_tera" to "배틀 중 테라스탈을 쓸 수 없습니다 (테라스탈을 추가하는 모드를 쓸 때).",
     )
     private val conditionLabels = mapOf("badge" to "배지 보유", "badge_count" to "배지 개수", "trainer" to "트레이너 승리",
-        "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러", "level" to "트레이너 레벨", "quest" to "퀘스트 상태")
+        "flag" to "플래그", "item" to "아이템 소지", "money" to "포켓달러", "level" to "트레이너 레벨", "quest" to "퀘스트 상태",
+        "pokemon" to "포켓몬 보유", "story" to "스토리 단계")
     private val actionLabels = mapOf("message" to "대사", "item" to "아이템 지급", "command" to "명령어", "flag" to "플래그 설정",
         "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기",
-        "quest_start" to "퀘스트 시작", "quest_complete" to "퀘스트 완료(보고)")
-    private val triggerLabels = mapOf("interact" to "말 걸 때", "win" to "플레이어 승리", "lose" to "플레이어 패배")
+        "quest_start" to "퀘스트 시작", "quest_complete" to "퀘스트 완료(보고)",
+        "pokemon" to "포켓몬 지급", "teach_move" to "기술 가르치기", "trade" to "포켓몬 교환", "story" to "스토리 단계 설정", "hall_of_fame" to "전당 등록")
+    private val triggerLabels = mapOf("interact" to "말 걸 때", "detect" to "플레이어 감지", "battle_start" to "배틀 시작",
+        "dialogue_end" to "대화 종료(도전 안 함)", "win" to "플레이어 승리", "lose" to "플레이어 패배")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
@@ -429,7 +432,9 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             val once = flag(e, "once")
             section("이벤트 ${i + 1}")
             buttons(
-                Btn("시점: ${triggerLabels.getValue(trigger)}", "말 걸 때: 우클릭으로 대화를 시작할 때 (도전 가능 여부보다 먼저)\n플레이어 승리/패배: 이 트레이너와의 배틀이 끝났을 때") {
+                Btn("시점: ${triggerLabels.getValue(trigger)}", "말 걸 때: 우클릭으로 대화를 시작할 때 (도전 가능 여부보다 먼저)\n플레이어 감지: 이동 탭의 감지가 켜져 있을 때 플레이어를 발견한 순간 (\"!\")\n" +
+                    "  대화 전용 NPC는 이 시점의 이벤트가 실행될 때만 감지합니다\n배틀 시작: 도전을 수락해 배틀이 시작된 직후\n" +
+                    "대화 종료: 도전 대화창을 도전하지 않고 닫았을 때\n플레이어 승리/패배: 이 트레이너와의 배틀이 끝났을 때") {
                     val all = TrainerEvents.TRIGGERS
                     e.addProperty("trigger", all[(all.indexOf(trigger) + 1) % all.size]); rebuildWidgets()
                 },
@@ -470,6 +475,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 "flag" -> cells(Cell("플래그 키 (소문자·숫자·_.:-)", c, "id", 64), Cell("값 (빈칸: 켜져 있음)", c, "value", 64))
                 "money" -> cells(Cell("보유 포켓달러 (이상, P)", c, "count", 9))
                 "level" -> cells(Cell("트레이너 레벨 (이상, 1~100)", c, "count", 3))
+                "story" -> cells(Cell("스토리 단계 (이상, 0~10000)", c, "count", 5))
+                "pokemon" -> {
+                    cells(Cell("포켓몬 속성 (빈칸: 아무 포켓몬, 예 pikachu shiny=yes)", c, "value", 256), Cell("마리 수 (이상)", c, "count", 4))
+                    val partyOnly = c.get("id")?.takeIf { it.isJsonPrimitive }?.asString == "party"
+                    buttons(Btn(if (partyOnly) "범위: 파티만" else "범위: 파티 + PC", "누를 때마다 바뀝니다") {
+                        c.addProperty("id", if (partyOnly) "" else "party"); rebuildWidgets()
+                    })
+                }
                 "quest" -> {
                     cells(Cell("퀘스트 ID (quests.json, /wm quest list)", c, "id", 48))
                     val state = c.get("value")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it in TrainerEvents.QUEST_STATE_LABELS } ?: "done"
@@ -494,7 +507,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             buttons(
                 Btn("결과 ${i + 1}: ${actionLabels.getValue(type)}", "누를 때마다 종류가 바뀝니다") {
                     val all = TrainerEvents.ACTION_TYPES
-                    a.addProperty("type", all[(all.indexOf(type) + 1) % all.size]); rebuildWidgets()
+                    val next = all[(all.indexOf(type) + 1) % all.size]
+                    a.addProperty("type", next)
+                    if (next == "teach_move" || next == "story") a.addProperty("count", 0)
+                    rebuildWidgets()
                 },
                 Btn("× 결과 삭제") { actions.remove(i); rebuildWidgets() },
             )
@@ -504,6 +520,27 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 "command" -> text("명령어 ({player}, {uuid}, 서버 권한 실행)", a, "value", 256)
                 "flag" -> cells(Cell("플래그 키", a, "id", 64), Cell("값 (빈칸: true, -: 지움)", a, "value", 64))
                 "money" -> cells(Cell("금액 P (음수: 차감, 모자라면 남은 결과 중단)", a, "count", 10))
+                "story" -> {
+                    cells(Cell("스토리 단계로 설정 (0~10000)", a, "count", 5))
+                    note("§7그 값으로 바꿉니다 (낮추기도 함). 조건 '스토리 단계'와 함께 쓰세요.")
+                }
+                "pokemon" -> {
+                    text("지급할 포켓몬 (속성 문자열, 예 eevee level=5 shiny=yes · sample:<샘플 ID>)", a, "value", 512)
+                    note("§7파티가 차면 PC로 보냅니다. 둘 다 가득 차면 알리고 남은 결과를 멈춥니다.")
+                }
+                "teach_move" -> {
+                    cells(Cell("기술 ID (예 thunderbolt)", a, "id", 48), Cell("가격 P (0: 무료)", a, "count", 10))
+                    val any = a.get("value")?.takeIf { it.isJsonPrimitive }?.asString == "any"
+                    buttons(Btn(if (any) "대상: 아무 포켓몬" else "대상: 배울 수 있는 포켓몬만", "배울 수 있는 포켓몬: 레벨업·기술머신·가르침·알 기술 목록에 있는 포켓몬") {
+                        a.addProperty("value", if (any) "" else "any"); rebuildWidgets()
+                    })
+                    note("§7Cobblemon 파티 선택 화면을 엽니다. 기술이 4개면 잊을 기술을 고릅니다. 다 고르면 가격을 받고 남은 결과를 이어서 실행합니다.")
+                }
+                "trade" -> {
+                    cells(Cell("받을 포켓몬 종 (빈칸: 아무 포켓몬)", a, "id", 64))
+                    text("줄 포켓몬 (속성 문자열 · sample:<샘플 ID>)", a, "value", 512)
+                    note("§7파티에서 받을 포켓몬을 고르면 줄 포켓몬으로 바꿉니다. 교환이 끝나야 남은 결과를 이어서 실행합니다 (취소하면 멈춤).")
+                }
                 "quest_start" -> {
                     cells(Cell("퀘스트 ID (quests.json)", a, "id", 48))
                     note("§7받을 수 없으면(진행 중·완료·선행 퀘스트 미완료) 알리고 남은 결과를 멈춥니다.")
@@ -516,6 +553,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                     cells(Cell("상점 ID (shops.json, /wm shop list)", a, "id", 48))
                     note("§7말 걸 때 시점이면 도전 대화창 대신 상점이 열립니다 (상점 NPC).")
                 }
+                "hall_of_fame" -> note("§7트레이너 카드에 첫 전당 등록 날짜를 남깁니다 (처음 한 번만, 이후에는 횟수만 늘어남).")
                 else -> note("§7플레이어 파티를 모두 회복합니다.")
             }
         }

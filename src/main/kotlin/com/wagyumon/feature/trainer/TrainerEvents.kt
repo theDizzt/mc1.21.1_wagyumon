@@ -4,10 +4,14 @@ package com.wagyumon.feature.trainer
  * [13] 조건, [14] 결과, [12] 이벤트 (1단계). Minecraft 타입 없음: 검사·설명·검증만 하고 단위 테스트한다.
  *
  * - 조건 [NpcCondition]: badge(배지 보유) · badge_count(배지 N개 이상) · trainer(트레이너에게 N번 이상 승리) ·
- *   flag(플래그 값, value 가 비면 "켜짐") · item(아이템 N개 이상 소지) · money(포켓달러 N 이상) · level(트레이너 레벨 N 이상). negate 면 반대.
+ *   flag(플래그 값, value 가 비면 "켜짐") · item(아이템 N개 이상 소지) · money(포켓달러 N 이상) · level(트레이너 레벨 N 이상) ·
+ *   quest(퀘스트 상태) · pokemon(value 속성에 맞는 포켓몬 N마리 이상, id "party" 면 파티만) · story(스토리 단계 N 이상). negate 면 반대.
  * - 결과 [NpcAction]: message(대사) · item(아이템 지급) · command(서버 권한 명령) · flag(플래그 설정, 값 "-" 는 지움) · heal(파티 회복) ·
- *   money(포켓달러 지급, count 가 음수면 차감 — 모자라면 그 이벤트의 남은 결과를 멈춤).
- * - 이벤트 [NpcEvent]: trigger(interact 말 걸기 · win 플레이어 승리 · lose 플레이어 패배) 때 조건이 모두 맞으면 결과를 차례로 실행.
+ *   money(포켓달러 지급, count 가 음수면 차감 — 모자라면 그 이벤트의 남은 결과를 멈춤) · shop · quest_start · quest_complete ·
+ *   pokemon(value 포켓몬 지급) · teach_move(id 기술을 고른 포켓몬에게, count 가격) · trade(id 종을 받고 value 포켓몬을 줌) · story(단계를 count 로).
+ *   teach_move·trade 는 Cobblemon 선택 화면을 열고, 플레이어가 끝내야 남은 결과를 이어서 실행한다 (취소하면 멈춤).
+ * - 이벤트 [NpcEvent]: trigger(interact 말 걸기 · detect 플레이어 감지 · battle_start 배틀 시작 · dialogue_end 도전하지 않고 대화 닫기 ·
+ *   win 플레이어 승리 · lose 플레이어 패배) 때 조건이 모두 맞으면 결과를 차례로 실행.
  *   once 면 플레이어마다 한 번.
  *
  * 플래그는 플레이어 데이터의 `custom.<키>` 에 저장해 시스템 기록(trainer.* 등)과 섞이지 않는다.
@@ -62,14 +66,25 @@ interface NpcFacts {
     fun level(): Int = 1
     /** 퀘스트 [id] 가 [state] 인가 (QuestRules.STATES). */
     fun quest(id: String, state: String): Boolean = false
+    /** [properties] (Cobblemon 속성 문자열, 빈칸: 아무 포켓몬) 에 맞는 포켓몬 수. [partyOnly] 가 아니면 PC 포함. */
+    fun pokemon(properties: String, partyOnly: Boolean): Int = 0
+    /** 스토리 진행 단계 (기본 0). */
+    fun story(): Int = 0
 }
 
 object TrainerEvents {
-    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level", "quest")
-    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop", "quest_start", "quest_complete")
-    val TRIGGERS = listOf("interact", "win", "lose")
+    val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level", "quest", "pokemon", "story")
+    val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop", "quest_start", "quest_complete",
+        "pokemon", "teach_move", "trade", "story", "hall_of_fame")
+    val TRIGGERS = listOf("interact", "detect", "battle_start", "dialogue_end", "win", "lose")
+    /** 선택 화면을 여는 결과: 플레이어가 끝내야 남은 결과를 실행한다. */
+    val INTERACTIVE_ACTIONS = setOf("teach_move", "trade")
+    const val MAX_STORY = 10000
+    const val STORY_KEY = "story.stage"
     val FLAG_KEY = Regex("[a-z0-9_.:-]{1,64}")
     private val ID = Regex("[a-z0-9_-]{1,48}")
+    private val MOVE = Regex("[a-z0-9]{1,48}")
+    private val SPECIES = Regex("([a-z0-9_.-]+:)?[a-z0-9_.-]{1,64}")
     const val FLAG_PREFIX = "custom."
     const val MAX_CONDITIONS = 8
     const val MAX_ACTIONS = 8
@@ -107,6 +122,8 @@ object TrainerEvents {
             "money" -> facts.money() >= c.count
             "level" -> facts.level() >= c.count
             "quest" -> facts.quest(c.id, c.value.ifEmpty { "done" })
+            "pokemon" -> facts.pokemon(c.value, c.id == "party") >= c.count.coerceAtLeast(1)
+            "story" -> facts.story() >= c.count
             else -> false
         }
         return result != c.negate
@@ -133,20 +150,25 @@ object TrainerEvents {
             "money" -> "${com.wagyumon.feature.economy.MoneyRules.format(c.count.toLong())} ${if (no) "미만" else "이상"}"
             "level" -> "트레이너 레벨 ${c.count} ${if (no) "미만" else "이상"}"
             "quest" -> "퀘스트 '${questName(c.id)}' ${QUEST_STATE_LABELS[c.value.ifEmpty { "done" }] ?: c.value}${if (no) " 아님" else ""}"
+            "pokemon" -> "${if (c.id == "party") "파티에 " else ""}${c.value.ifBlank { "포켓몬" }} ${c.count.coerceAtLeast(1)}마리 ${if (no) "미만" else "이상"}"
+            "story" -> "스토리 ${c.count}단계 ${if (no) "전" else "이상"}"
             else -> c.type
         }
     }
 
     /** 잘못된 값이 있으면 IllegalArgumentException. [itemExists] 는 아이템 ID 확인 (서버에서 레지스트리로). */
-    fun validateConditions(where: String, conditions: List<NpcCondition>, itemExists: (String) -> Boolean) {
+    fun validateConditions(where: String, conditions: List<NpcCondition>, itemExists: (String) -> Boolean,
+                           pokemonCheck: (String, Boolean) -> Unit = { _, _ -> }) {
         require(conditions.size <= MAX_CONDITIONS) { "$where: 조건은 최대 $MAX_CONDITIONS 개" }
         conditions.forEachIndexed { i, c ->
             val at = "$where 조건 ${i + 1}"
             require(c.type in CONDITION_TYPES) { "$at: 종류는 ${CONDITION_TYPES.joinToString("/")}" }
             if (c.type == "money") require(c.count in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { "$at: 금액은 0~${com.wagyumon.feature.economy.MoneyRules.MAX}" }
+            else if (c.type == "story") require(c.count in 0..MAX_STORY) { "$at: 스토리 단계는 0~$MAX_STORY" }
             else if (c.type == "level") require(c.count in 1..com.wagyumon.feature.economy.LevelCurve.MAX_LEVEL) { "$at: 레벨은 1~${com.wagyumon.feature.economy.LevelCurve.MAX_LEVEL}" }
             else require(c.count in 0..10000) { "$at: 수량은 0~10000" }
-            require(c.value.length <= 64 && c.value.none { it.isISOControl() }) { "$at: 값은 최대 64자" }
+            val valueLimit = if (c.type == "pokemon") 256 else 64
+            require(c.value.length <= valueLimit && c.value.none { it.isISOControl() }) { "$at: 값은 최대 ${valueLimit}자" }
             when (c.type) {
                 "badge", "trainer" -> require(c.id.matches(ID)) { "$at: ID는 소문자·숫자·_·- 1~48자" }
                 "flag" -> require(c.id.matches(FLAG_KEY)) { "$at: 플래그 키는 소문자·숫자·_.:- 1~64자" }
@@ -155,16 +177,25 @@ object TrainerEvents {
                     require(c.id.matches(ID)) { "$at: 퀘스트 ID는 소문자·숫자·_·- 1~48자" }
                     require(c.value.isEmpty() || c.value in com.wagyumon.feature.quest.QuestRules.STATES) { "$at: 퀘스트 상태는 ${com.wagyumon.feature.quest.QuestRules.STATES.joinToString("/")}" }
                 }
+                "pokemon" -> {
+                    require(c.id.isEmpty() || c.id == "party") { "$at: 범위는 빈칸(파티+PC) 또는 party" }
+                    if (c.value.isNotBlank()) pokemonCheck(c.value, false)
+                }
             }
         }
     }
 
-    fun validateEvents(where: String, events: List<NpcEvent>, itemExists: (String) -> Boolean) {
+    /**
+     * [pokemonCheck] (서버): 포켓몬 속성 문자열 검사, 두 번째 인자가 true 면 실제로 만들 수 있어야 함 (지급). 문제면 예외.
+     * [moveExists] (서버): 기술 ID 확인.
+     */
+    fun validateEvents(where: String, events: List<NpcEvent>, itemExists: (String) -> Boolean,
+                       pokemonCheck: (String, Boolean) -> Unit = { _, _ -> }, moveExists: (String) -> Boolean = { true }) {
         require(events.size <= MAX_EVENTS) { "$where: 이벤트는 최대 $MAX_EVENTS 개" }
         events.forEachIndexed { i, e ->
             val at = "$where 이벤트 ${i + 1}"
             require(e.trigger in TRIGGERS) { "$at: 시점은 ${TRIGGERS.joinToString("/")}" }
-            validateConditions(at, requireNotNull(e.conditions) { "$at: conditions가 비었습니다." }, itemExists)
+            validateConditions(at, requireNotNull(e.conditions) { "$at: conditions가 비었습니다." }, itemExists, pokemonCheck)
             val actions = requireNotNull(e.actions) { "$at: actions가 비었습니다." }
             require(actions.size <= MAX_ACTIONS) { "$at: 결과는 최대 $MAX_ACTIONS 개" }
             actions.forEachIndexed { j, a ->
@@ -178,6 +209,22 @@ object TrainerEvents {
                     "flag" -> require(a.id.matches(FLAG_KEY) && a.value.length <= 64) { "$ap: 플래그 키는 소문자·숫자·_.:- 1~64자, 값은 최대 64자" }
                     "shop" -> require(a.id.matches(ID)) { "$ap: 상점 ID(shops.json)를 입력하세요." }
                     "quest_start", "quest_complete" -> require(a.id.matches(ID)) { "$ap: 퀘스트 ID(quests.json)를 입력하세요." }
+                    "pokemon" -> {
+                        require(a.value.isNotBlank()) { "$ap: 지급할 포켓몬(속성 문자열 또는 sample:<ID>)을 입력하세요." }
+                        runCatching { pokemonCheck(a.value, true) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
+                    }
+                    "teach_move" -> {
+                        require(a.id.matches(MOVE) && moveExists(a.id)) { "$ap: 알 수 없는 기술 ID: ${a.id} (예: thunderbolt)" }
+                        require(a.value.isEmpty() || a.value == "any") { "$ap: 조건은 빈칸(배울 수 있는 포켓몬만) 또는 any" }
+                        require(a.count in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { "$ap: 가격은 0~999,999,999P" }
+                    }
+                    "trade" -> {
+                        require(a.id.isEmpty() || a.id.matches(SPECIES)) { "$ap: 받을 포켓몬 종 (예: pikachu, 빈칸: 아무 포켓몬)" }
+                        require(a.value.isNotBlank()) { "$ap: 줄 포켓몬(속성 문자열 또는 sample:<ID>)을 입력하세요." }
+                        runCatching { pokemonCheck(a.value, true) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
+                        if (a.id.isNotEmpty()) runCatching { pokemonCheck(a.id, false) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
+                    }
+                    "story" -> require(a.count in 0..MAX_STORY) { "$ap: 스토리 단계는 0~$MAX_STORY" }
                     "money" -> require(a.count != 0 && kotlin.math.abs(a.count.toLong()) <= com.wagyumon.feature.economy.MoneyRules.MAX) { "$ap: 금액은 0이 아니고 ±999,999,999 이내 (음수: 차감)" }
                 }
             }

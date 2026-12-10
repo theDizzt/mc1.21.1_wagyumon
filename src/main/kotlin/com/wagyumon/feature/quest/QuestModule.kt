@@ -296,6 +296,7 @@ object QuestModule : WagyumonModule {
      * /wm quest list | reload                     (OP)
      * /wm quest edit [id]                         (OP) 편집기
      * /wm quest start|complete|reset <플레이어> <id>  (OP) 조건 무시하고 시작 / 목표 무시하고 완료 / 기록 삭제
+     * /wm quest story <플레이어> [단계]             (OP) 스토리 진행 단계 보기·설정
      */
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         fun questArg() = Commands.argument("id", StringArgumentType.word()).suggests { _, b -> SharedSuggestionProvider.suggest(quests.keys, b) }
@@ -317,6 +318,22 @@ object QuestModule : WagyumonModule {
             .then(Commands.literal("edit").requires(Permissions::isAdmin)
                 .executes { ctx -> QuestEditor.open(ctx.source.playerOrException, quests.keys.firstOrNull() ?: ""); 1 }
                 .then(questArg().executes { ctx -> QuestEditor.open(ctx.source.playerOrException, StringArgumentType.getString(ctx, "id")); 1 }))
+        // [13] Story stage (trainer condition/result "story"): /wm quest story <player> [stage]
+        val storyKey = com.wagyumon.feature.trainer.TrainerEvents.STORY_KEY
+        node.then(Commands.literal("story").requires(Permissions::isAdmin)
+            .then(Commands.argument("player", EntityArgument.player())
+                .executes { ctx ->
+                    val target = EntityArgument.getPlayer(ctx, "player")
+                    val stage = PlayerDataStore[target].stats[storyKey] ?: 0L
+                    ctx.source.sendSuccess({ Component.literal("${target.gameProfile.name}: 스토리 단계 $stage") }, false); 1
+                }
+                .then(Commands.argument("stage", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, com.wagyumon.feature.trainer.TrainerEvents.MAX_STORY))
+                    .executes { ctx ->
+                        val target = EntityArgument.getPlayer(ctx, "player")
+                        val stage = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "stage")
+                        PlayerDataStore.edit(target) { it.stats[storyKey] = stage.toLong() }
+                        ctx.source.sendSuccess({ Component.literal("${target.gameProfile.name}: 스토리 단계를 $stage(으)로 설정했습니다.") }, true); 1
+                    })))
         for (action in listOf("start", "complete", "reset")) {
             node.then(Commands.literal(action).requires(Permissions::isAdmin)
                 .then(Commands.argument("player", EntityArgument.player()).then(questArg().executes { ctx ->

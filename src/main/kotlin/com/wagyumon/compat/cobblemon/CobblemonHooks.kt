@@ -22,6 +22,7 @@ object CobblemonHooks {
         relay(CobblemonEvents.EVOLUTION_COMPLETE, "EVOLUTION_COMPLETE") { m, e -> m.onEvolutionComplete(e) }
         relay(CobblemonEvents.LEVEL_UP_EVENT, "LEVEL_UP") { m, e -> m.onLevelUp(e) }
         relay(CobblemonEvents.POKEMON_FAINTED, "POKEMON_FAINTED") { m, e -> m.onPokemonFainted(e) }
+        relay(CobblemonEvents.TRADE_EVENT_POST, "TRADE_EVENT_POST") { m, e -> m.onTradeCompleted(e) }
 
         Wagyumon.LOGGER.info("Cobblemon 이벤트 훅 등록 완료")
     }

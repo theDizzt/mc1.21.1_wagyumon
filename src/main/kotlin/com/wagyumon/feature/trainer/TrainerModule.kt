@@ -269,6 +269,8 @@ object TrainerModule : WagyumonModule {
         override fun money() = com.wagyumon.feature.economy.Money.balance(player)
         override fun level() = com.wagyumon.feature.economy.TrainerLevel.level(player.uuid)
         override fun quest(id: String, state: String) = com.wagyumon.feature.quest.QuestModule.check(player, id, state)
+        override fun pokemon(properties: String, partyOnly: Boolean) = TrainerInteractions.count(player, properties, partyOnly)
+        override fun story() = (PlayerDataStore[player].stats[TrainerEvents.STORY_KEY] ?: 0L).toInt()
     }
     /** [10]·[11]·[09] The first variant whose conditions all pass for this player (null: none / no variants). */
     private fun variant(player: ServerPlayer, t: TrainerDefinition): TrainerVariant? =
@@ -288,16 +290,21 @@ object TrainerModule : WagyumonModule {
     /**
      * [12]·[14] Runs this trainer's events for [trigger] in order. Each event runs its actions when all its conditions
      * pass (checked just before it runs, so an earlier event's flag can enable a later one). One failing action is
-     * logged and the rest continue.
+     * logged and the rest continue. An interactive action (teach_move, trade) opens a Cobblemon selection screen;
+     * the event's remaining actions run only after the player finishes it (cancelling stops them).
+     *
+     * Returns true when an action opened a screen (shop or selection): the interact dialogue is then skipped.
+     * [eventsRan] counts events whose actions started (talk-only NPCs fall back to their dialogue when 0).
      */
-    /** Returns true when an action opened a shop screen (the interact dialogue is then skipped). */
-    /** Number of events whose actions ran in the last [runEvents] call (talk-only NPCs fall back to dialogue when 0). */
     private var eventsRan = 0
+    private enum class Step { NEXT, STOP, WAIT }
     private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String): Boolean {
-        var shopOpened = false
+        var screenOpened = false
         eventsRan = 0
         t.events.forEachIndexed { index, event ->
             if (event.trigger != trigger) return@forEachIndexed
+            // Only one selection screen at a time: later events wait for the next conversation.
+            if (screenOpened) return@forEachIndexed
             val onceKey = TrainerEvents.onceKey(t.id, index)
             if (event.once && PlayerDataStore[player].flags[onceKey] == "true") return@forEachIndexed
             if (TrainerEvents.unmet(event.conditions, facts(player)).isNotEmpty()) return@forEachIndexed
@@ -307,45 +314,68 @@ object TrainerModule : WagyumonModule {
                 tell(player, "포켓달러가 부족합니다. (필요 ${com.wagyumon.feature.economy.MoneyRules.format(cost)})")
                 return@forEachIndexed
             }
-            var completed = true
             eventsRan++
-            for (action in event.actions) {
-                val proceed = try { runAction(player, t, action) }
-                catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e); true }
-                if (action.type == "shop" && proceed) shopOpened = true
-                if (!proceed) { completed = false; break }
-            }
-            // A "once" event that stopped (e.g. could not pay) stays available.
-            if (event.once && completed) PlayerDataStore.edit(player) { it.flags[onceKey] = "true" }
+            if (continueEvent(player, t, index, event, 0)) screenOpened = true
         }
-        return shopOpened
+        return screenOpened
     }
-    /** false: stop this event's remaining actions (e.g. not enough money to pay). */
-    private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction): Boolean {
+    /** Runs [event]'s actions from [from]. Returns true when a screen was opened (shop, or a selection that will resume). */
+    private fun continueEvent(player: ServerPlayer, t: TrainerDefinition, index: Int, event: NpcEvent, from: Int): Boolean {
+        var screen = false
+        for (i in from until event.actions.size) {
+            val action = event.actions[i]
+            val step = try {
+                runAction(player, t, action) {
+                    if (!player.isRemoved) runCatching { continueEvent(player, t, index, event, i + 1) }
+                        .onFailure { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 이어서 실행 실패", t.id, index + 1, it) }
+                }
+            } catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e); Step.NEXT }
+            if (action.type == "shop" && step == Step.NEXT) screen = true
+            when (step) {
+                Step.NEXT -> {}
+                Step.STOP -> return screen // A "once" event that stopped (e.g. could not pay) stays available.
+                Step.WAIT -> return true
+            }
+        }
+        if (event.once) PlayerDataStore.edit(player) { it.flags[TrainerEvents.onceKey(t.id, index)] = "true" }
+        return screen
+    }
+    /** STOP: stop this event's remaining actions (e.g. not enough money). WAIT: a selection screen calls [resume] when done. */
+    private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction, resume: () -> Unit): Step {
+        fun fail(message: String): Step { tell(player, message); return Step.STOP }
         when (action.type) {
             "message" -> tell(player, "${display(t)}: ${action.value.replace("{player}", player.gameProfile.name)}")
             "item" -> giveItems(player, listOf(TrainerReward(action.id, action.count)))
             "command" -> runRewardCommands(player, t, listOf(action.value))
             "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
             "heal" -> CobblemonBridge.healParty(player)
+            "story" -> PlayerDataStore.edit(player) { it.stats[TrainerEvents.STORY_KEY] = action.count.toLong() }
+            "hall_of_fame" -> if (com.wagyumon.feature.card.TrainerCardModule.enterHallOfFame(player)) tell(player, "전당에 등록되었습니다! 트레이너 카드에 오늘 날짜가 기록됩니다.")
+            "pokemon" -> TrainerInteractions.give(player, action.value)?.let { return fail(it) }
+            "teach_move" -> {
+                TrainerInteractions.teach(player, action.id, action.value == "any", action.count.toLong(), resume)?.let { return fail(it) }
+                return Step.WAIT
+            }
+            "trade" -> {
+                TrainerInteractions.trade(player, action.id, action.value, resume)?.let { return fail(it) }
+                return Step.WAIT
+            }
             "quest_start", "quest_complete" -> {
                 val problem = if (action.type == "quest_start") com.wagyumon.feature.quest.QuestModule.start(player, action.id)
                     else com.wagyumon.feature.quest.QuestModule.complete(player, action.id)
-                if (problem != null) { tell(player, problem); return false }
+                if (problem != null) return fail(problem)
             }
             "shop" -> if (!com.wagyumon.feature.shop.ShopModule.open(player, action.id, npcPosition[player.uuid])) {
-                tell(player, "상점을 열 수 없습니다: ${action.id}"); return false
+                return fail("상점을 열 수 없습니다: ${action.id}")
             }
             "money" -> {
                 val reason = "trainer:${t.id}:event"
                 if (action.count > 0) com.wagyumon.feature.economy.Money.give(player.uuid, action.count.toLong(), reason)
-                else if (!com.wagyumon.feature.economy.Money.take(player.uuid, -action.count.toLong(), reason)) {
-                    tell(player, "포켓달러가 부족합니다. (필요 ${com.wagyumon.feature.economy.MoneyRules.format(-action.count.toLong())})")
-                    return false
-                }
+                else if (!com.wagyumon.feature.economy.Money.take(player.uuid, -action.count.toLong(), reason))
+                    return fail("포켓달러가 부족합니다. (필요 ${com.wagyumon.feature.economy.MoneyRules.format(-action.count.toLong())})")
             }
         }
-        return true
+        return Step.NEXT
     }
     /** Beaten at least once (win counter, or the first-reward flag kept by older versions). */
     private fun cleared(player: ServerPlayer, t: TrainerDefinition): Boolean {
@@ -450,7 +480,12 @@ object TrainerModule : WagyumonModule {
         val session = dialogues[player.uuid] ?: return
         if (session.token != payload.token) return
         dialogues.remove(player.uuid) // Tokens are single-use, even on rejected attempts.
-        if (!payload.accept) return
+        if (!payload.accept) {
+            // [12] "dialogue_end": closed the challenge dialogue without battling.
+            val t = npcs[session.npc]?.let { definitions[trainerId(it)] }
+            if (t != null && t.events.any { it.trigger == "dialogue_end" }) runEvents(player, t, "dialogue_end")
+            return
+        }
         if (session.expires < System.currentTimeMillis() || session.dimension != player.level().dimension().location()) {
             tell(player, "대화가 만료되었습니다. 다시 우클릭해 주세요."); return
         }
@@ -494,6 +529,7 @@ object TrainerModule : WagyumonModule {
                     com.wagyumon.feature.music.TrainerBattleMusic.start(player, result.battle.battleId, t.battleMusic)
                     dialogues.entries.removeIf { it.value.npc == npc.uuid }
                     if (t.battleStartMessage.isNotEmpty()) tell(player, "${display(t)}: ${t.battleStartMessage}")
+                    if (t.events.any { it.trigger == "battle_start" }) runEvents(player, t, "battle_start")
                 }
                 is ErroredBattleStart -> { result.sendTo(player); tell(player, "배틀을 시작하지 못했습니다.") }
             }
@@ -625,6 +661,15 @@ object TrainerModule : WagyumonModule {
             if (npc == null || !busy(npc)) { refreshAfterBattle.remove(uuid); if (npc != null) apply(npc) }
         }
     }
+    /** Talk-only NPC "detect": a matching event would run for this player (so it does not call out for nothing). */
+    private fun detectable(player: ServerPlayer, npc: NPCEntity, t: TrainerDefinition): Boolean {
+        if (player.level() != npc.level() || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return false
+        val data = PlayerDataStore[player]
+        return t.events.withIndex().any { (index, e) ->
+            e.trigger == "detect" && !(e.once && data.flags[TrainerEvents.onceKey(t.id, index)] == "true") &&
+                TrainerEvents.unmet(e.conditions, facts(player)).isEmpty()
+        }
+    }
     /**
      * Engaging trainers notice the nearest player who could battle them right now (same checks as the dialogue,
      * so cooldowns/limits never cause repeated calls). Approachers walk over first; others open the dialogue in place.
@@ -634,7 +679,9 @@ object TrainerModule : WagyumonModule {
         for (npc in npcs.values.toList()) {
             val t = definitions[trainerId(npc) ?: continue] ?: continue
             val b = t.behavior
-            if (!b.engage || t.talkOnly || npc.isRemoved || npc.uuid in approaching || busy(npc)) continue
+            // Talk-only NPCs spot players only when they have "detect" events (e.g. a story NPC calling out).
+            if (!b.engage || npc.isRemoved || npc.uuid in approaching || busy(npc)) continue
+            if (t.talkOnly && t.events.none { it.trigger == "detect" }) continue
             if (dialogues.values.any { it.npc == npc.uuid && it.expires >= now }) continue
             val range = b.sightRange.toDouble()
             val target = (npc.level() as? net.minecraft.server.level.ServerLevel ?: continue).players()
@@ -642,7 +689,7 @@ object TrainerModule : WagyumonModule {
                     !p.isSpectator && !p.isCreative && p.isAlive &&
                         p.distanceToSqr(npc) <= range * range && kotlin.math.abs(p.y - npc.y) <= 4.0 &&
                         p.uuid !in dialogues && now - (engaged[npc.uuid to p.uuid] ?: 0L) >= b.reengageSeconds * 1000L &&
-                        npc.hasLineOfSight(p) && !hiddenFrom(npc, p) && unavailable(p, npc, t, range + 2.0) == null
+                        npc.hasLineOfSight(p) && !hiddenFrom(npc, p) && (if (t.talkOnly) detectable(p, npc, t) else unavailable(p, npc, t, range + 2.0) == null)
                 }
                 .minByOrNull { it.distanceToSqr(npc) } ?: continue
             engaged[npc.uuid to target.uuid] = now
@@ -650,6 +697,12 @@ object TrainerModule : WagyumonModule {
             target.playNotifySound(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(), net.minecraft.sounds.SoundSource.NEUTRAL, 1f, 1.6f)
             target.displayClientMessage(Component.literal("${display(t)}: !").withStyle(net.minecraft.ChatFormatting.YELLOW, net.minecraft.ChatFormatting.BOLD), true)
             npc.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, target.eyePosition)
+            // [12] "detect": before walking over / opening the dialogue. A selection screen replaces the dialogue.
+            if (t.events.any { it.trigger == "detect" }) {
+                npcPosition[target.uuid] = npc.position()
+                val screen = try { runEvents(target, t, "detect") } finally { npcPosition.remove(target.uuid) }
+                if (screen || t.talkOnly) continue
+            }
             if (b.approach && target.distanceToSqr(npc) > 2.5 * 2.5) {
                 TrainerPatrol.stop(npc)
                 approaching[npc.uuid] = Approach(target.uuid, server.tickCount + 200)

@@ -60,6 +60,7 @@ object Wagyumon : ModInitializer {
             RegionWeatherModule, // after RegionModule: same reason
             com.wagyumon.feature.pokedex.PokedexModule, // reads RegionSpawnModule's tables for spawn locations
             com.wagyumon.feature.quest.QuestModule, // after RegionModule: warns about unknown unlock regions on start/reload
+            com.wagyumon.feature.card.TrainerCardModule,
         )
         ModuleManager.initialize()
         com.wagyumon.feature.editor.EditorTools.registerTab()

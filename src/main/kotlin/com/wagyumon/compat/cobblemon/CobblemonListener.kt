@@ -4,6 +4,7 @@ import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import com.cobblemon.mod.common.api.events.pokemon.LevelUpEvent
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent
 import com.cobblemon.mod.common.api.events.pokemon.PokemonFaintedEvent
+import com.cobblemon.mod.common.api.events.pokemon.TradeEvent
 import com.cobblemon.mod.common.api.events.pokemon.evolution.EvolutionCompleteEvent
 import com.cobblemon.mod.common.api.events.starter.StarterChosenEvent
 
@@ -19,4 +20,6 @@ interface CobblemonListener {
     fun onEvolutionComplete(event: EvolutionCompleteEvent) {}
     fun onLevelUp(event: LevelUpEvent) {}
     fun onPokemonFainted(event: PokemonFaintedEvent) {}
+    /** 플레이어끼리 교환이 끝난 뒤 (Cobblemon 교환 화면). */
+    fun onTradeCompleted(event: TradeEvent.Post) {}
 }

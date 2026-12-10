@@ -137,4 +137,39 @@ class TrainerEventsTest {
         TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("quest_start", "intro")))), { true })
         assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(NpcAction("quest_complete", "")))), { true }) }
     }
+
+    @Test fun `pokemon and story conditions`() {
+        val f = object : NpcFacts {
+            override fun badges() = emptySet<String>()
+            override fun trainerWins(id: String) = 0L
+            override fun flag(key: String): String? = null
+            override fun items(id: String) = 0
+            override fun pokemon(properties: String, partyOnly: Boolean) = if (properties == "pikachu") (if (partyOnly) 1 else 3) else 0
+            override fun story() = 4
+        }
+        assertTrue(TrainerEvents.test(NpcCondition("pokemon", "", "pikachu", 3), f))
+        assertFalse(TrainerEvents.test(NpcCondition("pokemon", "party", "pikachu", 2), f))
+        assertTrue(TrainerEvents.test(NpcCondition("pokemon", "party", "pikachu", 0), f)) // count 0 still needs one
+        assertFalse(TrainerEvents.test(NpcCondition("pokemon", "", "eevee"), f))
+        assertTrue(TrainerEvents.test(NpcCondition("story", count = 4), f))
+        assertFalse(TrainerEvents.test(NpcCondition("story", count = 5), f))
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("pokemon", "pc", "pikachu")), { false }) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateConditions("t", listOf(NpcCondition("story", count = 10001)), { false }) }
+    }
+
+    @Test fun `new actions and triggers`() {
+        fun event(vararg actions: NpcAction, trigger: String = "interact") = listOf(NpcEvent(trigger, actions = actions.toMutableList()))
+        TrainerEvents.validateEvents("t", event(NpcAction("teach_move", "thunderbolt", count = 0), NpcAction("trade", "pikachu", "raichu level=20"),
+            NpcAction("pokemon", value = "eevee level=5"), NpcAction("story", count = 3), NpcAction("hall_of_fame")), { true })
+        for (trigger in listOf("detect", "battle_start", "dialogue_end")) TrainerEvents.validateEvents("t", event(NpcAction("heal"), trigger = trigger), { true })
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("teach_move", "Thunder Bolt")), { true }) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("teach_move", "tackle", "some")), { true }) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("teach_move", "tackle")), { true }, moveExists = { false }) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("pokemon")), { true }) }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("trade", "pikachu")), { true }) }
+        assertThrows(IllegalArgumentException::class.java) { // the server-side Pokémon check rejects it
+            TrainerEvents.validateEvents("t", event(NpcAction("pokemon", value = "notamon")), { true }, pokemonCheck = { _, _ -> throw IllegalArgumentException("x") })
+        }
+        assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("heal"), trigger = "draw"), { true }) }
+    }
 }

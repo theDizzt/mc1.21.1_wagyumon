@@ -36,6 +36,7 @@ object UserDatabase {
                 s.execute("CREATE TABLE IF NOT EXISTS money_log (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL, delta INTEGER NOT NULL, balance INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)")
                 s.execute("CREATE INDEX IF NOT EXISTS money_log_player ON money_log(uuid, at)")
                 s.execute("CREATE TABLE IF NOT EXISTS trainer_exp (uuid TEXT PRIMARY KEY, exp INTEGER NOT NULL CHECK(exp >= 0))")
+                s.execute("CREATE TABLE IF NOT EXISTS card_signature (uuid TEXT PRIMARY KEY, data BLOB NOT NULL)")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -206,6 +207,17 @@ object UserDatabase {
         }
     }
     data class MoneyLog(val delta: Long, val balance: Long, val reason: String, val at: Long)
+    /** 트레이너 카드 서명 비트맵. 없으면 null. */
+    fun signature(uuid: UUID): ByteArray? = db.prepareStatement("SELECT data FROM card_signature WHERE uuid=?").use { s ->
+        s.setString(1, uuid.toString()); s.executeQuery().use { if (it.next()) it.getBytes(1) else null }
+    }
+    /** null 이면 지운다. */
+    fun saveSignature(uuid: UUID, data: ByteArray?) {
+        if (data == null) db.prepareStatement("DELETE FROM card_signature WHERE uuid=?").use { it.setString(1, uuid.toString()); it.executeUpdate() }
+        else db.prepareStatement("INSERT INTO card_signature(uuid,data) VALUES (?,?) ON CONFLICT(uuid) DO UPDATE SET data=excluded.data").use {
+            it.setString(1, uuid.toString()); it.setBytes(2, data); it.executeUpdate()
+        }
+    }
     fun moneyLog(uuid: UUID, limit: Int): List<MoneyLog> = db.prepareStatement("SELECT delta,balance,reason,at FROM money_log WHERE uuid=? ORDER BY id DESC LIMIT ?").use { s ->
         s.setString(1, uuid.toString()); s.setInt(2, limit)
         s.executeQuery().use { rows -> buildList { while (rows.next()) add(MoneyLog(rows.getLong(1), rows.getLong(2), rows.getString(3), rows.getLong(4))) } }
