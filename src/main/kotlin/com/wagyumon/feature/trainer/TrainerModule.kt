@@ -516,23 +516,25 @@ object TrainerModule : WagyumonModule {
             else Triple(t.repeatRewards, t.repeatExperience, t.repeatRewardCommands)
         val multiplier = TrainerRewards.multiplier(t)
         val items = (baseItems + variant?.rewards.orEmpty()).map { it.copy(count = TrainerRewards.count(it.count, multiplier)) }.filter { it.count > 0 }
-        val experience = TrainerRewards.experience(baseExperience + (variant?.experience ?: 0), multiplier)
+        val npcActor = npcActors.first { it.npc.uuid == match.npc }
+        // Extra trainer experience (Wagyumon level, not vanilla) on top of what the Pokémon earned in this battle (PokemonBattleExpMixin).
+        val experience = TrainerRewards.experience(baseExperience, multiplier) + TrainerRewards.experience(variant?.experience ?: 0, multiplier)
         val commands = (baseCommands + variant?.rewardCommands.orEmpty()).map { TrainerRewards.command(it, multiplier) }
         // Prize money (every win): base × opponent's highest level in this battle (after level scaling).
-        val npcActor = npcActors.first { it.npc.uuid == match.npc }
         val topLevel = npcActor.pokemonList.maxOfOrNull { it.effectedPokemon.level } ?: 1
         val playerActor = event.battle.actors.firstOrNull { it.uuid == player.uuid }
         val amulet = playerActor != null && com.wagyumon.feature.economy.BattleMoney.amuletCoin(playerActor)
         val prize = TrainerRewards.prize(t.prizeMoney, t.prizeBase, topLevel, multiplier, amulet)
         val paid = if (prize > 0) com.wagyumon.feature.economy.Money.give(player.uuid, prize, "trainer:${t.id}:prize", notify = false) else 0L
         giveItems(player, items)
-        if (experience > 0) player.giveExperiencePoints(experience)
+        val gainedExp = com.wagyumon.feature.economy.TrainerLevel.give(player.uuid, experience.toLong(), "trainer:${t.id}", notify = false)
         runRewardCommands(player, t, commands)
         val winMessage = variant?.winMessage?.takeIf { it.isNotEmpty() }
             ?: if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage
         tell(player, "${display(t)}: $winMessage")
         if (paid > 0) tell(player, "§e상금으로 ${com.wagyumon.feature.economy.MoneyRules.format(paid)}를 받았습니다.${if (amulet) " (부적금화 ×2)" else ""}")
-        if (items.isNotEmpty() || experience > 0 || commands.isNotEmpty()) {
+        if (gainedExp > 0) tell(player, "§b추가 트레이너 경험치 %,d를 얻었습니다.".format(gainedExp))
+        if (items.isNotEmpty() || commands.isNotEmpty()) {
             val note = if (multiplier != 1.0) " (보상 ×${TrainerRewards.format(multiplier)})" else ""
             tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다$note. 인벤토리가 가득 차면 발밑에 떨어집니다.")
         }

@@ -121,8 +121,8 @@ object TrainerConfig {
             require(t.winMessage.length <= 512 && t.loseMessage.length <= 512) { "${t.id}: 결과 대사는 최대 512자" }
             try { TrainerParty.validate(t.party, resolveSamples) }
             catch (e: Exception) { throw IllegalArgumentException("${t.id}: ${e.message}", e) }
-            require(t.rewards.size <= 16 && t.experience in 0..10000) { "${t.id}: 보상 최대 16종, 경험치 0~10000" }
-            require(t.repeatRewards.size <= 16 && t.repeatExperience in 0..10000) { "${t.id}: 반복 보상 최대 16종, 반복 경험치 0~10000" }
+            require(t.rewards.size <= 16 && t.experience in 0..100000) { "${t.id}: 보상 최대 16종, 경험치 0~100000" }
+            require(t.repeatRewards.size <= 16 && t.repeatExperience in 0..100000) { "${t.id}: 반복 보상 최대 16종, 반복 경험치 0~100000" }
             require(t.rematch in TrainerDefinition.REMATCH_MODES) { "${t.id}: rematch는 ${TrainerDefinition.REMATCH_MODES.joinToString("/")}" }
             require(t.clearedDialogue.size <= 12 && t.clearedDialogue.all { it.length <= 512 }) { "${t.id}: 클리어 후 대사는 최대 12줄, 줄당 512자" }
             require(listOf(t.battleStartMessage, t.rematchWinMessage, t.doneMessage).all { it.length <= 512 }) { "${t.id}: 대사는 최대 512자" }

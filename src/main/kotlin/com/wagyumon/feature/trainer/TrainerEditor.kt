@@ -46,7 +46,7 @@ object TrainerEditor {
                     }
                 })))
         }
-        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 10000, "repeatExperience" to 10000, "healItems" to 10)) {
+        for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 100000, "repeatExperience" to 100000, "healItems" to 10)) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", IntegerArgumentType.integer(0, maximum)).executes { ctx ->
                     save(ctx.source) { json ->

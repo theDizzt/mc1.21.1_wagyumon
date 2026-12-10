@@ -22,7 +22,12 @@
     "TrainerHideMixin",
     "AIBattleActorAccessor",
     "PayDayMoveMixin",
-    "PayDayFieldMixin"
+    "PayDayFieldMixin",
+    "ServerPlayerExpMixin",
+    "ExperienceOrbMixin",
+    "EnchantmentCostMixin",
+    "AnvilCostMixin",
+    "PokemonBattleExpMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -397,7 +397,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             for (j in 0 until lines.size()) listItem("대사 ${j + 1}번째 줄 (기본·클리어 후 대사 대신)", lines, j, 512, true)
             text("승리 대사 (빈칸: 기본)", v, "winMessage")
             text("패배 대사 (빈칸: 기본)", v, "loseMessage")
-            cells(Cell("추가 경험치 (0~10000)", v, "experience", 10))
+            cells(Cell("추가 트레이너 경험치 (0~10000)", v, "experience", 10))
             val items = array(v, "rewards")
             for (j in 0 until items.size()) {
                 val reward = items[j].asJsonObject
@@ -553,6 +553,9 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         cells(Cell("기본 배율 (×상대 최고 레벨, 0: 없음)", draft, "prizeBase", 5), Cell("고정 상금 P (0: 자동 계산)", draft, "prizeMoney", 9))
         note("§7승리마다 지급: 기본 배율 × 상대 최고 레벨 × 보상 배율. 예: 도로 16·체육관 트레이너 40·엘리트 60·관장 100·사천왕 150·챔피언 200.")
         note("§7고정 상금은 배율 없이 그대로 지급합니다. 도전자 포켓몬이 부적금화를 지니고 배틀에 나오면 2배.")
+        section("트레이너 경험치")
+        note("§7와규몬 트레이너 레벨 경험치입니다 (바닐라·포켓몬 경험치 아님). 기본으로 이 배틀에서 도전자 포켓몬들이 얻은 경험치의 합을 받고,")
+        note("§7아래 첫 승리·반복 승리 칸의 값 × 보상 배율을 추가로 지급합니다 (0: 추가 없음).")
         section("보상 배율")
         val bonus = flag(draft, "levelRewardBonus")
         cells(Cell("보상 배율 (0~10, 1: 그대로)", draft, "rewardMultiplier", 6))
@@ -564,7 +567,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         for (repeat in listOf(false, true)) {
             val kind = if (repeat) "반복 승리" else "첫 승리"
             section(if (repeat) "반복 승리 보상${if (once) "" else " §7(매 승리 모드에서는 사용 안 함)"}" else "첫 승리 보상")
-            cells(Cell("$kind Minecraft 경험치 (0~10000)", draft, if (repeat) "repeatExperience" else "experience", 10))
+            cells(Cell("$kind 추가 트레이너 경험치 (0~100000)", draft, if (repeat) "repeatExperience" else "experience", 10))
             val items = array(draft, if (repeat) "repeatRewards" else "rewards")
             for (i in 0 until items.size()) {
                 val reward = items[i].asJsonObject
