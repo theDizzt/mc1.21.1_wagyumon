@@ -85,6 +85,10 @@ object TrainerCardModule : WagyumonModule {
             }
             val signature = UserDatabase.signature(ownerId)?.takeIf { it.size == CardSignature.BYTES } ?: ByteArray(0)
             val partner = data.flags[CardStyle.PARTNER_KEY].orEmpty()
+            val signXY = data.flags[CardStyle.SIGN_XY_KEY]?.split(',')?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.size == 2 && CardStyle.validSign(it[0], it[1]) }?.let { it[0] to it[1] } ?: (CardStyle.AUTO to CardStyle.AUTO)
+            val partnerXY = data.flags[CardStyle.PARTNER_XY_KEY]?.split(',')?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.size == 3 && CardStyle.validPartner(it[0], it[1], it[2]) } ?: listOf(CardStyle.AUTO, CardStyle.AUTO, 100)
             val since = if (viewer.uuid == ownerId) null else UserDatabase.friendSince(viewer.uuid, ownerId)
             val relation = when {
                 viewer.uuid == ownerId -> CardRelation.SELF
@@ -119,12 +123,22 @@ object TrainerCardModule : WagyumonModule {
                 friendSince = since ?: 0L,
                 skin = (online?.let(::skinOf) ?: data.flags[SKIN_KEY]).orEmpty().takeIf { it.length <= CardRelation.MAX_SKIN }.orEmpty(),
                 role = CardRole.of(data.flags[CardRole.KEY]),
+                account = (online?.gameProfile?.name ?: data.lastKnownName).take(64),
+                frame = index(data, CardStyle.FRAME_KEY, CardStyle.FRAMES.size),
+                signPos = index(data, CardStyle.SIGN_POS_KEY, CardStyle.SIGN_POSITIONS.size),
+                signColor = index(data, CardStyle.SIGN_COLOR_KEY, CardStyle.SIGN_COLORS.size),
+                signX = signXY.first, signY = signXY.second,
+                partnerX = partnerXY[0], partnerY = partnerXY[1], partnerScale = partnerXY[2],
             ))
         } finally {
             // 오프라인 플레이어는 열람만 해도 캐시에 올라오므로 바로 내린다.
             if (online == null) PlayerDataStore.flush(ownerId, evict = true)
         }
     }
+
+    /** 플래그에 저장된 선택지 번호 (없거나 범위 밖이면 0). */
+    private fun index(data: com.wagyumon.core.data.PlayerData, key: String, size: Int) =
+        data.flags[key]?.toIntOrNull()?.takeIf { it in 0 until size } ?: 0
 
     private fun jersey(data: com.wagyumon.core.data.PlayerData) =
         data.flags[CardStyle.JERSEY_KEY]?.toIntOrNull()?.takeIf { it in 0..CardStyle.MAX_JERSEY } ?: CardStyle.NO_JERSEY
@@ -257,7 +271,10 @@ object TrainerCardModule : WagyumonModule {
         if (!ModuleManager.isEnabled(this)) return
         if (throttled(player)) { Messages.send(player, "§c잠시 후 다시 저장하세요."); return }
         if (request.jersey !in CardStyle.NO_JERSEY..CardStyle.MAX_JERSEY || request.design !in CardStyle.DESIGNS.indices ||
-            request.pose !in CardStyle.POSES.indices || request.partnerSlot !in CardCustomizePayload.PARTNER_KEEP..5) return
+            request.pose !in CardStyle.POSES.indices || request.partnerSlot !in CardCustomizePayload.PARTNER_KEEP..5 ||
+            request.frame !in CardStyle.FRAMES.indices || request.signPos !in CardStyle.SIGN_POSITIONS.indices ||
+            request.signColor !in CardStyle.SIGN_COLORS.indices || !CardStyle.validSign(request.signX, request.signY) ||
+            !CardStyle.validPartner(request.partnerX, request.partnerY, request.partnerScale)) return
         if (PlayerDataStore.isReadOnly(player.uuid)) { Messages.send(player, "§c플레이어 데이터가 읽기 전용입니다."); return }
         // 사진은 찍은 순간의 모습으로 남긴다: 나중에 그 포켓몬을 보내거나 진화해도 카드는 그대로.
         val partner = when (request.partnerSlot) {
@@ -274,6 +291,13 @@ object TrainerCardModule : WagyumonModule {
             if (request.jersey == CardStyle.NO_JERSEY) it.flags.remove(CardStyle.JERSEY_KEY) else it.flags[CardStyle.JERSEY_KEY] = request.jersey.toString()
             it.flags[CardStyle.DESIGN_KEY] = request.design.toString()
             it.flags[CardStyle.POSE_KEY] = request.pose.toString()
+            it.flags[CardStyle.FRAME_KEY] = request.frame.toString()
+            it.flags[CardStyle.SIGN_POS_KEY] = request.signPos.toString()
+            it.flags[CardStyle.SIGN_COLOR_KEY] = request.signColor.toString()
+            if (request.signX == CardStyle.AUTO) it.flags.remove(CardStyle.SIGN_XY_KEY)
+            else it.flags[CardStyle.SIGN_XY_KEY] = "${request.signX},${request.signY}"
+            if (request.partnerX == CardStyle.AUTO && request.partnerScale == 100) it.flags.remove(CardStyle.PARTNER_XY_KEY)
+            else it.flags[CardStyle.PARTNER_XY_KEY] = "${request.partnerX},${request.partnerY},${request.partnerScale}"
             when (partner) {
                 null -> {}
                 "" -> it.flags.remove(CardStyle.PARTNER_KEY)

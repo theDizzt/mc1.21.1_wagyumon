@@ -129,27 +129,6 @@ object RegionSpawnModule : WagyumonModule {
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns)
     }
 
-    /**
-     * 도감용: 종 → 그 종이 스폰 목록에 있는 활성 영역의 이름 (영역 순서대로). 기능이 꺼져 있으면 빈 맵.
-     */
-    internal fun speciesRegions(): Map<net.minecraft.resources.ResourceLocation, List<String>> {
-        val current = snapshot
-        if (!current.enabled) return emptyMap()
-        val result = LinkedHashMap<net.minecraft.resources.ResourceLocation, MutableList<String>>()
-        RegionModule.definitions().forEach { region ->
-            val table = current.tables[region.id] ?: return@forEach
-            val name = region.name.ifEmpty { region.id }
-            table.details.filterIsInstance<com.cobblemon.mod.common.api.spawning.detail.PokemonSpawnDetail>().forEach { detail ->
-                val raw = detail.pokemon.species ?: return@forEach
-                val species = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByName(raw.lowercase().substringAfter(':'))
-                    ?: return@forEach
-                val list = result.getOrPut(species.resourceIdentifier) { mutableListOf() }
-                if (name !in list) list += name
-            }
-        }
-        return result
-    }
-
     /** 이 위치에 적용되는 표: 표가 있는 영역 중 우선순위가 가장 높은 것. */
     private fun tableAt(position: SpawnablePosition): Table? {
         val current = snapshot

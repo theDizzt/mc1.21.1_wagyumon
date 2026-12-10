@@ -22,6 +22,10 @@ class OptionPickerScreen(
     private val current: String,
     private val preferred: Set<String> = emptySet(),
     private val preferredLabel: String = "추천만",
+    /** 줄 앞에 그릴 것 (기술 타입 아이콘 등). 그린 너비를 돌려준다. 줄 높이는 14px. */
+    private val decorate: ((GuiGraphics, Option, Int, Int) -> Int)? = null,
+    /** 줄 오른쪽(ID 대신)에 보일 글자. null 이면 ID. */
+    private val detail: ((Option) -> String?)? = null,
     private val onPick: (String) -> Unit,
 ) : Screen(title), com.wagyumon.client.editor.ThemedEditor {
     private lateinit var search: EditBox
@@ -95,7 +99,7 @@ class OptionPickerScreen(
             selected?.let(::ensureVisible) ?: run { scrollAmount = 0.0 }
         }
 
-        override fun getRowWidth() = 300
+        override fun getRowWidth() = if (detail != null) 360 else 300
     }
 
     private inner class OptionEntry(val option: Option) : ObjectSelectionList.Entry<OptionEntry>() {
@@ -107,9 +111,10 @@ class OptionPickerScreen(
         ) {
             val star = if (option.id in preferred) "§e★ §r" else ""
             val color = if (option.id == current) 0x7FE0FF else 0xFFFFFF
-            graphics.drawString(font, star + option.label, left + 2, top + 2, color, false)
+            val offset = decorate?.invoke(graphics, option, left + 2, top)?.let { it + 3 } ?: 0
+            graphics.drawString(font, star + option.label, left + 2 + offset, top + 2, color, false)
             if (option.id.isNotEmpty()) {
-                val idText = option.id.removePrefix("cobblemon:").removePrefix("minecraft:")
+                val idText = detail?.invoke(option) ?: option.id.removePrefix("cobblemon:").removePrefix("minecraft:")
                 graphics.drawString(font, idText, left + width - font.width(idText) - 4, top + 2, 0x808080, false)
             }
         }

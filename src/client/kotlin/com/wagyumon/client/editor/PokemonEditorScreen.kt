@@ -115,11 +115,17 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private var statColumns: List<Int> = emptyList()
     private val statRows = ArrayList<Pair<Int, Int>>()
     private var statSummaryY: Int? = null
+    /** 기술 탭: (기술 칸 번호, y) */
+    private val moveRows = ArrayList<Pair<Int, Int>>()
+    /** 능력치 탭: 막대 그래프 줄 (능력치 번호, y) */
+    private val statBars = ArrayList<Pair<Int, Int>>()
 
     override fun init() {
         labels.clear()
         sections.clear()
         statRows.clear()
+        moveRows.clear()
+        statBars.clear()
         evTotalPos = null
         statSummaryY = null
         initList()
@@ -303,21 +309,25 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             detail.row(10, 3)?.let { y -> label(name, rightX, y - 6); statRows += kind to y }
         }
         detail.row(10, 4)?.let { statSummaryY = it }
+
+        section("능력치 그래프")
+        STAT_NAMES.indices.forEach { i -> detail.row(10, 3)?.let { y -> statBars += i to y } }
+        detail.row(10, 4)
     }
 
     // --- 탭: 기술
+    private fun movePickerW() = minOf(200, fieldW - MoveVisuals.ICON - 4)
+
     private fun initMovesTab(d: Draft, opts: SpecOptions) {
         val legal = opts.legalMoves.toSet()
         d.moves.indices.forEach { i ->
             line("기술 ${i + 1}") { y ->
                 val name = d.moves[i]
-                val mark = when {
-                    name.isEmpty() -> ""
-                    name in legal -> " §7(배울 수 있음)"
-                    else -> " §6(이 종이 배우지 않는 기술)"
-                }
-                picker(fieldX, y, minOf(240, fieldW), EditorOptions.moveName(name) + mark) {
-                    open("기술 ${i + 1}", listOf(EditorOptions.NONE) + EditorOptions.moves(), name, legal, "배울 수 있는 기술만") { d.moves[i] = it }
+                val mark = if (name.isEmpty() || name in legal) "" else " §6(배우지 않음)"
+                // 타입 아이콘과 분류·수치는 render 에서 그린다.
+                moveRows += i to y
+                picker(fieldX + MoveVisuals.ICON + 4, y, movePickerW(), EditorOptions.moveName(name) + mark) {
+                    openMove("기술 ${i + 1}", name, legal) { d.moves[i] = it }
                 }
             }
         }
@@ -415,7 +425,19 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         title: String, all: List<Option>, current: String,
         preferred: Set<String> = emptySet(), preferredLabel: String = "추천만", onPick: (String) -> Unit,
     ) {
-        minecraft!!.setScreen(OptionPickerScreen(this, Component.literal(title), all, current, preferred, preferredLabel, onPick))
+        minecraft!!.setScreen(OptionPickerScreen(this, Component.literal(title), all, current, preferred, preferredLabel, onPick = onPick))
+    }
+
+    /** 기술 고르기: 줄마다 타입 아이콘 + 분류·위력·명중·PP. */
+    private fun openMove(title: String, current: String, legal: Set<String>, onPick: (String) -> Unit) {
+        minecraft!!.setScreen(OptionPickerScreen(this, Component.literal(title), listOf(EditorOptions.NONE) + EditorOptions.moves(), current,
+            legal, "배울 수 있는 기술만",
+            decorate = { g, option, x, y ->
+                MoveVisuals.move(option.id)?.let { MoveVisuals.typeIcon(g, it, x, y + 2, small = true) }
+                MoveVisuals.SMALL_ICON
+            },
+            detail = { option -> MoveVisuals.move(option.id)?.let { "${MoveVisuals.categoryName(it)} · ${MoveVisuals.numbers(it)}" } },
+            onPick = onPick))
     }
 
     private fun applyDraft() {
@@ -454,6 +476,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                 graphics.drawString(font, "${color}노력치 합계 $total / 510", totalPos.first, totalPos.second, 0xFFFFFF)
             }
             if (d != null && tab == 0) renderStats(graphics, s, d)
+            if (d != null && tab == 1) renderMoves(graphics, d)
             if (d != null && d.toSpec(s.species) != s) {
                 val x = rightX + 150
                 graphics.drawString(font, font.plainSubstrByWidth("§6● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFFFFF)
@@ -471,7 +494,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     /** 종족값 / 현재 레벨 실능치 / 50레벨 기준 능력치. 초안의 레벨·개체값·노력치·성격(민트 우선)·폼으로 계산한다. */
     private fun renderStats(g: GuiGraphics, s: PokemonSpec, d: Draft) {
-        if (statRows.isEmpty() && statSummaryY == null) return
+        if (statRows.isEmpty() && statSummaryY == null && statBars.isEmpty()) return
         val base = options?.let { o -> o.formStats.getOrNull(o.forms.indexOf(d.form)) ?: o.formStats.getOrNull(o.forms.indexOf(s.form)) }
         if (base == null || base.size != 6) {
             statSummaryY?.let { g.drawString(font, "§7이 폼의 종족값 정보가 없습니다 (서버와 모드 버전을 맞춰 주세요).", rightX, it, 0xFFFFFF) }
@@ -489,6 +512,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             StatCalc.stats(base, ivs, evs, level, raised, lowered, single),
             StatCalc.stats(base, ivs, evs, 50, raised, lowered, single),
         )
+        renderStatBars(g, base, values[1], ivs, evs, raised, lowered, level)
         statRows.forEach { (kind, y) ->
             values[kind].forEachIndexed { i, value ->
                 val color = when {
@@ -505,6 +529,61 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                 else "${STAT_NAMES[raised]}↑ ${lowered?.let { STAT_NAMES[it] } ?: ""}↓"
             val text = "§7종족값 합계 ${base.sum()} · 실능치는 Lv.$level · 성격 $effect${if (d.mintedNature.isNotEmpty()) " (민트)" else ""}"
             g.drawString(font, font.plainSubstrByWidth(text, contentW), rightX, y, 0xFFFFFF)
+        }
+    }
+
+    /** 기술 칸마다 왼쪽에 타입 아이콘, 오른쪽에 분류·위력·명중·PP. */
+    private fun renderMoves(g: GuiGraphics, d: Draft) {
+        val infoX = fieldX + MoveVisuals.ICON + 4 + movePickerW() + 6
+        val room = rightX + contentW - infoX
+        moveRows.forEach { (i, y) ->
+            val move = MoveVisuals.move(d.moves.getOrElse(i) { "" }) ?: return@forEach
+            MoveVisuals.typeIcon(g, move, fieldX, y + 1, small = false)
+            if (room > 40) MoveVisuals.drawInfo(g, font, move, infoX, y + 6, room)
+        }
+    }
+
+    /**
+     * 능력치 막대: 종족값(255 기준, 낮으면 빨강 → 초록 → 높으면 하늘색), 오른쪽에 지금 레벨 실능치,
+     * 개체값(31, 최대면 금색)·노력치(252) 작은 막대. 성격 보정은 이름 색(↑ 빨강, ↓ 파랑).
+     */
+    private fun renderStatBars(g: GuiGraphics, base: List<Int>, actual: List<Int>, ivs: List<Int>, evs: List<Int>,
+                               raised: Int?, lowered: Int?, level: Int) {
+        if (statBars.isEmpty()) return
+        val nameW = 36
+        val miniW = 34
+        val lvW = font.width("Lv.100 999")
+        val miniTotal = 2 * (font.width("IV") + 2 + miniW + 6)
+        val barX = rightX + nameW
+        val barW = (contentW - nameW - 4 - lvW - 6 - miniTotal).coerceAtLeast(40)
+        statBars.forEach { (i, y) ->
+            val nameColor = when {
+                raised == lowered -> 0xFFD0D0D0.toInt()
+                i == raised -> 0xFFFF8A80.toInt()
+                i == lowered -> 0xFF82B1FF.toInt()
+                else -> 0xFFD0D0D0.toInt()
+            }
+            g.drawString(font, STAT_NAMES[i], rightX, y + 1, nameColor, false)
+            val value = base.getOrElse(i) { 0 }
+            g.fill(barX, y, barX + barW, y + 9, 0x55000000)
+            val filled = (barW * (value.coerceIn(0, 255) / 255f)).toInt()
+            val hue = (value.coerceIn(0, 180) / 180f) * 0.5f
+            g.fill(barX, y, barX + filled, y + 9, java.awt.Color.HSBtoRGB(hue, 0.65f, 0.95f) or 0xFF000000.toInt())
+            g.fill(barX, y, barX + filled, y + 1, 0x55FFFFFF)
+            g.drawString(font, value.toString(), barX + 3, y + 1, 0xFF101010.toInt(), false)
+            g.drawString(font, "Lv.$level ${actual.getOrElse(i) { 0 }}", barX + barW + 4, y + 1, 0xFFE6EBF1.toInt(), false)
+
+            var x = barX + barW + 4 + lvW + 6
+            fun mini(label: String, v: Int, max: Int, fill: Int) {
+                g.drawString(font, label, x, y + 1, 0xFF8A8F99.toInt(), false)
+                val bx = x + font.width(label) + 2
+                g.fill(bx, y + 2, bx + miniW, y + 7, 0x55000000)
+                g.fill(bx, y + 2, bx + (miniW * v.coerceIn(0, max) / max.toFloat()).toInt(), y + 7, fill)
+                x = bx + miniW + 6
+            }
+            val iv = ivs.getOrElse(i) { 0 }
+            mini("IV", iv, 31, if (iv >= 31) 0xFFFFD54A.toInt() else 0xFF7FD6A0.toInt())
+            mini("EV", evs.getOrElse(i) { 0 }, 252, 0xFFB18CFF.toInt())
         }
     }
 

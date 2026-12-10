@@ -38,6 +38,7 @@ data class GenderlessConfig(
         "cobblemon:meloetta" to 0F,
         "cobblemon:magearna" to 0F,
         "cobblemon:diancie" to 0F,
+        "cobblemon:pheromosa" to 0F,
         // 수컷만
         "cobblemon:zekrom" to 1F,
         "cobblemon:kyurem" to 1F,

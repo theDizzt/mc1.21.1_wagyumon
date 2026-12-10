@@ -134,7 +134,7 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         g.pose().pushPose()
         g.pose().translate(x.toFloat(), y.toFloat(), 0f)
         g.pose().scale(MINI_W / CardArt.W.toFloat(), MINI_H / CardArt.H.toFloat(), 1f)
-        CardArt.background(g, theme)
+        CardArt.background(g, f.design)
         g.pose().popPose()
         g.fillGradient(x, y + MINI_H - 16, x + MINI_W, y + MINI_H, theme.bandTop, theme.bandBottom)
         g.fill(x, y + MINI_H - 17, x + MINI_W, y + MINI_H - 16, theme.line)

@@ -42,7 +42,6 @@ object WagyumonClient : ClientModInitializer {
         com.wagyumon.client.shop.ShopClient.register()
         com.wagyumon.client.quest.QuestClient.register()
         com.wagyumon.client.card.TrainerCardClient.register()
-        com.wagyumon.client.pokedex.PokedexClient.register()
         com.wagyumon.client.nickname.NicknameClient.register()
         com.wagyumon.client.townmap.TownMapClient.register()
         com.wagyumon.client.polesign.ClientPoleImages.register()

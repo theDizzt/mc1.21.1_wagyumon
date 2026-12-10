@@ -15,12 +15,27 @@ import net.minecraft.client.resources.PlayerSkin
 import net.minecraft.network.chat.Component
 
 /**
- * 카드 꾸미기: 저지 넘버, 디자인, 포즈, 파트너 포켓몬(지금 파티에서 골라 함께 찍기).
+ * 카드 꾸미기: 배경 디자인(분류별), 프레임, 포즈, 서명 위치·색, 저지 넘버, 파트너 포켓몬(지금 파티에서 골라 함께 찍기).
  * 왼쪽에 앞면 미리보기, 저장하면 서버가 새 카드를 보내 카드 화면으로 돌아간다.
  */
 class CardCustomizeScreen(private val parent: Screen, private val data: TrainerCardPayload) : Screen(Component.literal("카드 꾸미기")) {
     private var design = data.design
     private var pose = data.pose
+    private var frame = data.frame
+    private var signPos = data.signPos
+    private var signColor = data.signColor
+    /** 드래그로 옮긴 자리 (CardStyle.AUTO = 프리셋·기본) */
+    private var signX = data.signX
+    private var signY = data.signY
+    private var partnerX = data.partnerX
+    private var partnerY = data.partnerY
+    private var partnerScale = data.partnerScale
+    /** 지금 끌고 있는 것 */
+    private var dragging = Drag.NONE
+    private var grabX = 0f
+    private var grabY = 0f
+    /** 서명 미리보기 (저장된 서명이 있으면 위치·색을 바꿔 보며 확인한다) */
+    private var signature: SignatureTexture? = null
     private var jerseyText = if (data.jersey >= 0) data.jersey.toString() else ""
     /** [CardCustomizePayload.PARTNER_KEEP] = 저장된 사진 그대로 */
     private var partnerSlot = CardCustomizePayload.PARTNER_KEEP
@@ -44,49 +59,76 @@ class CardCustomizeScreen(private val parent: Screen, private val data: TrainerC
         }
     }
 
+    private fun partnerChoices(): List<Pair<Int, String>> {
+        val choices = mutableListOf<Pair<Int, String>>()
+        if (savedPartner != null) choices += CardCustomizePayload.PARTNER_KEEP to "지금 사진 유지"
+        choices += CardCustomizePayload.PARTNER_NONE to "혼자 찍기"
+        party().forEachIndexed { i, pokemon -> if (pokemon != null) choices += i to pokemon.getDisplayName().string }
+        return choices
+    }
+
+    /** 다른 분류의 첫 디자인으로 건너뛴다. */
+    private fun shiftGroup(dir: Int) {
+        val groups = CardStyle.DESIGN_GROUPS
+        val current = groups.indexOf(CardStyle.DESIGN_LIST.getOrElse(design) { CardStyle.DESIGN_LIST[0] }.first)
+        val next = groups[Math.floorMod(current + dir, groups.size)]
+        design = CardStyle.DESIGN_LIST.indexOfFirst { it.first == next }
+    }
+
     override fun init() {
+        if (signature == null && data.signature.isNotEmpty()) signature = SignatureTexture.create().also { it.update(data.signature) }
         previewScale = ((height - 40) / CardArt.H.toFloat()).coerceIn(0.5f, 1.1f)
         val previewW = (CardArt.W * previewScale).toInt()
-        val panelW = 170
-        val total = previewW + 16 + panelW
+        val total = previewW + 16 + PANEL_W
         previewX = (width - total) / 2
         previewY = (height - (CardArt.H * previewScale).toInt()) / 2
-        val x = previewX + previewW + 16
-        var y = previewY + SECTION_TOP + 11 // 각 칸: 제목 11px 아래에 조작 버튼
+        val x = previewX + previewW + 16 + LABEL_W
+        val controlW = PANEL_W - LABEL_W
+        var y = previewY + SECTION_TOP
 
-        fun arrows(label: () -> String, change: (Int) -> Unit) {
-            addRenderableWidget(Button.builder(Component.literal("◀")) { change(-1); rebuildWidgets() }.bounds(x, y, 20, 18).build())
-            addRenderableWidget(Button.builder(Component.literal(label())) { change(1); rebuildWidgets() }.bounds(x + 22, y, panelW - 44, 18).build())
-            addRenderableWidget(Button.builder(Component.literal("▶")) { change(1); rebuildWidgets() }.bounds(x + panelW - 20, y, 20, 18).build())
-            y += 32
+        fun arrows(label: String, change: (Int) -> Unit) {
+            addRenderableWidget(Button.builder(Component.literal("◀")) { change(-1); rebuildWidgets() }.bounds(x, y, 18, 18).build())
+            addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(label, controlW - 44))) { change(1); rebuildWidgets() }
+                .bounds(x + 20, y, controlW - 40, 18).build())
+            addRenderableWidget(Button.builder(Component.literal("▶")) { change(1); rebuildWidgets() }.bounds(x + controlW - 18, y, 18, 18).build())
+            y += ROW
         }
-        arrows({ "디자인: ${CardArt.designName(design)}" }) { design = Math.floorMod(design + it, CardStyle.DESIGNS.size) }
-        arrows({ "포즈: ${CardArt.poseName(pose)}" }) { pose = Math.floorMod(pose + it, CardStyle.POSES.size) }
+        val (group, name) = CardStyle.DESIGN_LIST.getOrElse(design) { CardStyle.DESIGN_LIST[0] }
+        arrows(group) { shiftGroup(it) }
+        arrows(name) { design = Math.floorMod(design + it, CardStyle.DESIGN_LIST.size) }
+        arrows(CardStyle.FRAMES[frame]) { frame = Math.floorMod(frame + it, CardStyle.FRAMES.size) }
+        arrows(CardArt.poseName(pose)) { pose = Math.floorMod(pose + it, CardStyle.POSES.size) }
+        val signLabel = if (signX != CardStyle.AUTO) "직접 지정" else CardStyle.SIGN_POSITIONS[signPos]
+        arrows(signLabel) {
+            // 직접 옮긴 상태에서 화살표를 누르면 지금 프리셋부터 다시 고른다.
+            if (signX != CardStyle.AUTO) { signX = CardStyle.AUTO; signY = CardStyle.AUTO }
+            else signPos = Math.floorMod(signPos + it, CardStyle.SIGN_POSITIONS.size)
+        }
+        arrows(CardStyle.SIGN_COLORS[signColor].first) { signColor = Math.floorMod(signColor + it, CardStyle.SIGN_COLORS.size) }
+        val choices = partnerChoices()
+        val chosen = choices.indexOfFirst { it.first == partnerSlot }.coerceAtLeast(0)
+        arrows(choices.getOrNull(chosen)?.second ?: "-") { partnerSlot = choices[Math.floorMod(chosen + it, choices.size)].first }
 
-        val box = EditBox(font, x, y, 60, 18, Component.literal("저지 넘버"))
+        val box = EditBox(font, x, y, 50, 18, Component.literal("저지 넘버"))
         box.setMaxLength(3)
         box.setFilter { it.all(Char::isDigit) }
         box.value = jerseyText
         box.setResponder { jerseyText = it }
         addRenderableWidget(box)
-        y += 32
+        y += ROW + 4
 
-        val choices = mutableListOf(CardCustomizePayload.PARTNER_NONE to "혼자 찍기")
-        if (savedPartner != null) choices.add(0, CardCustomizePayload.PARTNER_KEEP to "지금 사진 유지")
-        party().forEachIndexed { i, pokemon -> if (pokemon != null) choices += i to pokemon.getDisplayName().string }
-        val half = (panelW - 4) / 2
-        choices.forEachIndexed { i, (slot, label) ->
-            val text = (if (slot == partnerSlot) "▶ " else "") + label
-            addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(text, half - 6))) { partnerSlot = slot; rebuildWidgets() }
-                .bounds(x + (i % 2) * (half + 4), y + (i / 2) * 20, half, 18).build())
-        }
-        y += ((choices.size + 1) / 2) * 20 + 8
-
-        addRenderableWidget(Button.builder(Component.literal("저장")) { save() }.bounds(x, y, half, 18).build())
-        addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(x + half + 4, y, half, 18).build())
+        val half = (PANEL_W - 4) / 2
+        val left = previewX + previewW + 16
+        addRenderableWidget(Button.builder(Component.literal("저장")) { save() }.bounds(left, y, half, 18).build())
+        addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(left + half + 4, y, half, 18).build())
     }
 
     override fun onClose() { minecraft?.setScreen(parent) }
+
+    override fun removed() {
+        signature?.release()
+        signature = null
+    }
 
     override fun isPauseScreen() = false
 
@@ -94,9 +136,86 @@ class CardCustomizeScreen(private val parent: Screen, private val data: TrainerC
 
     private fun save() {
         if (sent) return
-        if (WagyumonClientNetwork.send(CardCustomizePayload(jersey(), design, pose, partnerSlot))) sent = true
+        if (WagyumonClientNetwork.send(CardCustomizePayload(jersey(), design, pose, partnerSlot, frame, signPos, signColor,
+                signX, signY, partnerX, partnerY, partnerScale))) sent = true
         else minecraft?.player?.displayClientMessage(Component.literal("서버가 트레이너 카드 꾸미기를 지원하지 않습니다."), false)
     }
+
+    private fun front() = CardFront(data.name, jersey(), design, pose, skin, partner(), signature, signature == null, data.role,
+        frame, signPos, signColor, signX, signY, partnerX, partnerY, partnerScale)
+
+    /** 화면 좌표 → 카드 좌표 */
+    private fun cardX(mouseX: Double) = ((mouseX - previewX) / previewScale).toFloat()
+    private fun cardY(mouseY: Double) = ((mouseY - previewY) / previewScale).toFloat()
+    private fun inPreview(mouseX: Double, mouseY: Double) =
+        cardX(mouseX) in 0f..CardArt.W.toFloat() && cardY(mouseY) in 0f..CardArt.H.toFloat()
+
+    private fun overSign(cx: Float, cy: Float, f: CardFront): Boolean {
+        val (sx, sy) = CardArt.signSpot(f)
+        return cx >= sx && cx < sx + CardArt.SIGN_W && cy >= sy && cy < sy + CardArt.SIGN_H
+    }
+
+    override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (super.mouseClicked(mouseX, mouseY, button)) return true
+        if (!inPreview(mouseX, mouseY)) return false
+        val f = front()
+        val cx = cardX(mouseX); val cy = cardY(mouseY)
+        val onSign = overSign(cx, cy, f) && (signature != null)
+        if (button == 1) {
+            // 우클릭: 기본 자리로 되돌리기
+            if (onSign) { signX = CardStyle.AUTO; signY = CardStyle.AUTO }
+            else { partnerX = CardStyle.AUTO; partnerY = CardStyle.AUTO; partnerScale = 100 }
+            rebuildWidgets()
+            return true
+        }
+        if (button != 0) return false
+        if (onSign) {
+            val (sx, sy) = CardArt.signSpot(f)
+            dragging = Drag.SIGN; grabX = cx - sx; grabY = cy - sy
+            return true
+        }
+        if (f.partner != null) {
+            val (px, py) = CardArt.partnerFeet(f)
+            dragging = Drag.PARTNER; grabX = cx - px; grabY = cy - py
+            return true
+        }
+        return false
+    }
+
+    override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
+        val cx = cardX(mouseX); val cy = cardY(mouseY)
+        when (dragging) {
+            Drag.SIGN -> {
+                val wasAuto = signX == CardStyle.AUTO
+                signX = (cx - grabX).toInt().coerceIn(CardStyle.SIGN_X_RANGE)
+                signY = (cy - grabY).toInt().coerceIn(CardStyle.SIGN_Y_RANGE)
+                if (wasAuto) rebuildWidgets() // "직접 지정" 표시
+                return true
+            }
+            Drag.PARTNER -> {
+                partnerX = (cx - grabX).toInt().coerceIn(CardStyle.PARTNER_X_RANGE)
+                partnerY = (cy - grabY).toInt().coerceIn(CardStyle.PARTNER_Y_RANGE)
+                return true
+            }
+            Drag.NONE -> return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
+        }
+    }
+
+    override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (dragging != Drag.NONE && button == 0) { dragging = Drag.NONE; return true }
+        return super.mouseReleased(mouseX, mouseY, button)
+    }
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        // 카드 위에서 휠: 파트너 크기 조절
+        if (inPreview(mouseX, mouseY) && partner() != null && scrollY != 0.0) {
+            partnerScale = (partnerScale + if (scrollY > 0) 5 else -5).coerceIn(CardStyle.PARTNER_SCALE_RANGE)
+            return true
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+    }
+
+    private enum class Drag { NONE, SIGN, PARTNER }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
@@ -107,19 +226,43 @@ class CardCustomizeScreen(private val parent: Screen, private val data: TrainerC
         g.pose().pushPose()
         g.pose().translate(previewX.toFloat(), previewY.toFloat(), 0f)
         g.pose().scale(previewScale, previewScale, 1f)
-        CardArt.front(g, font, CardFront(data.name, jersey(), design, pose, skin, partner(), null, false, data.role),
-            (minecraft?.player?.tickCount ?: 0) + partialTick)
+        val f = front()
+        CardArt.front(g, font, f, (minecraft?.player?.tickCount ?: 0) + partialTick)
+        // 서명 위에 마우스를 올리거나 끌고 있으면 테두리로 잡을 수 있는 영역을 보여준다.
+        val hoverSign = signature != null && (dragging == Drag.SIGN ||
+            (dragging == Drag.NONE && overSign(cardX(mouseX.toDouble()), cardY(mouseY.toDouble()), f)))
+        if (hoverSign) {
+            val (sx, sy) = CardArt.signSpot(f)
+            g.pose().pushPose()
+            g.pose().translate(0f, 0f, 400f)
+            g.renderOutline(sx - 1, sy - 1, CardArt.SIGN_W + 2, CardArt.SIGN_H + 2, 0xCCFFFFFF.toInt())
+            g.pose().popPose()
+        }
         g.pose().popPose()
         g.disableScissor()
+        if (inPreview(mouseX.toDouble(), mouseY.toDouble()) || dragging != Drag.NONE) {
+            val hint = if (f.partner != null) "드래그: 서명·포켓몬 이동 · 휠: 포켓몬 크기 ${partnerScale}% · 우클릭: 되돌리기"
+                else "서명을 드래그해 옮기기 · 우클릭: 되돌리기"
+            g.drawCenteredString(font, font.plainSubstrByWidth(hint, width - 8), previewX + w / 2, previewY + h + 6, 0xFFDDDDDD.toInt())
+        }
 
         val x = previewX + w + 16
         g.drawString(font, "트레이너 카드 꾸미기", x, previewY + 4, -1, true)
-        listOf("디자인", "포즈", "저지 넘버 (0~999, 빈칸: 없음)", "파트너 포켓몬과 사진 (지금 파티)").forEachIndexed { i, label ->
-            g.drawString(font, label, x, previewY + SECTION_TOP + i * 32, 0xFFB8B8C4.toInt(), false)
+        listOf("분류", "배경", "프레임", "포즈", "서명 위치", "서명 색", "파트너", "저지 넘버").forEachIndexed { i, label ->
+            g.drawString(font, label, x, previewY + SECTION_TOP + i * ROW + 5, 0xFFB8B8C4.toInt(), false)
         }
+        // 서명 색 견본
+        val ink = CardStyle.SIGN_COLORS[signColor].second
+        val sy = previewY + SECTION_TOP + 5 * ROW + 5
+        g.fill(x + LABEL_W - 12, sy - 1, x + LABEL_W - 4, sy + 7, -1)
+        g.fill(x + LABEL_W - 11, sy, x + LABEL_W - 5, sy + 6, ink or 0xFF000000.toInt())
+        g.drawString(font, "0~999, 빈칸: 없음", x + LABEL_W + 56, previewY + SECTION_TOP + 7 * ROW + 5, 0xFF8A8A96.toInt(), false)
     }
 
     companion object {
         private const val SECTION_TOP = 18
+        private const val ROW = 21
+        private const val PANEL_W = 210
+        private const val LABEL_W = 56
     }
 }

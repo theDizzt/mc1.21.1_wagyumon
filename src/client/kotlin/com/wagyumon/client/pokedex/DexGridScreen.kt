@@ -1,0 +1,407 @@
+package com.wagyumon.client.pokedex
+
+import com.cobblemon.mod.common.api.pokedex.PokedexEntryProgress
+import com.cobblemon.mod.common.api.types.ElementalType
+import com.cobblemon.mod.common.api.types.ElementalTypes
+import com.cobblemon.mod.common.entity.PoseType
+import com.mojang.math.Axis
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.network.chat.Component
+import org.joml.Quaternionf
+import org.lwjgl.glfw.GLFW
+
+/**
+ * 와규몬 도감 (단축키 Y). 왼쪽: 고른 포켓몬 이름 + 한 줄 5칸 그리드(휠 스크롤), 오른쪽: 첫 번째 타입 색 띠 위의 큰 모델.
+ * 위쪽: 도감 전환(회화지방 A/B·전국), 이름·번호 검색, 등록 상태·타입 필터, 발견/포획 수.
+ * 칸을 한 번 누르면 고르고, 고른 칸을 다시 누르거나 [자세히]·Enter 로 상세 화면.
+ */
+class DexGridScreen : Screen(Component.literal("도감")) {
+    private var dexes = DexData.dexes()
+    private var rows: List<DexRow> = emptyList()
+    private var shown: List<DexRow> = emptyList()
+    private val knowledge = HashMap<DexRow, PokedexEntryProgress>()
+
+    private var gridX = 0
+    private var gridY = 0
+    private var cell = 40
+    private var visibleRows = 1
+    private var leftW = 0
+    private var dragging = false
+    /** 오른쪽 큰 모델 회전 (드래그) */
+    private var yaw = -35f
+    private var rotating = false
+
+    private lateinit var search: EditBox
+    private lateinit var statusButton: DexButton
+    private lateinit var typeButton: DexButton
+
+    private val selected: DexRow? get() = shown.firstOrNull { it.entry.id == state.selectedId } ?: shown.firstOrNull()
+    private val accent: Int get() = selected?.let { accentOf(it) } ?: 0xFF5A6273.toInt()
+    /** 띠 그라데이션 아래쪽 색 = 두 번째 타입 (단일 타입이면 accent) */
+    private val accent2: Int get() = selected?.let {
+        if (progress(it) == PokedexEntryProgress.UNREGISTERED) null else DexData.color2(it.species.primaryType, it.species.secondaryType)
+    } ?: accent
+
+    private fun progress(row: DexRow) = knowledge.getOrPut(row) { row.knowledge() }
+
+    private fun accentOf(row: DexRow): Int =
+        if (progress(row) == PokedexEntryProgress.UNREGISTERED) 0xFF8A909A.toInt() else DexData.color(row.species.primaryType)
+
+    override fun init() {
+        dexes = DexData.dexes()
+        if (state.dex !in dexes.indices) state.dex = 0
+        loadRows()
+
+        leftW = (width * 0.56f).toInt()
+        val top = 22
+        // 도감 전환
+        addRenderableWidget(DexButton(10, top, 16, 16, "◀", { accent }) { switchDex(-1) })
+        addRenderableWidget(DexButton(112, top, 16, 16, "▶", { accent }) { switchDex(1) })
+        search = EditBox(font, 134, top + 1, (leftW - 134 - 150).coerceIn(60, 140), 14, Component.literal("검색"))
+        search.setHint(Component.literal("이름·번호 검색"))
+        search.value = state.search
+        search.setResponder { state.search = it; state.scroll = 0; applyFilter() }
+        addRenderableWidget(search)
+        val fx = search.x + search.width + 6
+        statusButton = addRenderableWidget(DexButton(fx, top, 62, 16, STATUS[state.status], { accent }) {
+            state.status = (state.status + 1) % STATUS.size; state.scroll = 0; statusButton.label = STATUS[state.status]; applyFilter()
+        })
+        typeButton = addRenderableWidget(DexButton(fx + 66, top, 66, 16, typeLabel(), { accent }) {
+            state.type = (state.type + 1) % (TYPES.size + 1); state.scroll = 0; typeButton.label = typeLabel(); applyFilter()
+        })
+
+        gridX = 14
+        gridY = 70
+        cell = ((leftW - gridX - 16) / COLUMNS).coerceIn(26, 56)
+        visibleRows = ((height - gridY - 10) / cell).coerceAtLeast(1)
+
+        // 오른쪽 위 구석: 나가기 (큰 도감 번호는 그 아래)
+        addRenderableWidget(DexButton(width - 50, 6, 44, 14, "✕ 나가기", { accent }) { onClose() })
+
+        val bx = leftW + (width - leftW) / 2
+        addRenderableWidget(DexButton(bx - 86, height - 30, 24, 20, "◀", { accent }) { move(-1) })
+        addRenderableWidget(DexButton(bx - 56, height - 30, 112, 20, "자세히 보기", { accent }, filled = true) { openDetail() })
+        addRenderableWidget(DexButton(bx + 62, height - 30, 24, 20, "▶", { accent }) { move(1) })
+        applyFilter()
+    }
+
+    private fun typeLabel() = if (state.type == 0) "모든 타입" else TYPES[state.type - 1].let(DexData::typeName)
+
+    private fun loadRows() {
+        rows = dexes.getOrNull(state.dex)?.let(DexData::rows).orEmpty()
+        knowledge.clear()
+    }
+
+    private fun switchDex(dir: Int) {
+        if (dexes.isEmpty()) return
+        state.dex = Math.floorMod(state.dex + dir, dexes.size)
+        state.scroll = 0
+        loadRows()
+        applyFilter()
+    }
+
+    private fun applyFilter() {
+        val query = state.search.trim().lowercase()
+        val type = TYPES.getOrNull(state.type - 1)
+        shown = rows.filter { row ->
+            val p = progress(row)
+            val statusOk = when (state.status) {
+                1 -> p == PokedexEntryProgress.OWNED
+                2 -> p == PokedexEntryProgress.SEEN
+                3 -> p == PokedexEntryProgress.UNREGISTERED
+                else -> true
+            }
+            val known = p != PokedexEntryProgress.UNREGISTERED
+            val typeOk = type == null || (known && row.species.types.any { it == type })
+            val searchOk = query.isEmpty() || row.number.toString() == query.trimStart('0') || DexData.pad(row.number).contains(query) ||
+                (known && row.species.translatedName.string.lowercase().contains(query))
+            statusOk && typeOk && searchOk
+        }
+        clampScroll()
+    }
+
+    private fun totalRows() = (shown.size + COLUMNS - 1) / COLUMNS
+    private fun clampScroll() { state.scroll = state.scroll.coerceIn(0, (totalRows() - visibleRows).coerceAtLeast(0)) }
+
+    private fun move(dir: Int) {
+        if (shown.isEmpty()) return
+        val i = shown.indexOf(selected).coerceAtLeast(0)
+        select(shown[Math.floorMod(i + dir, shown.size)])
+    }
+
+    private fun select(row: DexRow) {
+        if (state.selectedId != row.entry.id) yaw = -35f
+        state.selectedId = row.entry.id
+        val r = shown.indexOf(row) / COLUMNS
+        if (r < state.scroll) state.scroll = r
+        if (r >= state.scroll + visibleRows) state.scroll = r - visibleRows + 1
+    }
+
+    private fun openDetail() {
+        val row = selected ?: return
+        minecraft?.setScreen(DexDetailScreen(this, shown, shown.indexOf(row)))
+    }
+
+    /** 상세 화면에서 넘긴 포켓몬을 그리드에서도 고른 상태로. */
+    fun focus(row: DexRow) { if (row in shown) select(row) }
+
+    override fun isPauseScreen() = false
+
+    // ---------- 그리기 ----------
+
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        g.fill(0, 0, width, height, 0xFFF4F5F7.toInt())
+        // 왼쪽의 큰 옅은 원 (몬스터볼 무늬)
+        val r = (height * 0.62f).toInt()
+        DexDraw.disc(g, (leftW * 0.42f).toInt(), (height * 0.62f).toInt(), r, 0xFFEAEBEE.toInt())
+        DexDraw.disc(g, (leftW * 0.42f).toInt(), (height * 0.62f).toInt(), (r * 0.62f).toInt(), 0xFFF4F5F7.toInt())
+        band(g)
+    }
+
+    /** 오른쪽: 검은 테를 두른 기울어진 타입 색 띠. */
+    private fun band(g: GuiGraphics) {
+        val pose = g.pose()
+        val cx = leftW + (width - leftW) * 0.55f
+        pose.pushPose()
+        pose.translate(cx, height / 2f, 0f)
+        pose.mulPose(Axis.ZP.rotationDegrees(18f))
+        val half = ((width - leftW) * 0.26f).toInt().coerceAtLeast(30)
+        val tall = height
+        g.fill(-half - 10, -tall, half + 10, tall, 0xFF111111.toInt())
+        g.fill(-half - 4, -tall, half + 4, tall, -1)
+        // 화면 위(타입 1) → 아래(타입 2) 그라데이션. 띠가 화면보다 길어 보이는 구간(±height/2)에 맞춘다.
+        val vis = height / 2 + 20
+        g.fill(-half, -tall, half, -vis, accent)
+        g.fillGradient(-half, -vis, half, vis, accent, accent2)
+        g.fill(-half, vis, half, tall, accent2)
+        g.fillGradient(-half, -tall, half, tall, DexDraw.alpha(DexDraw.lighten(accent, 0.25f), 0x50), DexDraw.alpha(DexDraw.darken(accent2, 0.2f), 0x50))
+        // 띠 가운데에 타입 1 문양을 옅게 (모르는 포켓몬이면 없음)
+        val sel = selected
+        if (sel != null && progress(sel) != PokedexEntryProgress.UNREGISTERED) {
+            pose.mulPose(Axis.ZP.rotationDegrees(-18f))
+            val size = (half * 1.6f).toInt()
+            com.wagyumon.client.TypeMarks.draw(g, sel.species.primaryType.name, -size / 2, -size / 2, size, 0x38FFFFFF)
+        }
+        pose.popPose()
+    }
+
+    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(g, mouseX, mouseY, partialTick)
+        val ticks = (minecraft?.player?.tickCount ?: 0) + partialTick
+        val title = DexDraw.bold("POKÉDEX")
+        g.drawString(font, title, (width - font.width(title)) / 2, 7, 0xFFB4B8C0.toInt(), false)
+
+        // 도감 이름 + 발견/포획 수
+        val dexName = dexes.getOrNull(state.dex)?.let(DexData::dexName) ?: "도감 없음"
+        val nameText = DexDraw.bold(font.plainSubstrByWidth(dexName, 80))
+        g.drawString(font, nameText, 69 - font.width(nameText) / 2, 26, 0xFF30343B.toInt(), false)
+        val seen = rows.count { progress(it) != PokedexEntryProgress.UNREGISTERED }
+        val caught = rows.count { progress(it) == PokedexEntryProgress.OWNED }
+        val counts = "발견 $seen · 포획 $caught / ${rows.size}"
+        g.drawString(font, counts, leftW - font.width(counts) - 4, 46, 0xFF7A808A.toInt(), false)
+
+        // 고른 포켓몬 이름
+        val sel = selected
+        if (sel != null) {
+            val known = progress(sel) != PokedexEntryProgress.UNREGISTERED
+            val name = if (known) sel.species.translatedName.string else "???"
+            // 위쪽 필터 줄(22~38)과 그리드(70) 사이에 두고, 오른쪽 발견/포획 수와 겹치지 않게 자른다.
+            val maxW = ((leftW - font.width(counts) - 12 - gridX) / 2.2f).toInt()
+            val label = font.plainSubstrByWidth(name.uppercase(), maxW)
+            DexDraw.outlined(g, font, label, gridX.toFloat(), 46f, 2.2f, -1, 0xFF111111.toInt())
+        }
+
+        renderGrid(g, mouseX, mouseY, ticks)
+        renderShowcase(g, ticks)
+        if (shown.isEmpty()) g.drawString(font, "조건에 맞는 포켓몬이 없습니다.", gridX, gridY + 10, 0xFF7A808A.toInt(), false)
+    }
+
+    private fun renderGrid(g: GuiGraphics, mouseX: Int, mouseY: Int, ticks: Float) {
+        val bottom = gridY + visibleRows * cell
+        g.enableScissor(gridX - 6, gridY - 6, gridX + COLUMNS * cell + 8, bottom + 4)
+        var selectedPos: Pair<Int, Int>? = null
+        for (r in 0 until visibleRows) for (c in 0 until COLUMNS) {
+            val i = (state.scroll + r) * COLUMNS + c
+            val row = shown.getOrNull(i) ?: continue
+            val x = gridX + c * cell
+            val y = gridY + r * cell
+            val p = progress(row)
+            when (p) {
+                PokedexEntryProgress.UNREGISTERED -> {
+                    g.fill(x, y, x + cell, y + cell, 0xFFDCDEE2.toInt())
+                    g.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, 0xFFE8E9EC.toInt())
+                    val q = DexDraw.bold("?")
+                    DexDraw.scaled(g, font, q, x + cell / 2f - font.width(q), y + cell / 2f - 8f, 2f, 0xFFB4B8C0.toInt())
+                }
+                else -> {
+                    // 위 = 타입 1 색, 아래 = 타입 2 색 (단일 타입이면 같은 색의 명암)
+                    val color = DexData.color(row.species.primaryType)
+                    val color2 = DexData.color2(row.species.primaryType, row.species.secondaryType)
+                    val seenOnly = p == PokedexEntryProgress.SEEN
+                    g.fillGradient(x, y, x + cell, y + cell, if (seenOnly) 0xFFC9CCD2.toInt() else DexDraw.lighten(color, 0.15f),
+                        if (seenOnly) 0xFFB4B8C0.toInt() else DexDraw.darken(color2, 0.12f))
+                    // 칸 안 큰 원 무늬
+                    DexDraw.disc(g, x + cell * 3 / 4, y + cell / 4, cell / 2, 0x18FFFFFF, y, y + cell)
+                    // 큰 포켓몬도 칸(정사각형) 밖으로 나오지 않게 칸마다 잘라 그린다.
+                    g.enableScissor(x, y, x + cell, y + cell)
+                    DexModels.portrait(g, row.species, row.entry.displayAspects, x + cell / 2f, y - cell * 0.04f, cell.toFloat(), seenOnly, ticks)
+                    g.disableScissor()
+                    if (p == PokedexEntryProgress.OWNED) g.fill(x + cell - 6, y + 3, x + cell - 3, y + 6, -1)
+                }
+            }
+            // 번호는 모델 위에 (깊이 앞쪽), 그림자 대신 얇은 테두리
+            g.pose().pushPose()
+            g.pose().translate(0f, 0f, 400f)
+            DexDraw.outlined(g, font, DexData.pad(row.number), x + 4f, y + cell - 11f, 1f,
+                if (row.appendix) 0xFFFFE14D.toInt() else -1, 0xFF111111.toInt())
+            g.pose().popPose()
+            if (row.entry.id == sel()?.entry?.id) selectedPos = x to y
+            if (mouseX in x until x + cell && mouseY in y until y + cell && mouseY < bottom) g.fill(x, y, x + cell, y + cell, 0x30FFFFFF)
+        }
+        // 고른 칸: 칸 안쪽에 깔끔한 흰 테 2px (검은 그림자·바깥 테 없음)
+        selectedPos?.let { (x, y) ->
+            val pose = g.pose()
+            pose.pushPose()
+            pose.translate(0f, 0f, 500f)
+            g.renderOutline(x, y, cell, cell, -1)
+            g.renderOutline(x + 1, y + 1, cell - 2, cell - 2, -1)
+            pose.popPose()
+        }
+        g.disableScissor()
+        // 스크롤 막대
+        val total = totalRows()
+        if (total > visibleRows) {
+            val bx = gridX + COLUMNS * cell + 6
+            val h = visibleRows * cell
+            g.fill(bx, gridY, bx + 3, gridY + h, 0xFFDCDEE2.toInt())
+            val thumb = (h * visibleRows / total).coerceAtLeast(10)
+            val ty = gridY + (h - thumb) * state.scroll / (total - visibleRows)
+            g.fill(bx, ty, bx + 3, ty + thumb, accent)
+        }
+    }
+
+    private fun sel() = selected
+
+    /** 오른쪽 띠 위의 큰 모델과 번호·타입. */
+    private fun renderShowcase(g: GuiGraphics, ticks: Float) {
+        val row = selected ?: return
+        val p = progress(row)
+        val cx = leftW + (width - leftW) / 2f
+        val box = minOf(height * 0.56f, (width - leftW) * 0.75f)
+        if (p == PokedexEntryProgress.UNREGISTERED) {
+            val q = DexDraw.bold("?")
+            DexDraw.scaled(g, font, q, cx - font.width(q) * 3f, height * 0.4f, 6f, 0xCCFFFFFF.toInt())
+        } else {
+            // 아래 타입 표기·버튼을 가리지 않게 그 위까지만 그린다.
+            g.enableScissor(leftW, 22, width, showcaseBottom()) // 위쪽 나가기 버튼도 가리지 않게
+            DexModels.draw(g, row.species, row.entry.displayAspects, "show:" + row.entry.id, cx, height * 0.12f, box / 33f, 20f,
+                Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(yaw.toDouble()).toFloat(), 0f), PoseType.PROFILE,
+                p == PokedexEntryProgress.SEEN, ticks)
+            g.disableScissor()
+        }
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate(0f, 0f, 300f)
+        // 도감 번호: 화면 오른쪽 위에 크게, 흰 글씨 + 검은 테두리
+        val no = DexData.pad(row.number)
+        val scale = 4f
+        DexDraw.outlined(g, font, no, width - 12f - font.width(DexDraw.bold(no)) * scale, 26f, scale, -1, 0xFF111111.toInt())
+        if (p != PokedexEntryProgress.UNREGISTERED) {
+            val types = row.species.types.toList()
+            val widths = types.map { DexDraw.typeChipWidth(font, it) }
+            var x = (cx - (widths.sum() + 8 * (types.size - 1)) / 2f).toInt()
+            types.forEachIndexed { i, t -> DexDraw.typeChip(g, font, t, x, height - 50, onColor = true); x += widths[i] + 8 }
+        }
+        pose.popPose()
+    }
+
+    /** 큰 모델이 그려지는 아래 끝 (타입 표기 바로 위) */
+    private fun showcaseBottom() = height - 54
+
+    // ---------- 입력 ----------
+
+    override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (super.mouseClicked(mouseX, mouseY, button)) return true
+        val c = ((mouseX - gridX) / cell).toInt()
+        val r = ((mouseY - gridY) / cell).toInt()
+        if (mouseX >= gridX && mouseY >= gridY && c in 0 until COLUMNS && r in 0 until visibleRows) {
+            val row = shown.getOrNull((state.scroll + r) * COLUMNS + c) ?: return true
+            if (row.entry.id == selected?.entry?.id) openDetail() else select(row)
+            return true
+        }
+        // 스크롤 막대 끌기
+        val bx = gridX + COLUMNS * cell + 6
+        if (mouseX >= bx - 2 && mouseX <= bx + 5 && mouseY >= gridY && mouseY <= gridY + visibleRows * cell) { dragging = true; scrollTo(mouseY); return true }
+        // 오른쪽 큰 모델 드래그 회전
+        val sel = selected
+        if (button == 0 && mouseX > leftW && mouseY < showcaseBottom() && sel != null && progress(sel) != PokedexEntryProgress.UNREGISTERED) {
+            rotating = true; return true
+        }
+        return false
+    }
+
+    private fun scrollTo(mouseY: Double) {
+        val total = totalRows()
+        if (total <= visibleRows) return
+        state.scroll = (((mouseY - gridY) / (visibleRows * cell)) * (total - visibleRows + 1)).toInt()
+        clampScroll()
+    }
+
+    override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
+        if (dragging) { scrollTo(mouseY); return true }
+        if (rotating) { yaw += dragX.toFloat() * 1.5f; return true }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
+    }
+
+    override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        dragging = false
+        rotating = false
+        return super.mouseReleased(mouseX, mouseY, button)
+    }
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        if (scrollY != 0.0) { state.scroll -= kotlin.math.sign(scrollY).toInt(); clampScroll(); return true }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+    }
+
+    override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
+        if (!search.isFocused) when (keyCode) {
+            GLFW.GLFW_KEY_LEFT -> { move(-1); return true }
+            GLFW.GLFW_KEY_RIGHT -> { move(1); return true }
+            GLFW.GLFW_KEY_UP -> { move(-COLUMNS); return true }
+            GLFW.GLFW_KEY_DOWN -> { move(COLUMNS); return true }
+            GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> { openDetail(); return true }
+            GLFW.GLFW_KEY_Y -> { onClose(); return true }
+        }
+        if (search.isFocused && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) { setFocused(null); return true }
+        return super.keyPressed(keyCode, scanCode, modifiers)
+    }
+
+    /** 다시 열어도 도감·필터·위치를 기억한다 (게임을 끄기 전까지). */
+    private class State {
+        var dex = 0
+        var status = 0
+        var type = 0
+        var search = ""
+        var scroll = 0
+        var selectedId: net.minecraft.resources.ResourceLocation? = null
+    }
+
+    companion object {
+        const val COLUMNS = 5
+        private val state = State()
+        private val STATUS = listOf("전체", "포획", "발견만", "미발견")
+        private val TYPES: List<ElementalType> by lazy {
+            listOf("normal", "fire", "water", "grass", "electric", "ice", "fighting", "poison", "ground",
+                "flying", "psychic", "bug", "rock", "ghost", "dragon", "dark", "steel", "fairy").mapNotNull(ElementalTypes::get)
+        }
+
+        fun open() {
+            val mc = net.minecraft.client.Minecraft.getInstance()
+            if (mc.player == null) return
+            mc.setScreen(DexGridScreen())
+        }
+    }
+}

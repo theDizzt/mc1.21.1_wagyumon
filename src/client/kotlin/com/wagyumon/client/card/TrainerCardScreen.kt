@@ -43,22 +43,29 @@ class SignatureTexture(name: String) {
     fun update(bits: ByteArray) {
         val image = texture.pixels ?: return
         for (y in 0 until CardSignature.HEIGHT) for (x in 0 until CardSignature.WIDTH) {
-            image.setPixelRGBA(x, y, if (bits.size == CardSignature.BYTES && CardSignature.get(bits, x, y)) INK_ABGR else 0)
+            image.setPixelRGBA(x, y, if (bits.size == CardSignature.BYTES && CardSignature.get(bits, x, y)) -1 else 0)
         }
         texture.upload()
     }
 
-    fun draw(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int) {
+    /** 흰 잉크 텍스처를 [rgb] 색으로 물들여 그린다. [shadow] 면 밝은 잉크가 보이게 1px 어두운 그림자를 먼저 깐다. */
+    fun draw(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, rgb: Int = INK_RGB, shadow: Boolean = false) {
         RenderSystem.enableBlend()
+        if (shadow) {
+            g.setColor(0f, 0f, 0f, 0.55f)
+            g.blit(id, x + 1, y + 1, w, h, 0f, 0f, CardSignature.WIDTH, CardSignature.HEIGHT, CardSignature.WIDTH, CardSignature.HEIGHT)
+        }
+        g.setColor((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f, 1f)
         g.blit(id, x, y, w, h, 0f, 0f, CardSignature.WIDTH, CardSignature.HEIGHT, CardSignature.WIDTH, CardSignature.HEIGHT)
+        g.setColor(1f, 1f, 1f, 1f)
         RenderSystem.disableBlend()
     }
 
     fun release() = Minecraft.getInstance().textureManager.release(id)
 
     companion object {
-        /** 짙은 보라 잉크 (NativeImage 는 ABGR). */
-        const val INK_ABGR = 0xFF3D0B2A.toInt()
+        /** 기본 잉크: 짙은 보라 (RGB). 텍스처는 흰색으로 두고 그릴 때 물들인다. */
+        const val INK_RGB = 0x2A0B3D
         private var counter = 0
         fun create() = SignatureTexture("t${counter++}")
     }
@@ -183,7 +190,8 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
     }
 
     private fun renderFront(g: GuiGraphics, partialTick: Float) {
-        CardArt.front(g, font, CardFront(data.name, data.jersey, data.design, data.pose, skin, partner, signature, data.editable, data.role),
+        CardArt.front(g, font, CardFront(data.name, data.jersey, data.design, data.pose, skin, partner, signature, data.editable, data.role,
+            data.frame, data.signPos, data.signColor, data.signX, data.signY, data.partnerX, data.partnerY, data.partnerScale),
             (minecraft?.player?.tickCount ?: 0) + partialTick)
     }
 
@@ -200,7 +208,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
 
         val rows = listOf(
             "이름" to data.name,
-            "트레이너 ID" to if (data.tag in 1..9999) data.tag.toString().padStart(4, '0') else "-",
+            "트레이너 ID" to data.account.ifEmpty { "-" },
             "소지금" to "%,dP".format(data.money),
             "도감" to if (data.dexOwned < 0) "불러오지 못함" else "획득 ${data.dexOwned} · 발견 ${data.dexSeen}",
             "플레이 시간" to "%d:%02d".format(data.playSeconds / 3600, data.playSeconds % 3600 / 60),

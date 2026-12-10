@@ -1,7 +1,14 @@
 package com.wagyumon.client.card
 
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
-import com.cobblemon.mod.common.client.gui.drawProfilePokemon
+import com.cobblemon.mod.common.client.render.models.blockbench.repository.RenderContext
+import com.cobblemon.mod.common.client.render.models.blockbench.repository.VaryingModelRepository
+import com.mojang.blaze3d.systems.RenderSystem
+import org.lwjgl.opengl.GL11
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.world.entity.HumanoidArm
+import net.minecraft.world.item.ItemDisplayContext
+import net.minecraft.world.item.Items
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState
 import com.cobblemon.mod.common.entity.PoseType
 import com.cobblemon.mod.common.pokemon.RenderablePokemon
@@ -23,7 +30,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.item.ItemStack
-import org.joml.Quaternionf
 
 /** 카드 배경 한 벌: 바탕, 줄무늬 4색, 아래 띠(선·그라데이션), 줄무늬 각도. */
 class CardTheme(val base: Int, val stripes: IntArray, val line: Int, val bandTop: Int, val bandBottom: Int, val angle: Float)
@@ -55,18 +61,29 @@ class CardFront(
     val signatureHint: Boolean,
     /** [com.wagyumon.feature.card.CardRole] 번호 */
     val role: Int = 0,
+    val frame: Int = 0,
+    val signPos: Int = 0,
+    val signColor: Int = 0,
+    /** 드래그로 옮긴 서명 왼쪽 위 / 파트너 발 위치 (카드 좌표, [CardStyle.AUTO] = 프리셋·기본) */
+    val signX: Int = CardStyle.AUTO,
+    val signY: Int = CardStyle.AUTO,
+    val partnerX: Int = CardStyle.AUTO,
+    val partnerY: Int = CardStyle.AUTO,
+    /** 파트너 크기 % */
+    val partnerScale: Int = 100,
 )
 
 /** 트레이너 카드 앞면 그리기 (카드 화면과 꾸미기 미리보기가 같이 쓴다). 좌표는 0..W, 0..H. */
 object CardArt {
     const val W = 160
     const val H = 200
-    /** 요약 화면(66px 틀)은 2.0 */
-    private const val PARTNER_SCALE = 2.3f
+    /** 파트너와 함께 찍을 때 블록당 픽셀 (트레이너 키 1.8블록 ≈ 115px). */
+    private const val PHOTO_SCALE = 64f
 
     private fun c(v: Long) = v.toInt()
 
-    val THEMES = listOf(
+    /** 패턴 디자인(0~6)의 색. */
+    private val PATTERNS = listOf(
         CardTheme(c(0xFF3FB8D8), intArrayOf(c(0xFF66D3EA), c(0xFFF4FBFF), c(0xFF2F86CF), c(0xFFE9628E)), c(0xFF46D67E), c(0xFF7A3299), c(0xFF3B1758), -28f),
         CardTheme(c(0xFFF7905A), intArrayOf(c(0xFFFFB86B), c(0xFFFFF3D6), c(0xFFF0607A), c(0xFFFFD84D)), c(0xFFFFE066), c(0xFFB8325A), c(0xFF5E1735), -24f),
         CardTheme(c(0xFF4FB874), intArrayOf(c(0xFF7ED68F), c(0xFFF1FFE8), c(0xFF2F8F5A), c(0xFFC8E86B)), c(0xFFF2E35A), c(0xFF27674A), c(0xFF123526), -32f),
@@ -76,7 +93,48 @@ object CardArt {
         CardTheme(c(0xFF9AA0A8), intArrayOf(c(0xFFB9BEC5), c(0xFFF2F3F5), c(0xFF7D838C), c(0xFFDADDE1)), c(0xFFFFFFFF), c(0xFF4A4E55), c(0xFF1E2024), -28f),
     )
 
-    fun theme(design: Int) = THEMES[design.coerceIn(0, THEMES.size - 1)]
+    /** 패턴 외 디자인의 대표색 (바탕, 강조) — 띠·뒷면 머리띠·카드첩 색에 쓴다. CardStyle.DESIGN_LIST 7번부터 같은 순서. */
+    private val SCENES = listOf(
+        // 시설물
+        0xFFE5484D to 0xFFFFFFFF, 0xFF3D7BD9 to 0xFFFFFFFF, 0xFF39404F to 0xFFFFC94A, 0xFF2A2350 to 0xFFFFD45C,
+        0xFFDDE6EE to 0xFF3D8BE0, 0xFF3E9A4C to 0xFFFFFFFF,
+        // 자연
+        0xFF3E8F4E to 0xFFC8E86B, 0xFF2A8BD1 to 0xFFFFFFFF, 0xFF5BB4F0 to 0xFFFFFFFF, 0xFFF08A5D to 0xFFFFD36B,
+        0xFFC9DDF0 to 0xFFFFFFFF, 0xFFE6B566 to 0xFFFFF0C2, 0xFF141A3D to 0xFFFFF0A8, 0xFF3B2D26 to 0xFF8FE3FF, 0xFFF7C6D6 to 0xFFFFFFFF,
+        // 크로마키
+        0xFF00B140 to 0xFFFFFFFF, 0xFF0047BB to 0xFFFFFFFF, 0xFFFF00FF to 0xFFFFFFFF,
+        // 단색
+        0xFFFFFFFF to 0xFF2F86CF, 0xFF141414 to 0xFFFFFFFF,
+    ).map { (a, b) -> c(a) to c(b) }
+
+    /** 타입 색 (CardStyle.TYPES 순서) */
+    private val TYPE_COLORS = listOf(0xFFA8A77A, 0xFFEE8130, 0xFF6390F0, 0xFF7AC74C, 0xFFF7D02C, 0xFF96D9D6, 0xFFC22E28, 0xFFA33EA1,
+        0xFFE2BF65, 0xFFA98FF3, 0xFFF95587, 0xFFA6B91A, 0xFFB6A136, 0xFF735797, 0xFF6F35FC, 0xFF705746, 0xFFB7B7CE, 0xFFD685AD).map(::c)
+
+    private const val SCENE_START = 7
+    private val TYPE_START get() = SCENE_START + SCENES.size
+
+    fun darken(color: Int, k: Float): Int {
+        fun ch(s: Int) = (((color shr s) and 255) * (1 - k)).toInt().coerceIn(0, 255)
+        return (color and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+    fun lighten(color: Int, k: Float): Int {
+        fun ch(s: Int) = (((color shr s) and 255) + (255 - ((color shr s) and 255)) * k).toInt().coerceIn(0, 255)
+        return (color and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    private fun sceneTheme(base: Int, accent: Int) = CardTheme(base,
+        intArrayOf(lighten(base, 0.2f), accent, darken(base, 0.25f), accent), accent, darken(base, 0.45f), darken(base, 0.75f), -28f)
+
+    /** 디자인 번호의 색 묶음 (아래 띠, 뒷면 머리띠, 카드첩). */
+    fun theme(design: Int): CardTheme = when {
+        design in PATTERNS.indices -> PATTERNS[design]
+        design - SCENE_START in SCENES.indices -> SCENES[design - SCENE_START].let { (b, a) ->
+            if (b == c(0xFFFFFFFF)) CardTheme(b, intArrayOf(b, a, c(0xFFE9EEF3), a), a, c(0xFF6B7380), c(0xFF353A44), -28f) else sceneTheme(b, a)
+        }
+        design - TYPE_START in TYPE_COLORS.indices -> sceneTheme(TYPE_COLORS[design - TYPE_START], c(0xFFFFFFFF))
+        else -> PATTERNS[0]
+    }
 
     private val models = HashMap<Boolean, PlayerModel<LivingEntity>>()
     private fun model(slim: Boolean) = models.getOrPut(slim) {
@@ -101,7 +159,17 @@ object CardArt {
     fun bold(text: String): Component =
         Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD) }
 
-    fun background(g: GuiGraphics, t: CardTheme) {
+    /** 디자인 번호의 배경 전체 (0..W, 0..H). */
+    fun background(g: GuiGraphics, design: Int, ticks: Float = 0f) {
+        when {
+            design in PATTERNS.indices -> stripes(g, PATTERNS[design])
+            design - SCENE_START in SCENES.indices -> CardScenes.draw(g, design - SCENE_START, ticks)
+            design - TYPE_START in TYPE_COLORS.indices -> CardScenes.type(g, TYPE_COLORS[design - TYPE_START], design - TYPE_START)
+            else -> stripes(g, PATTERNS[0])
+        }
+    }
+
+    private fun stripes(g: GuiGraphics, t: CardTheme) {
         val pose = g.pose()
         g.fill(0, 0, W, H, t.base)
         pose.pushPose()
@@ -122,15 +190,16 @@ object CardArt {
     fun front(g: GuiGraphics, font: Font, f: CardFront, ticks: Float) {
         val t = theme(f.design)
         val pose = g.pose()
-        background(g, t)
-        g.drawString(font, bold("WAGYUMON"), W - 6 - font.width(bold("WAGYUMON")), 6, -1, true)
-        g.drawString(font, bold("TRAINER CARD"), 6, 6, -1, true)
+        background(g, f.design, ticks)
 
-        // 사진: 파트너가 있으면 플레이어는 왼쪽, 포켓몬은 오른쪽.
+        // 사진: 파트너는 트레이너 뒤쪽에 실제 크기(같은 블록당 픽셀)로 선다. 깊이를 비워 트레이너가 항상 앞에 그려지게 한다.
         val partner = f.partner?.takeUnless { it.failed }
         if (partner != null) {
-            player(g, f.skin, f.pose, W * 0.36f, 168f, 64f)
-            partner(g, partner, W * 0.72f, 56f, ticks)
+            val (px, py) = partnerFeet(f)
+            partner(g, partner, px, py, PHOTO_SCALE * f.partnerScale / 100f, ticks)
+            g.flush()
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX)
+            player(g, f.skin, f.pose, W * 0.38f, 172f, PHOTO_SCALE)
         } else player(g, f.skin, f.pose, W / 2f, 184f, 80f)
 
         // 아래 띠: 선 + 그라데이션, 살짝 기울임.
@@ -142,24 +211,50 @@ object CardArt {
         pose.popPose()
 
         pose.pushPose()
-        pose.translate(0f, 0f, 310f)
-        if (f.signature != null) f.signature.draw(g, W - 104, H - 108, 96, 36)
-        else if (f.signatureHint) g.drawString(font, "서명 없음", W - 56 - font.width("서명 없음") / 2, H - 92, 0xCCFFFFFF.toInt(), true)
+        pose.translate(0f, 0f, 305f)
+        CardFrames.draw(g, f.frame, t, ticks)
+        pose.translate(0f, 0f, 5f)
+        val (sx, sy) = signSpot(f)
+        val ink = com.wagyumon.feature.card.CardStyle.SIGN_COLORS.getOrElse(f.signColor) { com.wagyumon.feature.card.CardStyle.SIGN_COLORS[0] }.second
+        if (f.signature != null) f.signature.draw(g, sx, sy, 96, 36, ink, shadow = isLight(ink))
+        else if (f.signatureHint) g.drawString(font, "서명 없음", sx + 48 - font.width("서명 없음") / 2, sy + 14, 0xCCFFFFFF.toInt(), true)
 
         if (f.role != com.wagyumon.feature.card.CardRole.NONE) roleEmblem(g, font, f.role, 18, 31)
 
         val number = if (f.jersey >= 0) f.jersey.toString() else "--"
         pose.pushPose()
-        pose.translate(7f, H - 31f, 0f)
+        pose.translate(PAD.toFloat(), H - PAD - 24f, 0f)
         pose.scale(3f, 3f, 1f)
         g.drawString(font, bold(number), 0, 0, -1, true)
         pose.popPose()
         val name = font.plainSubstrByWidth(f.name, 68)
-        g.drawString(font, bold(name), W - 7 - font.width(bold(name)), H - 14, -1, true)
+        g.drawString(font, bold(name), W - PAD - font.width(bold(name)), H - PAD - 8, -1, true)
         pose.popPose()
     }
 
-    private fun disc(g: GuiGraphics, cx: Int, cy: Int, r: Int, color: Int) {
+    /** 번호·이름과 카드 가장자리(프레임 포함) 사이 여백 */
+    private const val PAD = 14
+
+    const val SIGN_W = 96
+    const val SIGN_H = 36
+
+    /** 서명 왼쪽 위 모서리: 직접 옮겼으면 그 자리, 아니면 프리셋. */
+    fun signSpot(f: CardFront): Pair<Int, Int> =
+        if (f.signX != CardStyle.AUTO) f.signX to f.signY else SIGN_SPOTS.getOrElse(f.signPos) { SIGN_SPOTS[0] }
+
+    /** 파트너 발 위치 (기본: 트레이너 오른쪽 뒤). */
+    fun partnerFeet(f: CardFront): Pair<Float, Float> =
+        if (f.partnerX != CardStyle.AUTO) f.partnerX.toFloat() to f.partnerY.toFloat() else DEFAULT_PARTNER_X to DEFAULT_PARTNER_Y
+
+    const val DEFAULT_PARTNER_X = W * 0.68f
+    const val DEFAULT_PARTNER_Y = 160f
+
+    /** 서명 자리 (왼쪽 위 모서리, 96×36) — CardStyle.SIGN_POSITIONS 순서. */
+    private val SIGN_SPOTS = listOf(W - 104 to H - 108, W - 104 to 22, 8 to 46, 8 to H - 108, W / 2 - 48 to H / 2 - 30, W / 2 - 48 to 24)
+
+    private fun isLight(rgb: Int) = ((rgb shr 16 and 255) * 299 + (rgb shr 8 and 255) * 587 + (rgb and 255) * 114) / 1000 > 160
+
+    fun disc(g: GuiGraphics, cx: Int, cy: Int, r: Int, color: Int) {
         for (dy in -r..r) {
             val h = kotlin.math.sqrt((r * r - dy * dy).toDouble() + r * 0.8).toInt()
             g.fill(cx - h, cy + dy, cx + h + 1, cy + dy + 1, color)
@@ -220,8 +315,40 @@ object CardArt {
         Lighting.setupForEntityInInventory()
         val buffer = g.bufferSource().getBuffer(RenderType.entityTranslucent(skin.texture()))
         m.renderToBuffer(stack, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY)
+        held(pose).forEach { (arm, itemId) -> holdItem(g, m, arm, itemId) }
         g.flush()
         Lighting.setupFor3DItems()
+        stack.popPose()
+    }
+
+    /** 포즈별로 손에 드는 아이템 (팔 → 아이템 ID). 없는 아이템이면 그리지 않는다. */
+    private fun held(pose: Int): List<Pair<HumanoidArm, String>> = when (pose) {
+        3, 7, 9 -> listOf(HumanoidArm.RIGHT to "cobblemon:poke_ball")
+        8 -> listOf(HumanoidArm.LEFT to "cobblemon:pokedex_red")
+        else -> emptyList()
+    }
+
+    private val items = HashMap<String, ItemStack>()
+
+    /** 마인크래프트 ItemInHandLayer 와 같은 손 위치·방향으로 아이템을 그린다. 지금 pose 는 모델 기준 좌표. */
+    private fun holdItem(g: GuiGraphics, m: PlayerModel<LivingEntity>, arm: HumanoidArm, itemId: String) {
+        val item = items.getOrPut(itemId) {
+            val id = ResourceLocation.tryParse(itemId)
+            val found = id?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }
+            if (found == null || found == Items.AIR) ItemStack.EMPTY else ItemStack(found)
+        }
+        if (item.isEmpty) return
+        val stack = g.pose()
+        val left = arm == HumanoidArm.LEFT
+        stack.pushPose()
+        m.translateToHand(arm, stack)
+        stack.mulPose(Axis.XP.rotationDegrees(-90f))
+        stack.mulPose(Axis.YP.rotationDegrees(180f))
+        stack.translate((if (left) -1 else 1) / 16f, 0.125f, -0.625f)
+        val mc = Minecraft.getInstance()
+        mc.itemRenderer.renderStatic(null, item,
+            if (left) ItemDisplayContext.THIRD_PERSON_LEFT_HAND else ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
+            left, stack, g.bufferSource(), mc.level, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0)
         stack.popPose()
     }
 
@@ -262,6 +389,24 @@ object CardArt {
                 m.rightArm.zRot = 0.08f; m.leftArm.zRot = -0.08f
                 return -20f
             }
+            7 -> { // 볼 내밀기: 오른팔을 앞으로 뻗어 몬스터볼을 내민다
+                m.rightArm.xRot = -1.35f; m.rightArm.yRot = -0.15f
+                m.leftArm.zRot = -0.12f; m.leftArm.xRot = 0.1f
+                m.head.xRot = 0.05f
+                return 22f
+            }
+            8 -> { // 도감 보기: 왼손에 든 도감을 내려다본다
+                m.leftArm.xRot = -1.0f; m.leftArm.yRot = 0.35f
+                m.rightArm.xRot = -0.85f; m.rightArm.yRot = -0.45f
+                m.head.xRot = 0.4f; m.head.yRot = 0.1f
+                return 15f
+            }
+            9 -> { // 볼 들고 만세: 오른손의 몬스터볼을 높이 든다
+                m.rightArm.xRot = -2.9f; m.rightArm.zRot = 0.15f
+                m.leftArm.zRot = -0.25f
+                m.head.xRot = -0.2f
+                return 10f
+            }
             else -> { // 기본
                 m.rightArm.zRot = 0.1f; m.leftArm.zRot = -0.1f
                 return 20f
@@ -269,24 +414,49 @@ object CardArt {
         }
     }
 
-    /** 파트너 포켓몬. Cobblemon 요약 화면과 같은 방식: ([x],[y]) = 틀 위쪽 가운데(틀 위 10px), 틀 크기 약 33×[PARTNER_SCALE]. */
-    private fun partner(g: GuiGraphics, p: CardPartner, x: Float, y: Float, ticks: Float) {
+    private val pokemonContext = RenderContext().apply {
+        put(RenderContext.RENDER_STATE, RenderContext.RenderState.WORLD)
+        put(RenderContext.DO_QUIRKS, false)
+    }
+
+    /**
+     * 파트너 포켓몬을 실제 크기로: 석상·엔티티 렌더러와 같은 방식(종 기본 크기, -1.501 올림)에
+     * 플레이어와 같은 블록당 픽셀 [scale] 을 쓴다. ([x],[feet]) = 발 위치. 큰 포켓몬은 카드 밖으로 잘린다.
+     */
+    private fun partner(g: GuiGraphics, p: CardPartner, x: Float, feet: Float, scale: Float, ticks: Float) {
         val stack = g.pose()
         stack.pushPose()
         try {
-            stack.translate(x, y, 150f)
-            stack.scale(PARTNER_SCALE, PARTNER_SCALE, PARTNER_SCALE)
-            p.state.updateAge(ticks.toInt())
-            p.state.updatePartialTicks(ticks - ticks.toInt())
-            drawProfilePokemon(
-                renderablePokemon = p.pokemon,
-                matrixStack = stack,
-                rotation = Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(-35.0).toFloat(), 0f),
-                poseType = PoseType.PROFILE,
-                state = p.state,
-                partialTicks = ticks - ticks.toInt(),
-            )
+            val id = p.pokemon.species.resourceIdentifier
+            val state = p.state
+            val model = VaryingModelRepository.getPoser(id, state)
+            model.context = pokemonContext
+            pokemonContext.put(RenderContext.SPECIES, id)
+            pokemonContext.put(RenderContext.ASPECTS, p.pokemon.aspects)
+            pokemonContext.put(RenderContext.POSABLE_STATE, state)
+            if (state.currentModel !== model) {
+                state.currentModel = model
+                state.setPoseToFirstSuitable(PoseType.STAND)
+            }
+            state.updateAge(ticks.toInt())
+            state.updatePartialTicks(ticks - ticks.toInt())
+            model.applyAnimations(null, state, 0f, 0f, ticks, 0f, 0f)
+
+            stack.translate(x, feet, 100f)
+            stack.scale(scale, scale, -scale)
+            stack.mulPose(Axis.YP.rotationDegrees(-25f))
+            val base = p.pokemon.species.getForm(p.pokemon.aspects).baseScale
+            stack.scale(base, base, base)
+            stack.translate(0f, -1.501f, 0f)
+            Lighting.setupForEntityInInventory()
+            val buffers = g.bufferSource()
+            val buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(VaryingModelRepository.getTexture(id, state)))
+            model.withLayerContext(buffers, state, VaryingModelRepository.getLayers(id, state)) {
+                model.render(pokemonContext, stack, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1)
+            }
             g.flush()
+            Lighting.setupFor3DItems()
+            model.setDefault()
         } catch (e: Exception) {
             p.failed = true
             Wagyumon.LOGGER.warn("트레이너 카드 파트너 포켓몬을 그릴 수 없습니다: {}", p.pokemon.species.resourceIdentifier, e)
@@ -295,6 +465,6 @@ object CardArt {
         }
     }
 
-    fun designName(i: Int) = CardStyle.DESIGNS.getOrElse(i) { CardStyle.DESIGNS[0] }
+    fun designName(i: Int) = CardStyle.DESIGN_LIST.getOrElse(i) { CardStyle.DESIGN_LIST[0] }.let { "${it.first} · ${it.second}" }
     fun poseName(i: Int) = CardStyle.POSES.getOrElse(i) { CardStyle.POSES[0] }
 }
