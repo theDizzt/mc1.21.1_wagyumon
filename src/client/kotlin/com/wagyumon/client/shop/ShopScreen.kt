@@ -23,7 +23,7 @@ import net.minecraft.world.item.ItemStack
 import java.util.UUID
 
 /** 와규몬 상점 화면: 사기 / 팔기 탭, 품목 선택 후 수량을 정해 거래한다. 거래는 서버가 확인하고 화면을 갱신해 보낸다. */
-class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.name)), com.wagyumon.client.editor.ThemedEditor {
+class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.name)), com.wagyumon.client.editor.LightEditor {
     private var selling = false
     private var selected = -1
     private var quantity = 1
@@ -129,7 +129,7 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         super.render(g, mouseX, mouseY, partialTick)
         g.drawString(font, font.plainSubstrByWidth(view.name, panelW - 120), left + 10, top + 6, EditorTheme.TEXT, false)
         val balance = "보유 ${MoneyRules.format(view.balance)}"
-        g.drawString(font, balance, left + panelW - 8 - font.width(balance), top + 6, 0xFFF4D35E.toInt(), false)
+        g.drawString(font, balance, left + panelW - 8 - font.width(balance), top + 6, 0xFFB7831A.toInt(), false)
 
         var hovered: ItemStack? = null
         for (row in rows) {
@@ -145,7 +145,7 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
             val extra = if (selling) " §7(보유 ${held(line)})" else ""
             val nameW = w - 34 - font.width(price) - 8
             g.drawString(font, font.plainSubstrByWidth(stack.hoverName.string, nameW - font.width(extra.drop(2))) + extra, x + 24, row.y + 6, EditorTheme.TEXT, false)
-            g.drawString(font, price, x + w - 6 - font.width(price), row.y + 6, 0xFFF4D35E.toInt(), false)
+            g.drawString(font, price, x + w - 6 - font.width(price), row.y + 6, 0xFFB7831A.toInt(), false)
             if (over && mouseX < x + 22) hovered = stack
         }
         if (lines().isEmpty()) g.drawCenteredString(font, if (selling) "이 상점은 사들이는 물건이 없습니다." else "살 수 있는 물건이 없습니다.",

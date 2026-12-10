@@ -1,7 +1,7 @@
 package com.wagyumon.client.stats
 
 import com.wagyumon.client.editor.EditorTheme
-import com.wagyumon.client.editor.ThemedEditor
+
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.stats.StatsPayload
 import net.minecraft.client.gui.GuiGraphics
@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component
  * 플레이어 기록 화면. 서버가 보내는 "이름: 값" 줄을 읽어 왼쪽 요약 패널 + 오른쪽 2열 표로 보여 준다.
  * ": " 가 없는 줄은 안내 문구로 오른쪽 아래에 모은다.
  */
-class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("기록")), ThemedEditor {
+class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("기록")), com.wagyumon.client.editor.LightEditor {
     private class Stat(val label: String, val value: String)
     private class Section(val title: String, val stats: List<Stat>)
 

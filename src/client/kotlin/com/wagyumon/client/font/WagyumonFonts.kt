@@ -12,6 +12,7 @@ import net.minecraft.server.packs.resources.ResourceManager
 
 /**
  * Wagyumon 글꼴 (SUITE Variable 에서 잘라낸 Wagyumon Sans).
+ * 없는 글자(악센트 라틴 문자 등)는 Pretendard Std(wagyumon_fallback_*.ttf) → 바닐라 → unifont 순서로 대체한다.
  *
  * - 기본 글꼴 교체는 내장 리소스팩 `resourcepacks/wagyumon_font` 가 맡는다. 기본으로 켜져 있고,
  *   리소스팩 화면에서 끄면 바닐라 글꼴로 돌아간다.

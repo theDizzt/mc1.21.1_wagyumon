@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 
 /** 도감 화면이 쓰는 한 줄: 도감 항목 + 종 + 그 도감 안의 번호. */
-class DexRow(val entry: PokedexEntry, val species: Species, val number: Int, val appendix: Boolean) {
+class DexRow(val entry: PokedexEntry, val species: Species, val number: Int, val appendix: Boolean, val mark: String = "") {
     fun knowledge(): PokedexEntryProgress =
         runCatching { CobblemonClient.clientPokedexData.getHighestKnowledgeFor(entry) }.getOrDefault(PokedexEntryProgress.UNREGISTERED)
 }
@@ -42,7 +42,8 @@ object DexData {
         val national = dex.namespace != "wagyumon"
         return def.getEntries().mapIndexedNotNull { i, entry ->
             val species = PokemonSpecies.getByIdentifier(entry.speciesId) ?: return@mapIndexedNotNull null
-            DexRow(entry, species, if (national) species.nationalPokedexNumber else i + 1, dex == HOEHWA_B)
+            DexRow(entry, species, if (national) species.nationalPokedexNumber else i + 1, dex == HOEHWA_B,
+                com.wagyumon.feature.species.HoehwaDex.mark(dex))
         }.let { rows -> if (national) rows.sortedBy { it.number } else rows }
     }
 

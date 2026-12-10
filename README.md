@@ -80,6 +80,7 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
 - **두께 변경**: `python scripts/make_fonts.py <regular> <bold>` (예: `python scripts/make_fonts.py 500 800`, 범위 300~900). 기본값은 스크립트의 `WEIGHTS`. fontTools 가 필요합니다.
   Minecraft 의 TTF 렌더러는 가변 폰트의 두께 축을 지정하지 못해서(그대로 쓰면 기본값 300 Light 로 그려짐) 정적 인스턴스를 미리 만들어 둡니다.
 - **숫자는 고정폭**: 0~9 는 모두 같은 폭(tabular figures)이라 레벨·HP·카운트다운이 바뀌어도 흔들리지 않습니다.
+- **없는 글자 대체 (폴백)**: Wagyumon Sans 에 없는 글자(é·ü·ñ 같은 악센트 라틴 문자, – — 등)는 SUITE 와 비슷한 기하학적 산스 **Pretendard Std**(길형진, SIL OFL 1.1)로 그립니다. 일반 글씨는 `wagyumon_fallback_regular.ttf`(Pretendard Std Bold 700), 굵은 글씨는 `wagyumon_fallback_bold.ttf`(Pretendard Std Black 900), 원본 그대로이며 라이선스는 `assets/wagyumon/font/ofl_pretendard.txt`. 두 글꼴 모두에 없는 기호(✦ ✕ ⟁ ♂ ♀ ▶ 등)는 마인크래프트 기본 글꼴 → unifont 순서로 대체됩니다.
 - **이름**: SUITE 는 예약 글꼴 이름(RFN)이라 변형본은 `Wagyumon Sans` 로 이름을 바꿨고, 라이선스는 `assets/wagyumon/font/ofl.txt` 로 함께 배포합니다.
 - **끄기**: 리소스팩 화면의 `Wagyumon Font` 내장 팩을 끄면 바닐라 글꼴로 돌아갑니다 (굵은 글씨 교체도 함께 꺼짐).
   다른 리소스팩이 기본 글꼴을 덮어쓰면 그 팩을 따릅니다.

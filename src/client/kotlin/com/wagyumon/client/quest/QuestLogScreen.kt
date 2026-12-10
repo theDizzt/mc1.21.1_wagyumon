@@ -16,7 +16,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.util.FormattedCharSequence
 
 /** 퀘스트 로그: 왼쪽 목록(진행 중 / 완료 탭), 오른쪽 선택한 퀘스트의 설명·목표 진행도·보상. 열 때의 기록이며 다시 열면 갱신. */
-class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal("퀘스트 로그")), com.wagyumon.client.editor.ThemedEditor {
+class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal("퀘스트 로그")), com.wagyumon.client.editor.LightEditor {
     private var showDone = false
     private var selected: String? = null
     private var left = 0
@@ -72,7 +72,7 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
             if (chosen.rewards.isNotEmpty()) {
                 detail.space(4)
                 add(Header("보상"), 12)
-                chosen.rewards.forEach { r -> font.split(Component.literal("· $r"), dw).forEach { add(Text(it, 0xFFF4D35E.toInt()), 10) } }
+                chosen.rewards.forEach { r -> font.split(Component.literal("· $r"), dw).forEach { add(Text(it, 0xFFB7831A.toInt()), 10) } }
             }
             if (chosen.state == "ready") { detail.space(4); add(Text(Component.literal("§a목표를 모두 채웠습니다. 의뢰한 NPC에게 보고하세요.").visualOrderText, EditorTheme.TEXT), 10) }
         }

@@ -6,6 +6,7 @@ import com.cobblemon.mod.common.api.pokedex.entry.PokedexEntry;
 import com.cobblemon.mod.common.client.gui.pokedex.PokedexGUI;
 import com.cobblemon.mod.common.pokemon.Species;
 import com.wagyumon.client.mixin.PokedexGUIAccessor;
+import com.wagyumon.feature.species.HoehwaDex;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -20,10 +21,10 @@ import java.util.Map;
  * 화면에 표시하는 포켓몬 번호.
  *
  * - 도감에서 전국 도감을 보고 있을 때만 전국도감 번호.
- * - 도감에서 회화지방 A/B 를 보고 있으면 그 도감 안의 순번.
- * - 그 밖의 모든 곳(요약 화면, 스타팅 선택 등)은 회화 도감 순번: 회화지방 A 에 있으면 A 순번,
- *   없고 B 에 있으면 B 순번. 어느 회화 도감에도 없으면 전국도감 번호.
- * - 번호는 3자리로 채우고, 도감 화면에서는 부록 도감(B) 순번을 노란색으로 그린다.
+ * - 도감에서 회화 본토·비경 도감을 보고 있으면 그 도감 안의 순번.
+ * - 그 밖의 모든 곳(요약 화면, 스타팅 선택 등)은 회화 도감 순번: 본토 도감에 있으면 본토 순번,
+ *   없고 비경 도감에 있으면 비경 순번. 어느 회화 도감에도 없으면 전국도감 번호.
+ * - 번호는 3자리로 채우고 앞에 도감 마크(⟁ 본토 / ❖ 비경)를 붙이며(도감 그리드 칸 번호 제외), 도감 화면에서는 부록 도감(B) 순번을 노란색으로 그린다.
  */
 public final class DexNumbering {
     private static final ResourceLocation HOEHWA_A = ResourceLocation.fromNamespaceAndPath("wagyumon", "hoehwa_a");
@@ -39,8 +40,8 @@ public final class DexNumbering {
     /** 부록 도감(회화지방 B) 번호 색. 본 도감과 전국 번호는 흰색. */
     public static final int APPENDIX_COLOR = 0xFFE14D;
 
-    /** 화면에 보이는 번호와 그 번호가 부록 도감(B) 순번인지. */
-    public record Shown(int number, boolean appendix) {}
+    /** 화면에 보이는 번호, 그 번호가 부록 도감(B) 순번인지, 번호 앞 도감 마크(⟁ 본토 / ❖ 비경 / 전국 번호면 ""). */
+    public record Shown(int number, boolean appendix, String mark) {}
 
     public static int number(Species species) {
         return shown(species).number();
@@ -50,14 +51,14 @@ public final class DexNumbering {
         ResourceLocation id = species.getResourceIdentifier();
         if (Minecraft.getInstance().screen instanceof PokedexGUI gui) {
             ResourceLocation region = selectedRegion((PokedexGUIAccessor) (Object) gui);
-            if (region != null && !region.getNamespace().equals("wagyumon")) return new Shown(species.getNationalPokedexNumber(), false);
+            if (region != null && !region.getNamespace().equals("wagyumon")) return new Shown(species.getNationalPokedexNumber(), false, "");
             Integer inSelected = region == null ? null : numberIn(region, id);
-            if (inSelected != null) return new Shown(inSelected, HOEHWA_B.equals(region));
+            if (inSelected != null) return new Shown(inSelected, HOEHWA_B.equals(region), HoehwaDex.INSTANCE.mark(region));
         }
         Integer a = numberIn(HOEHWA_A, id);
-        if (a != null) return new Shown(a, false);
+        if (a != null) return new Shown(a, false, HoehwaDex.MARK_A);
         Integer b = numberIn(HOEHWA_B, id);
-        return b != null ? new Shown(b, true) : new Shown(species.getNationalPokedexNumber(), false);
+        return b != null ? new Shown(b, true, HoehwaDex.MARK_B) : new Shown(species.getNationalPokedexNumber(), false, "");
     }
 
     /** 3자리로 채운 번호 (999 를 넘으면 그대로). */
@@ -66,10 +67,15 @@ public final class DexNumbering {
         return s.length() >= DIGITS ? s : "0".repeat(DIGITS - s.length()) + s;
     }
 
-    /** 도감 화면용 번호 텍스트: 3자리, 부록 도감이면 노란색. */
-    public static MutableComponent label(Species species) {
+    /** 번호 앞에 붙일 도감 마크 (⟁ 본토 / ❖ 비경 / 전국 번호면 ""). */
+    public static String mark(Species species) {
+        return shown(species).mark();
+    }
+
+    /** 도감 화면용 번호 텍스트: 3자리, 부록 도감이면 노란색. [withMark] 면 앞에 도감 마크 (그리드 칸 번호는 마크 없음). */
+    public static MutableComponent label(Species species, boolean withMark) {
         Shown shown = shown(species);
-        return Component.literal(pad(shown.number()))
+        return Component.literal((withMark ? shown.mark() : "") + pad(shown.number()))
                 .withStyle(style -> style.withColor(shown.appendix() ? APPENDIX_COLOR : 0xFFFFFF));
     }
 

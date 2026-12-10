@@ -34,7 +34,7 @@ public abstract class PokedexSlotNumberMixin {
             at = @At(value = "INVOKE", target = TEXT, ordinal = 0, remap = false),
             slice = @Slice(from = @At(value = "INVOKE", target = PAD, remap = false)))
     private MutableComponent wagyumon$label(MutableComponent original) {
-        MutableComponent label = wagyumon$species == null ? original : DexNumbering.label(wagyumon$species);
+        MutableComponent label = wagyumon$species == null ? original : DexNumbering.label(wagyumon$species, false);
         return label.withStyle(style -> style.withBold(true));
     }
 }
