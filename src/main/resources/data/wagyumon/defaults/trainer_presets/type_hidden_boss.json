@@ -4,6 +4,7 @@
   "name": "[유형] 히든 보스",
   "trainer": {
     "name": "히든 보스",
+    "prizeBase": 150,
     "skill": 5,
     "dialogue": [
       "…",

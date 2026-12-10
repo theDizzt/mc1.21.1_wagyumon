@@ -14,6 +14,8 @@
   "item.wagyumon.map_editor": "Map Editor",
   "item.wagyumon.pokemon_editor": "Pokémon Editor",
   "item.wagyumon.pokemon_editor.help": "Right-click: edit your Pokémon · on a player/Pokémon: edit that player's Pokémon (operators only)",
+  "item.wagyumon.amulet_coin": "Amulet Coin",
+  "item.wagyumon.amulet_coin.help": "When the holder takes part in a battle, prize money and Pay Day pickups are doubled",
   "item.wagyumon.trainer_editor": "Trainer Editor",
   "item.wagyumon.pole_sign_editor": "Pole Sign Editor",
   "item.wagyumon.sign_board_editor": "Sign Board Editor",

@@ -4,6 +4,7 @@
   "name": "[유형] 체육관 관장",
   "trainer": {
     "name": "체육관 관장",
+    "prizeBase": 100,
     "skill": 5,
     "ai": "story_leader",
     "healItems": 2,

@@ -71,6 +71,10 @@ data class TrainerDefinition(
     var events: MutableList<NpcEvent> = mutableListOf(),
     /** [10]·[11]·[09] Condition-based dialogue / result messages / extra rewards / rematch bypass. See TrainerVariant. */
     var variants: MutableList<TrainerVariant> = mutableListOf(),
+    /** 포켓달러 상금 = prizeBase × 상대 최고 레벨 × 보상 배율 (승리마다). 0: 상금 없음. 유형별 예: 도로 16, 관장 100, 챔피언 200. */
+    var prizeBase: Int = 16,
+    /** 0보다 크면 prizeBase 대신 이 금액을 그대로 지급 (배율 미적용, 부적금화는 적용). */
+    var prizeMoney: Long = 0,
 ) {
     companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
 }
@@ -136,6 +140,8 @@ object TrainerConfig {
             TrainerEvents.validateConditions("${t.id} 도전", requireNotNull(t.requirements) { "${t.id}: requirements가 비었습니다." }, itemExists)
             require((t.requirementMessage ?: "").length <= 512) { "${t.id}: 조건 미충족 대사는 최대 512자" }
             TrainerEvents.validateEvents(t.id, requireNotNull(t.events) { "${t.id}: events가 비었습니다." }, itemExists)
+            require(t.prizeBase in 0..10000) { "${t.id}: 상금 기본 배율은 0~10000" }
+            require(t.prizeMoney in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { "${t.id}: 고정 상금은 0~999,999,999" }
             TrainerEvents.validateVariants(t.id, requireNotNull(t.variants) { "${t.id}: variants가 비었습니다." }, itemExists)
             for (commands in listOf(t.rewardCommands, t.repeatRewardCommands)) {
                 require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) {

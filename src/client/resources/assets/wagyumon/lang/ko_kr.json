@@ -14,6 +14,8 @@
   "item.wagyumon.map_editor": "맵 편집 도구",
   "item.wagyumon.pokemon_editor": "포켓몬 편집 도구",
   "item.wagyumon.pokemon_editor.help": "우클릭: 내 포켓몬 편집 · 플레이어/포켓몬 우클릭: 그 플레이어의 포켓몬 편집 (관리자 전용)",
+  "item.wagyumon.amulet_coin": "부적금화",
+  "item.wagyumon.amulet_coin.help": "포켓몬에게 지니게 하면 배틀에 나왔을 때 그 배틀의 상금·고양이돈받기 포켓달러가 2배",
   "item.wagyumon.trainer_editor": "트레이너 편집 도구",
   "item.wagyumon.pole_sign_editor": "폴사인 편집 도구",
   "item.wagyumon.sign_board_editor": "간판 편집 도구",

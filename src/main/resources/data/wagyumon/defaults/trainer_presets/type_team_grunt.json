@@ -4,6 +4,7 @@
   "name": "[유형] 악의 조직 단원",
   "trainer": {
     "name": "악의 조직 단원",
+    "prizeBase": 30,
     "skill": 2,
     "ai": "aggressive",
     "dialogue": [

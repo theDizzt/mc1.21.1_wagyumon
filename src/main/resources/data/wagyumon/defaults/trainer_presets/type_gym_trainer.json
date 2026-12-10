@@ -4,6 +4,7 @@
   "name": "[유형] 체육관 트레이너",
   "trainer": {
     "name": "체육관 트레이너",
+    "prizeBase": 40,
     "skill": 3,
     "dialogue": [
       "관장님께 도전하려면 먼저 나를 넘어가!"

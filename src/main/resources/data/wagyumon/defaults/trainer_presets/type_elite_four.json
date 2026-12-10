@@ -4,6 +4,7 @@
   "name": "[유형] 사천왕",
   "trainer": {
     "name": "사천왕",
+    "prizeBase": 150,
     "skill": 5,
     "healItems": 2,
     "healItem": "cobblemon:hyper_potion",

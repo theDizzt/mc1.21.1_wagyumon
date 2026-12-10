@@ -105,6 +105,15 @@ object StatsModule : WagyumonModule {
             .format(java.time.Instant.ofEpochMilli(data.journeyStart).atZone(java.time.ZoneId.systemDefault())) else "아직 시작하지 않음")
         rows.add(1, "플레이 시간: ${seconds / 3600}시간 ${seconds % 3600 / 60}분 ${seconds % 60}초")
         try {
+            val exp = com.wagyumon.feature.economy.TrainerLevel.exp(target.uuid)
+            val (now, need) = com.wagyumon.feature.economy.LevelCurve.progress(exp)
+            rows += "포켓달러: ${com.wagyumon.feature.economy.MoneyRules.format(com.wagyumon.feature.economy.Money.balance(target))}"
+            rows += "트레이너 레벨: Lv.${com.wagyumon.feature.economy.LevelCurve.level(exp)}"
+            rows += "경험치: " + if (need == 0L) "최대" else "%,d / %,d".format(now, need)
+        } catch (e: Exception) {
+            Wagyumon.LOGGER.warn("통계 포켓달러·레벨 조회 실패: {}", target.uuid, e)
+        }
+        try {
             // Read Cobblemon's persisted knowledge without adding records or reconstructing party/PC history.
             val records = Cobblemon.playerDataManager.getPokedexData(target).speciesRecords.values
             val owned = records.count { it.hasAtLeast(PokedexEntryProgress.OWNED) }

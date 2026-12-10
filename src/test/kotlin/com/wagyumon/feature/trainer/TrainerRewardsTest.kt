@@ -30,4 +30,15 @@ class TrainerRewardsTest {
         assertEquals("2", TrainerRewards.format(2.0))
         assertEquals("0.25", TrainerRewards.format(0.25))
     }
+
+    @Test fun `prize from base and top level, fixed, amulet coin`() {
+        assertEquals(1600L, TrainerRewards.prize(0, 16, 100, 1.0, false))
+        assertEquals(3000L, TrainerRewards.prize(0, 100, 20, 1.5, false))
+        assertEquals(6000L, TrainerRewards.prize(0, 100, 20, 1.5, true))
+        assertEquals(0L, TrainerRewards.prize(0, 0, 50, 1.0, true))
+        assertEquals(0L, TrainerRewards.prize(0, 16, 50, 0.0, false))
+        assertEquals(5000L, TrainerRewards.prize(5000, 16, 50, 3.0, false)) // fixed ignores multiplier
+        assertEquals(10000L, TrainerRewards.prize(5000, 16, 50, 3.0, true))
+        assertEquals(com.wagyumon.feature.economy.MoneyRules.MAX, TrainerRewards.prize(com.wagyumon.feature.economy.MoneyRules.MAX, 0, 1, 1.0, true))
+    }
 }

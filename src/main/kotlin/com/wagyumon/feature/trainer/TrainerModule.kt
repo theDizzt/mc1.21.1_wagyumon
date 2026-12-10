@@ -385,9 +385,16 @@ object TrainerModule : WagyumonModule {
             ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
         if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines,
                 status ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
-                    listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText).joinToString(" · "), status == null))) {
+                    listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText +
+                    listOfNotNull(prizeText(t))).joinToString(" · "), status == null))) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
+    }
+    /** "상금 레벨×100P" / "상금 5,000P" (부적금화 2배는 배틀 결과에서). */
+    private fun prizeText(t: TrainerDefinition): String? = when {
+        t.prizeMoney > 0 -> "상금 ${com.wagyumon.feature.economy.MoneyRules.format(t.prizeMoney)}"
+        t.prizeBase > 0 && TrainerRewards.multiplier(t) > 0 -> "상금 상대 레벨×${t.prizeBase}P"
+        else -> null
     }
     /** Short rule notes for the challenge dialogue, so players know about copies and caps before accepting. */
     private fun rulesText(r: TrainerBattleRules): List<String> = listOfNotNull(
@@ -511,12 +518,20 @@ object TrainerModule : WagyumonModule {
         val items = (baseItems + variant?.rewards.orEmpty()).map { it.copy(count = TrainerRewards.count(it.count, multiplier)) }.filter { it.count > 0 }
         val experience = TrainerRewards.experience(baseExperience + (variant?.experience ?: 0), multiplier)
         val commands = (baseCommands + variant?.rewardCommands.orEmpty()).map { TrainerRewards.command(it, multiplier) }
+        // Prize money (every win): base × opponent's highest level in this battle (after level scaling).
+        val npcActor = npcActors.first { it.npc.uuid == match.npc }
+        val topLevel = npcActor.pokemonList.maxOfOrNull { it.effectedPokemon.level } ?: 1
+        val playerActor = event.battle.actors.firstOrNull { it.uuid == player.uuid }
+        val amulet = playerActor != null && com.wagyumon.feature.economy.BattleMoney.amuletCoin(playerActor)
+        val prize = TrainerRewards.prize(t.prizeMoney, t.prizeBase, topLevel, multiplier, amulet)
+        val paid = if (prize > 0) com.wagyumon.feature.economy.Money.give(player.uuid, prize, "trainer:${t.id}:prize", notify = false) else 0L
         giveItems(player, items)
         if (experience > 0) player.giveExperiencePoints(experience)
         runRewardCommands(player, t, commands)
         val winMessage = variant?.winMessage?.takeIf { it.isNotEmpty() }
             ?: if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage
         tell(player, "${display(t)}: $winMessage")
+        if (paid > 0) tell(player, "§e상금으로 ${com.wagyumon.feature.economy.MoneyRules.format(paid)}를 받았습니다.${if (amulet) " (부적금화 ×2)" else ""}")
         if (items.isNotEmpty() || experience > 0 || commands.isNotEmpty()) {
             val note = if (multiplier != 1.0) " (보상 ×${TrainerRewards.format(multiplier)})" else ""
             tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다$note. 인벤토리가 가득 차면 발밑에 떨어집니다.")

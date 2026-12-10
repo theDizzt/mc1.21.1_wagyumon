@@ -4,6 +4,7 @@
   "name": "[유형] 악의 조직 간부",
   "trainer": {
     "name": "악의 조직 간부",
+    "prizeBase": 80,
     "skill": 4,
     "dialogue": [
       "단원들을 쓰러뜨린 게 너냐?",

@@ -4,6 +4,7 @@
   "name": "[유형] 라이벌",
   "trainer": {
     "name": "라이벌",
+    "prizeBase": 40,
     "skill": 4,
     "dialogue": [
       "드디어 왔구나! 내가 얼마나 강해졌는지 보여 줄게!"

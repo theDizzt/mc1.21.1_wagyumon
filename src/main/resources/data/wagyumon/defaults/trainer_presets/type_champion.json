@@ -4,6 +4,7 @@
   "name": "[유형] 챔피언",
   "trainer": {
     "name": "챔피언",
+    "prizeBase": 200,
     "skill": 5,
     "healItems": 3,
     "healItem": "cobblemon:max_potion",

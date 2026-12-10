@@ -4,6 +4,7 @@
   "name": "[유형] 도로 트레이너",
   "trainer": {
     "name": "도로 트레이너",
+    "prizeBase": 16,
     "skill": 2,
     "dialogue": [
       "눈이 마주쳤으니 배틀이야!"

@@ -40,6 +40,7 @@ object Wagyumon : ModInitializer {
         com.wagyumon.feature.editor.EditorTools.register()
         com.wagyumon.feature.tm.TechnicalMachines.register()
         com.wagyumon.feature.badges.Badges.register()
+        com.wagyumon.feature.economy.Money.register()
 
         // ── 기능 모듈 등록 ── 새 모듈은 여기에 추가
         ModuleManager.register(

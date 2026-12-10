@@ -4,6 +4,7 @@
   "name": "[유형] 악의 조직 보스",
   "trainer": {
     "name": "악의 조직 보스",
+    "prizeBase": 120,
     "skill": 5,
     "dialogue": [
       "여기까지 오다니 제법이군.",

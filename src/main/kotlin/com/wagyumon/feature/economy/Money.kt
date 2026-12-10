@@ -19,6 +19,29 @@ import java.util.UUID
  * 트레이너·이벤트·상점·퀘스트 등 모든 지급·차감은 이 객체만 거친다 (서버 스레드에서 호출).
  */
 object Money {
+    /** 부적금화: 지닌 포켓몬이 배틀에 나오면 그 배틀의 포켓달러 2배 (BattleMoney). */
+    val AMULET_COIN: net.minecraft.world.item.Item = object : net.minecraft.world.item.Item(net.minecraft.world.item.Item.Properties()) {
+        override fun appendHoverText(stack: net.minecraft.world.item.ItemStack, context: net.minecraft.world.item.Item.TooltipContext,
+                                     lines: MutableList<Component>, flag: net.minecraft.world.item.TooltipFlag) {
+            lines.add(Component.translatable("item.wagyumon.amulet_coin.help").withStyle(ChatFormatting.GRAY))
+        }
+    }
+
+    fun register() {
+        net.minecraft.core.Registry.register(net.minecraft.core.registries.BuiltInRegistries.ITEM, BattleMoney.AMULET_COIN_ID, AMULET_COIN)
+        com.wagyumon.core.network.WagyumonNetwork.s2c(MoneySyncPayload.TYPE, MoneySyncPayload.CODEC)
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> sync(handler.player) }
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register { BattleMoney.clear() }
+        BattleMoney.register()
+    }
+
+    /** 접속 중이면 클라이언트 표시(인벤토리)를 갱신한다. */
+    fun sync(player: ServerPlayer) {
+        runCatching { com.wagyumon.core.network.WagyumonNetwork.send(player, MoneySyncPayload(balance(player))) }
+            .onFailure { Wagyumon.LOGGER.warn("[포켓달러] 잔액 동기화 실패: {}", player.gameProfile.name, it) }
+    }
+    private fun sync(uuid: UUID) { Wagyumon.server?.playerList?.getPlayer(uuid)?.let(::sync) }
+
     fun balance(uuid: UUID): Long = UserDatabase.money(uuid)
     fun balance(player: ServerPlayer): Long = balance(player.uuid)
 
@@ -27,6 +50,7 @@ object Money {
         if (amount <= 0) return 0
         val (old, new) = UserDatabase.changeMoney(uuid, reason) { MoneyRules.added(it, amount) }!!
         log(uuid, new - old, new, reason)
+        sync(uuid)
         if (notify && new > old) tell(uuid, "§e+${MoneyRules.format(new - old)}§r (보유 ${MoneyRules.format(new)})")
         return new - old
     }
@@ -36,6 +60,7 @@ object Money {
         if (amount <= 0) return true
         val (_, new) = UserDatabase.changeMoney(uuid, reason) { MoneyRules.taken(it, amount) } ?: return false
         log(uuid, -amount, new, reason)
+        sync(uuid)
         if (notify) tell(uuid, "§c-${MoneyRules.format(amount)}§r (보유 ${MoneyRules.format(new)})")
         return true
     }
@@ -45,6 +70,7 @@ object Money {
         require(amount in 0..MoneyRules.MAX) { "금액은 0~${MoneyRules.format(MoneyRules.MAX)}" }
         val result = UserDatabase.changeMoney(uuid, reason) { if (expected != null && it != expected) null else amount } ?: return false
         log(uuid, result.second - result.first, result.second, reason)
+        sync(uuid)
         return true
     }
 

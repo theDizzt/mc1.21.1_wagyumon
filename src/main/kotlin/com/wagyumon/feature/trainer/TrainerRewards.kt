@@ -31,6 +31,18 @@ object TrainerRewards {
     fun command(command: String, multiplier: Double): String =
         SCALED.replace(command) { (it.groupValues[1].toLong() * multiplier).roundToLong().coerceAtLeast(0).toString() }
 
+    /**
+     * Prize money (포켓달러) for a win, every win (first and repeat).
+     * [fixed] > 0: exactly that amount. Otherwise [base] × opponent's highest level × [multiplier] (rounded).
+     * [amulet]: doubled (Amulet Coin). Capped at MoneyRules.MAX.
+     */
+    fun prize(fixed: Long, base: Int, topLevel: Int, multiplier: Double, amulet: Boolean): Long {
+        val amount = if (fixed > 0) fixed
+            else if (base <= 0 || multiplier <= 0.0) 0L
+            else (base.toLong() * topLevel.coerceIn(1, 100) * multiplier).roundToLong()
+        return (if (amulet) amount * 2 else amount).coerceIn(0, com.wagyumon.feature.economy.MoneyRules.MAX)
+    }
+
     /** "1.5", "2", "0.25" */
     fun format(multiplier: Double): String =
         "%.2f".format(java.util.Locale.ROOT, multiplier).trimEnd('0').trimEnd('.')

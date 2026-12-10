@@ -549,6 +549,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             "1회만: 첫 승리에 첫 승리 보상, 이후 승리에는 반복 보상 지급\n매 승리: 모든 승리에 첫 승리 보상 지급 (반복 보상은 사용 안 함)") {
             draft.addProperty("rewardOnce", !once); rebuildWidgets()
         })
+        section("상금 (포켓달러)")
+        cells(Cell("기본 배율 (×상대 최고 레벨, 0: 없음)", draft, "prizeBase", 5), Cell("고정 상금 P (0: 자동 계산)", draft, "prizeMoney", 9))
+        note("§7승리마다 지급: 기본 배율 × 상대 최고 레벨 × 보상 배율. 예: 도로 16·체육관 트레이너 40·엘리트 60·관장 100·사천왕 150·챔피언 200.")
+        note("§7고정 상금은 배율 없이 그대로 지급합니다. 도전자 포켓몬이 부적금화를 지니고 배틀에 나오면 2배.")
         section("보상 배율")
         val bonus = flag(draft, "levelRewardBonus")
         cells(Cell("보상 배율 (0~10, 1: 그대로)", draft, "rewardMultiplier", 6))

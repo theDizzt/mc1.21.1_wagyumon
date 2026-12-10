@@ -4,6 +4,7 @@
   "name": "[유형] 엘리트 트레이너",
   "trainer": {
     "name": "엘리트 트레이너",
+    "prizeBase": 60,
     "skill": 4,
     "dialogue": [
       "실력을 보여 줄 수 있겠어?",

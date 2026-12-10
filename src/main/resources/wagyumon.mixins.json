@@ -20,7 +20,9 @@
     "FarmlandProtectionMixin",
     "TrainerPatrolMixin",
     "TrainerHideMixin",
-    "AIBattleActorAccessor"
+    "AIBattleActorAccessor",
+    "PayDayMoveMixin",
+    "PayDayFieldMixin"
   ],
   "injectors": {
     "defaultRequire": 1

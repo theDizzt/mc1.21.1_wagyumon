@@ -45,7 +45,7 @@ class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("�
             "플레이어" to "플레이어 승리", "트레이너" to "트레이너 승리")
         val collect = listOf("포획" to "포획", "이로치 포획" to "이로치 포획", "진화" to "진화",
             "직접 포획한 종류" to "직접 포획 종류", "도감 발견" to "도감 발견", "도감 획득" to "도감 획득")
-        val summary = setOf("여행 시작", "플레이 시간")
+        val summary = setOf("여행 시작", "플레이 시간", "포켓달러", "트레이너 레벨", "경험치")
         val used = (battle + collect).map { it.first }.toSet() + summary
         fun pick(list: List<Pair<String, String>>) = list.mapNotNull { (k, label) -> values[k]?.let { Stat(label, it) } }
         val battleStats = pick(battle).toMutableList()
@@ -117,6 +117,24 @@ class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("�
         val rest = play?.substringAfter("시간 ", play)?.trim() ?: "기록 없음"
         g.drawString(font, font.plainSubstrByWidth(rest, innerW), inner, y, EditorTheme.TEXT_DIM, false)
         y += 15
+
+        // 트레이너 레벨·경험치 막대, 포켓달러.
+        if (values["트레이너 레벨"] != null || values["포켓달러"] != null) {
+            val half0 = (innerW - 4) / 2
+            card(g, inner, y, half0, "트레이너 레벨", values["트레이너 레벨"] ?: "-")
+            card(g, inner + half0 + 4, y, innerW - half0 - 4, "포켓달러", values["포켓달러"] ?: "-")
+            y += 28
+            val exp = values["경험치"]
+            if (exp != null) {
+                val parts = exp.split("/").map { it.filter(Char::isDigit).toLongOrNull() }
+                val ratio = if (parts.size == 2 && parts[0] != null && parts[1] != null && parts[1]!! > 0) parts[0]!!.toFloat() / parts[1]!! else if (exp == "최대") 1f else 0f
+                g.fill(inner, y, inner + innerW, y + 3, EditorTheme.HEADER_LINE)
+                g.fill(inner, y, inner + (innerW * ratio.coerceIn(0f, 1f)).toInt(), y + 3, EditorTheme.ACCENT)
+                y += 5
+                g.drawString(font, font.plainSubstrByWidth("경험치 $exp", innerW), inner, y, EditorTheme.TEXT_FAINT, false)
+                y += 12
+            }
+        }
 
         // 두 칸 카드: 여행 시작 / 이로치.
         val half = (innerW - 4) / 2

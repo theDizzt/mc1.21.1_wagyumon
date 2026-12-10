@@ -35,6 +35,7 @@ object UserDatabase {
                 s.execute("CREATE TABLE IF NOT EXISTS money (uuid TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance >= 0))")
                 s.execute("CREATE TABLE IF NOT EXISTS money_log (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL, delta INTEGER NOT NULL, balance INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)")
                 s.execute("CREATE INDEX IF NOT EXISTS money_log_player ON money_log(uuid, at)")
+                s.execute("CREATE TABLE IF NOT EXISTS trainer_exp (uuid TEXT PRIMARY KEY, exp INTEGER NOT NULL CHECK(exp >= 0))")
                 s.execute("PRAGMA user_version=1")
             }
             connection = opened
@@ -194,6 +195,15 @@ object UserDatabase {
             }
         }
         old to new
+    }
+    fun trainerExp(uuid: UUID): Long = db.prepareStatement("SELECT exp FROM trainer_exp WHERE uuid=?").use { s ->
+        s.setString(1, uuid.toString()); s.executeQuery().use { if (it.next()) it.getLong(1) else 0L }
+    }
+    fun setTrainerExp(uuid: UUID, exp: Long) {
+        require(exp >= 0)
+        db.prepareStatement("INSERT INTO trainer_exp(uuid,exp) VALUES (?,?) ON CONFLICT(uuid) DO UPDATE SET exp=excluded.exp").use {
+            it.setString(1, uuid.toString()); it.setLong(2, exp); it.executeUpdate()
+        }
     }
     data class MoneyLog(val delta: Long, val balance: Long, val reason: String, val at: Long)
     fun moneyLog(uuid: UUID, limit: Int): List<MoneyLog> = db.prepareStatement("SELECT delta,balance,reason,at FROM money_log WHERE uuid=? ORDER BY id DESC LIMIT ?").use { s ->
