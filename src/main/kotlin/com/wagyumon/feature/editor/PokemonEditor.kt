@@ -103,7 +103,7 @@ object PokemonEditor {
         val payload = if (pokemon == null) {
             EditorDetailPayload(targetId, pokemonId, null, null, "포켓몬을 찾을 수 없습니다 (대상이 접속을 끊었거나 포켓몬이 옮겨졌습니다).", false)
         } else if (!com.wagyumon.feature.species.HoehwaDex.allows(pokemon.species.resourceIdentifier)) {
-            EditorDetailPayload(targetId, pokemonId, null, null, "회화도감 A/B에 없는 포켓몬은 조회할 수 없습니다.", false)
+            EditorDetailPayload(targetId, pokemonId, null, null, "회화 본토·비경 도감에 없는 포켓몬은 조회할 수 없습니다.", false)
         } else {
             EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message, success)
         }
@@ -193,7 +193,7 @@ object PokemonEditor {
         if (BattleRegistry.getBattleByParticipatingPlayer(target) != null) return fail("${target.gameProfile.name} 님이 배틀 중이라 추가할 수 없습니다.")
         val speciesId = id(payload.species) ?: return fail("잘못된 종 ID입니다.")
         val species = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByIdentifier(speciesId) ?: return fail("없는 종: ${payload.species}")
-        if (!com.wagyumon.feature.species.HoehwaDex.allows(speciesId)) return fail("회화도감 A/B에 없는 포켓몬은 추가할 수 없습니다.")
+        if (!com.wagyumon.feature.species.HoehwaDex.allows(speciesId)) return fail("회화 본토·비경 도감에 없는 포켓몬은 추가할 수 없습니다.")
         val maxLevel = Cobblemon.config.maxPokemonLevel
         if (payload.level !in 1..maxLevel) return fail("레벨은 1~$maxLevel")
         val party = CobblemonBridge.party(target)

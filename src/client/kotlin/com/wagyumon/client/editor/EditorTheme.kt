@@ -91,6 +91,7 @@ object EditorTheme {
     }
 
     @JvmStatic fun field(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, focused: Boolean) {
+        if (LightTheme.active()) { LightTheme.field(g, x, y, w, h, focused); return }
         g.fill(x, y, x + w, y + h, FIELD)
         outline(g, x, y, w, h, if (focused) ACCENT else FIELD_EDGE)
     }

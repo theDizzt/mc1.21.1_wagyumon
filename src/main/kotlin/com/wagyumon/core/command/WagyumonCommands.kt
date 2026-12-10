@@ -153,7 +153,7 @@ object WagyumonCommands {
         if (name.isNotEmpty()) {
             val species = PokemonSpecies.getByName(name.lowercase())?.takeIf { com.wagyumon.feature.species.HoehwaDex.allows(it.resourceIdentifier) }
             if (species == null) {
-                Messages.error(source, "없는 포켓몬이거나 회화도감 A/B에 없는 포켓몬입니다: $name")
+                Messages.error(source, "없는 포켓몬이거나 회화 본토·비경 도감에 없는 포켓몬입니다: $name")
                 return 0
             }
             focus = species.resourceIdentifier.toString()

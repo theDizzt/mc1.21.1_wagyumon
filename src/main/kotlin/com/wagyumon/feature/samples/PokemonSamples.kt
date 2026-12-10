@@ -121,7 +121,7 @@ object PokemonSamples {
                 "new" -> {
                     val id = ResourceLocation.tryParse(r.id)
                     val species = requireNotNull(id?.let(PokemonSpecies::getByIdentifier)) { "없는 포켓몬 종입니다." }
-                    require(com.wagyumon.feature.species.HoehwaDex.allows(species.resourceIdentifier)) { "회화도감 A/B에 없는 포켓몬으로는 새 샘플을 만들 수 없습니다." }
+                    require(com.wagyumon.feature.species.HoehwaDex.allows(species.resourceIdentifier)) { "회화 본토·비경 도감에 없는 포켓몬으로는 새 샘플을 만들 수 없습니다." }
                     val pokemon = CobblemonBridge.createPokemon("${species.resourceIdentifier} level=5")
                     require(pokemon.species.resourceIdentifier == id) { "포켓몬 종을 생성할 수 없습니다." }
                     val spec = PokemonEditor.specOf(pokemon).copy(ivs = List(6) { 31 }, evs = List(6) { 0 }, originalTrainer = "")

@@ -29,7 +29,9 @@ import org.lwjgl.glfw.GLFW
  * Cobblemon 도감 기능: 폼·성별·색이 다른 모습(본 것만), 포즈, 변형, 울음소리, 진화 단계 이동.
  * 발견만 한 포켓몬은 모습·타입·크기까지, 포획하면 전부 보인다. 아래 ◀ [뒤로] ▶ 로 넘기거나 그리드로 돌아간다.
  */
-class DexDetailScreen(private val parent: DexGridScreen, private val list: List<DexRow>, private var index: Int) :
+class DexDetailScreen(private val parent: DexGridScreen, private val list: List<DexRow>, private var index: Int,
+    /** 처음 보여줄 폼 (그리드에서 고른 폼, displayForm) */
+    private var initialForm: String? = null) :
     Screen(Component.literal("도감")) {
 
     private var tab = 0
@@ -71,7 +73,8 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private fun load() {
         progress = row.knowledge()
         forms = runCatching { manager.getEncounteredForms(row.entry) }.getOrDefault(emptyList()).ifEmpty { row.entry.forms.take(1) }
-        formIndex = 0
+        formIndex = initialForm?.let { f -> forms.indexOfFirst { it.displayForm == f }.takeIf { it >= 0 } } ?: 0
+        initialForm = null
         variationIndex = -1
         refreshForm()
         scroll = 0
@@ -345,7 +348,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         // 칸 밖으로 나가지 않게 (아주 넓은 포켓몬은 잘린다)
         g.enableScissor(x, maxOf(y - 2, contentTop - 2), areaR, minOf(base + 1, contentBottom()))
         val ticks = (minecraft?.player?.tickCount ?: 0).toFloat()
-        val skin = minecraft?.player?.skin ?: net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin()
+        val skin = minecraft?.player?.skin ?: net.minecraft.client.resources.DefaultPlayerSkin.get(java.util.UUID(0L, 0L))
         com.wagyumon.client.card.CardArt.player(g, skin, 0, x + 16f, base.toFloat(), scale, SILHOUETTE_TRAINER)
         if (known) {
             val partner = sizePartner()
@@ -473,16 +476,24 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private fun moves(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
         var y = y0
         val learnset = formData.moves
+        // 표 머리 (제목 + 위력·명중·PP + 밑줄). 흰 바탕을 깔아 고정됐을 때 아래 줄을 가린다.
+        fun header(title: String, hy: Int) {
+            g.fill(x - 2, hy - 3, x + w + 2, hy + 11, -1)
+            heading(g, x, hy, title)
+            val head = 0xFFB4B8C0.toInt()
+            rightText(g, "위력", x + w - COL_POWER, hy, head)
+            rightText(g, "명중", x + w - COL_ACCURACY, hy, head)
+            rightText(g, "PP", x + w, hy, head)
+            g.fill(x, hy + 10, x + w, hy + 11, 0xFFEDEEF1.toInt())
+        }
+        // (제목, 머리 y, 마지막 줄 끝 y) — 스크롤로 머리가 위로 지나가면 맨 위에 고정해 다시 그린다.
+        val sections = ArrayList<Triple<String, Int, Int>>()
         fun section(title: String, moves: List<Pair<String, MoveTemplate>>) {
             if (moves.isEmpty()) return
-            heading(g, x, y, "$title (${moves.size})")
-            // 표 머리: 위력 · 명중 · PP
-            val head = 0xFFB4B8C0.toInt()
-            rightText(g, "위력", x + w - COL_POWER, y, head)
-            rightText(g, "명중", x + w - COL_ACCURACY, y, head)
-            rightText(g, "PP", x + w, y, head)
+            val label = "$title (${moves.size})"
+            val hy = y
+            header(label, hy)
             y += 12
-            g.fill(x, y - 2, x + w, y - 1, 0xFFEDEEF1.toInt())
             moves.forEachIndexed { i, (prefix, move) ->
                 if (y > contentTop - 14 && y < contentBottom() + 2) {
                     if (i % 2 == 1) g.fill(x - 2, y - 1, x + w + 2, y + 11, 0xFFF6F7F9.toInt()) // 줄무늬
@@ -490,6 +501,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
                 }
                 y += 12
             }
+            sections += Triple(label, hy, y)
             y += 8
         }
         section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "기본" else "Lv.$lv") to it } })
@@ -500,6 +512,12 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         section("알 기술", learnset.eggMoves.sortedBy { it.displayName.string }.map { "" to it })
         section("가르침", learnset.tutorMoves.sortedBy { it.displayName.string }.map { "" to it })
         if (y == y0) return note(g, x, y, "배우는 기술 정보가 없습니다.")
+        // 엑셀 틀 고정처럼: 머리가 화면 위로 지나간 구역은 그 구역이 끝날 때까지 맨 위에 머리를 고정.
+        // 구역 끝이 다가오면 다음 구역 머리에 밀려 위로 같이 올라간다.
+        val top = contentTop + 2
+        sections.firstOrNull { (_, hy, end) -> hy < top && end > top }?.let { (label, _, end) ->
+            header(label, minOf(top, end - 12))
+        }
         return y - y0
     }
 

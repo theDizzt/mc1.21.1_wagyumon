@@ -71,7 +71,7 @@ object MoveVisuals {
     fun drawInfo(g: GuiGraphics, font: Font, move: MoveTemplate, x: Int, y: Int, maxWidth: Int): Int {
         val tagW = categoryIcon(g, move, x, y - 1)
         val text = font.plainSubstrByWidth(numbers(move), (maxWidth - tagW - 4).coerceAtLeast(0))
-        g.drawString(font, text, x + tagW + 4, y, 0xFFB8BCC6.toInt(), false)
+        g.drawString(font, text, x + tagW + 4, y, if (LightTheme.active()) LightTheme.TEXT_DIM else 0xFFB8BCC6.toInt(), false)
         return tagW + 4 + font.width(text)
     }
 }

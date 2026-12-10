@@ -17,7 +17,7 @@ class DexRow(val entry: PokedexEntry, val species: Species, val number: Int, val
         runCatching { CobblemonClient.clientPokedexData.getHighestKnowledgeFor(entry) }.getOrDefault(PokedexEntryProgress.UNREGISTERED)
 }
 
-/** 새 도감 화면용 데이터: 도감 목록(회화지방 A → B → 전국), 항목, 타입 색·상성. */
+/** 새 도감 화면용 데이터: 도감 목록(회화 본토 → 회화 비경 → 전국), 항목, 타입 색·상성. */
 object DexData {
     val NATIONAL: ResourceLocation = ResourceLocation.fromNamespaceAndPath("cobblemon", "national")
     private val HOEHWA_B: ResourceLocation = ResourceLocation.fromNamespaceAndPath("wagyumon", "hoehwa_b")
@@ -32,8 +32,8 @@ object DexData {
 
     fun dexName(id: ResourceLocation): String = when {
         id == NATIONAL -> "전국 도감"
-        id.path == "hoehwa_a" -> "회화지방 A"
-        id.path == "hoehwa_b" -> "회화지방 B"
+        id.path == "hoehwa_a" -> "회화 본토 도감"
+        id.path == "hoehwa_b" -> "회화 비경 도감"
         else -> Component.translatable("cobblemon.ui.pokedex.region.${id.path}").string
     }
 
@@ -44,6 +44,15 @@ object DexData {
             val species = PokemonSpecies.getByIdentifier(entry.speciesId) ?: return@mapIndexedNotNull null
             DexRow(entry, species, if (national) species.nationalPokedexNumber else i + 1, dex == HOEHWA_B)
         }.let { rows -> if (national) rows.sortedBy { it.number } else rows }
+    }
+
+    /** 폼 이름 (Cobblemon 도감 번역 키가 있으면 그 이름, normal = 기본). */
+    fun formLabel(f: com.cobblemon.mod.common.api.pokedex.entry.PokedexForm?): String {
+        val name = f?.displayForm ?: return "기본"
+        if (name.equals("normal", true)) return "기본"
+        val key = "cobblemon.ui.pokedex.info.form.${name.lowercase().replace(' ', '_')}"
+        val t = net.minecraft.network.chat.Component.translatable(key).string
+        return if (t == key) name else t
     }
 
     fun pad(n: Int) = n.toString().padStart(3, '0')

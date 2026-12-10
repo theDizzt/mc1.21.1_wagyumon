@@ -14,7 +14,7 @@ import org.lwjgl.glfw.GLFW
 
 /**
  * 와규몬 도감 (단축키 Y). 왼쪽: 고른 포켓몬 이름 + 한 줄 5칸 그리드(휠 스크롤), 오른쪽: 첫 번째 타입 색 띠 위의 큰 모델.
- * 위쪽: 도감 전환(회화지방 A/B·전국), 이름·번호 검색, 등록 상태·타입 필터, 발견/포획 수.
+ * 위쪽: 도감 전환(회화 본토·비경·전국), 이름·번호 검색, 등록 상태·타입 필터, 발견/포획 수.
  * 칸을 한 번 누르면 고르고, 고른 칸을 다시 누르거나 [자세히]·Enter 로 상세 화면.
  */
 class DexGridScreen : Screen(Component.literal("도감")) {
@@ -36,13 +36,37 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private lateinit var search: EditBox
     private lateinit var statusButton: DexButton
     private lateinit var typeButton: DexButton
+    /** 오른쪽 큰 모델의 폼 바꾸기 (만난 폼이 2개 이상일 때만 보임, 모델 위에 그린다) */
+    private lateinit var formButton: DexButton
+    private var formIndex = 0
+    private var formsKey: net.minecraft.resources.ResourceLocation? = null
+    private var forms: List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm> = emptyList()
 
     private val selected: DexRow? get() = shown.firstOrNull { it.entry.id == state.selectedId } ?: shown.firstOrNull()
-    private val accent: Int get() = selected?.let { accentOf(it) } ?: 0xFF5A6273.toInt()
+    private val accent: Int get() = selected?.let {
+        if (progress(it) == PokedexEntryProgress.UNREGISTERED) null else DexData.color(formData(it).primaryType)
+    } ?: selected?.let { accentOf(it) } ?: 0xFF5A6273.toInt()
     /** 띠 그라데이션 아래쪽 색 = 두 번째 타입 (단일 타입이면 accent) */
     private val accent2: Int get() = selected?.let {
-        if (progress(it) == PokedexEntryProgress.UNREGISTERED) null else DexData.color2(it.species.primaryType, it.species.secondaryType)
+        if (progress(it) == PokedexEntryProgress.UNREGISTERED) null else formData(it).let { f -> DexData.color2(f.primaryType, f.secondaryType) }
     } ?: accent
+
+    /** 고른 포켓몬의 만난 폼 목록 (없으면 첫 폼), 포켓몬이 바뀌면 다시 읽고 첫 폼으로. */
+    private fun formsOf(row: DexRow): List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm> {
+        if (formsKey != row.entry.id) {
+            formsKey = row.entry.id
+            formIndex = 0
+            forms = runCatching { com.cobblemon.mod.common.client.CobblemonClient.clientPokedexData.getEncounteredForms(row.entry) }
+                .getOrDefault(emptyList()).ifEmpty { row.entry.forms.take(1) }
+        }
+        return forms
+    }
+
+    private fun currentForm(row: DexRow) = formsOf(row).getOrNull(formIndex)
+
+    /** 고른 폼의 종 데이터 (타입·모양) */
+    private fun formData(row: DexRow): com.cobblemon.mod.common.pokemon.FormData =
+        currentForm(row)?.let { f -> row.species.forms.firstOrNull { it.name.equals(f.displayForm, true) } } ?: row.species.standardForm
 
     private fun progress(row: DexRow) = knowledge.getOrPut(row) { row.knowledge() }
 
@@ -79,6 +103,12 @@ class DexGridScreen : Screen(Component.literal("도감")) {
 
         // 오른쪽 위 구석: 나가기 (큰 도감 번호는 그 아래)
         addRenderableWidget(DexButton(width - 50, 6, 44, 14, "✕ 나가기", { accent }, accent2 = { accent2 }) { onClose() })
+        // 폼 버튼: 타입 표기 바로 위 가운데. 입력만 등록하고 그리기는 모델 뒤에 직접 (모델이 가리지 않게)
+        formButton = DexButton(leftW + (width - leftW) / 2 - 50, height - 70, 100, 14, "", { accent }, accent2 = { accent2 }) {
+            val row = selected
+            if (row != null) { formIndex = (formIndex + 1) % formsOf(row).size.coerceAtLeast(1); yaw = -35f }
+        }
+        addWidget(formButton)
 
         val bx = leftW + (width - leftW) / 2
         addRenderableWidget(DexButton(bx - 86, height - 30, 24, 20, "◀", { accent }, accent2 = { accent2 }) { move(-1) })
@@ -132,7 +162,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     }
 
     private fun select(row: DexRow) {
-        if (state.selectedId != row.entry.id) yaw = -35f
+        if (state.selectedId != row.entry.id) { yaw = -35f; formsKey = null }
         state.selectedId = row.entry.id
         val r = shown.indexOf(row) / COLUMNS
         if (r < state.scroll) state.scroll = r
@@ -141,7 +171,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
 
     private fun openDetail() {
         val row = selected ?: return
-        minecraft?.setScreen(DexDetailScreen(this, shown, shown.indexOf(row)))
+        minecraft?.setScreen(DexDetailScreen(this, shown, shown.indexOf(row), currentForm(row)?.displayForm))
     }
 
     /** 상세 화면에서 넘긴 포켓몬을 그리드에서도 고른 상태로. */
@@ -216,6 +246,18 @@ class DexGridScreen : Screen(Component.literal("도감")) {
 
         renderGrid(g, mouseX, mouseY, ticks)
         renderShowcase(g, ticks)
+        // 폼 버튼 (만난 폼이 2개 이상일 때)
+        val fsel = selected
+        val multi = fsel != null && progress(fsel) != PokedexEntryProgress.UNREGISTERED && formsOf(fsel).size > 1
+        formButton.visible = multi
+        formButton.active = multi
+        if (multi && fsel != null) {
+            formButton.label = "◆ 폼: " + DexData.formLabel(currentForm(fsel)) + "  (${formIndex + 1}/${forms.size})"
+            g.pose().pushPose()
+            g.pose().translate(0f, 0f, 500f) // 큰 모델보다 앞
+            formButton.render(g, mouseX, mouseY, partialTick)
+            g.pose().popPose()
+        }
         if (shown.isEmpty()) g.drawString(font, "조건에 맞는 포켓몬이 없습니다.", gridX, gridY + 10, 0xFF7A808A.toInt(), false)
     }
 
@@ -301,7 +343,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         } else {
             // 아래 타입 표기·버튼을 가리지 않게 그 위까지만 그린다.
             g.enableScissor(leftW, 22, width, showcaseBottom()) // 위쪽 나가기 버튼도 가리지 않게
-            DexModels.draw(g, row.species, row.entry.displayAspects, "show:" + row.entry.id, cx, height * 0.12f, box / 33f, 20f,
+            val fd = formData(row)
+            DexModels.draw(g, row.species, row.entry.displayAspects + fd.aspects, "show:" + row.entry.id + "/" + fd.name, cx, height * 0.12f, box / 33f, 20f,
                 Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(yaw.toDouble()).toFloat(), 0f), PoseType.PROFILE,
                 p == PokedexEntryProgress.SEEN, ticks)
             g.disableScissor()
@@ -314,7 +357,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         val scale = 4f
         DexDraw.outlined(g, font, no, width - 12f - font.width(DexDraw.bold(no)) * scale, 26f, scale, -1, 0xFF111111.toInt())
         if (p != PokedexEntryProgress.UNREGISTERED) {
-            val types = row.species.types.toList()
+            val types = formData(row).types.toList()
             val widths = types.map { DexDraw.typeChipWidth(font, it) }
             var x = (cx - (widths.sum() + 8 * (types.size - 1)) / 2f).toInt()
             types.forEachIndexed { i, t -> DexDraw.typeChip(g, font, t, x, height - 50, onColor = true); x += widths[i] + 8 }

@@ -15,7 +15,6 @@ import com.wagyumon.feature.editor.PokemonSpec
 import com.wagyumon.feature.editor.SpecOptions
 import com.wagyumon.feature.editor.StatCalc
 import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
@@ -31,7 +30,7 @@ import kotlin.math.sign
  * 값은 [Draft] 에 모았다가 [적용] 을 누르면 서버로 보낸다. 서버가 검사해 거절하면 입력한 값은 그대로 두고
  * 상태 줄에 이유를 보여 준다.
  */
-class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Component.literal("포켓몬 편집")), com.wagyumon.client.editor.ThemedEditor {
+class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Component.literal("포켓몬 편집")), LightEditor {
     private var source = -1 // -1 = 파티, 0.. = PC 박스
     private var scroll = 0
     private var selected: UUID? = null
@@ -134,16 +133,12 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     private fun initList() {
         val x = 6
-        addRenderableWidget(Button.builder(Component.literal(if (source < 0) "§e파티" else "파티")) { setSource(-1) }
-            .bounds(x, 22, 40, 20).build())
+        addRenderableWidget(LightTheme.button(x, 22, 40, 18, "파티", filled = source < 0) { setSource(-1) })
         if (data.boxCount > 0) {
-            addRenderableWidget(Button.builder(Component.literal("◀")) { setSource(if (source <= 0) data.boxCount - 1 else source - 1) }
-                .bounds(x + 44, 22, 18, 20).build())
-            val boxLabel = if (source >= 0) "§e박스 ${source + 1}" else "PC 박스"
-            addRenderableWidget(Button.builder(Component.literal(boxLabel)) { setSource(source.coerceAtLeast(0)) }
-                .bounds(x + 64, 22, 64, 20).build())
-            addRenderableWidget(Button.builder(Component.literal("▶")) { setSource(if (source < 0) 0 else (source + 1) % data.boxCount) }
-                .bounds(x + 130, 22, 18, 20).build())
+            addRenderableWidget(LightTheme.button(x + 44, 22, 18, 18, "◀") { setSource(if (source <= 0) data.boxCount - 1 else source - 1) })
+            val boxLabel = if (source >= 0) "박스 ${source + 1}" else "PC 박스"
+            addRenderableWidget(LightTheme.button(x + 64, 22, 64, 18, boxLabel, filled = source >= 0) { setSource(source.coerceAtLeast(0)) })
+            addRenderableWidget(LightTheme.button(x + 130, 22, 18, 18, "▶") { setSource(if (source < 0) 0 else (source + 1) % data.boxCount) })
         }
 
         // 모든 자리를 순서대로 보여 준다. 빈 자리를 누르면 포켓몬을 추가한다.
@@ -155,26 +150,24 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             val y = listTop + i * rowHeight
             if (entry == null) {
                 val adding = pendingAdd == (source to slot)
-                val button = Button.builder(Component.literal(if (adding) "§7${slot + 1}. 추가하는 중..." else "§7${slot + 1}. §a+ 빈 자리")) { addTo(slot) }
-                    .bounds(x, y, leftWidth, rowHeight - 2).build()
-                button.setTooltip(Tooltip.create(Component.literal("눌러서 이 자리에 포켓몬을 추가합니다 (회화도감 A/B 수록 종, Lv.$NEW_LEVEL).")))
+                val button = LightTheme.button(x, y, leftWidth, rowHeight - 2, if (adding) "${slot + 1}. 추가하는 중..." else "${slot + 1}. + 빈 자리") { addTo(slot) }
+                button.setTooltip(Tooltip.create(Component.literal("눌러서 이 자리에 포켓몬을 추가합니다 (회화 본토·비경 도감 수록 종, Lv.$NEW_LEVEL).")))
                 button.active = pendingAdd == null
                 addRenderableWidget(button)
                 return@forEachIndexed
             }
             if (!com.wagyumon.feature.species.HoehwaDex.allows(entry.species)) {
                 // 두 도감에 없는 포켓몬: 자리만 차지한 것으로 보여 주고 조회하지 않는다.
-                val button = Button.builder(Component.literal("§8${slot + 1}. (도감 외 포켓몬)")) {}.bounds(x, y, leftWidth, rowHeight - 2).build()
-                button.setTooltip(Tooltip.create(Component.literal("회화도감 A/B에 없는 포켓몬이라 조회할 수 없습니다.")))
+                val button = LightTheme.button(x, y, leftWidth, rowHeight - 2, "${slot + 1}. (도감 외 포켓몬)") {}
+                button.setTooltip(Tooltip.create(Component.literal("회화 본토·비경 도감에 없는 포켓몬이라 조회할 수 없습니다.")))
                 button.active = false
                 addRenderableWidget(button)
                 return@forEachIndexed
             }
-            val shiny = if (entry.shiny) " §d✦" else ""
-            val prefix = if (entry.uuid == selected) "§e▶ " else ""
-            val text = "$prefix${entry.slot + 1}. ${EditorOptions.dexNumber(entry.species)}${if (entry.uuid == selected) "§e" else ""}Lv.${entry.level} ${entry.label}$shiny"
-            val button = Button.builder(Component.literal(font.plainSubstrByWidth(text, leftWidth - 8))) { select(entry) }
-                .bounds(x, y, leftWidth, rowHeight - 2).build()
+            val shiny = if (entry.shiny) " ✦" else ""
+            // 고른 포켓몬은 채운 버튼
+            val text = "${entry.slot + 1}. ${EditorOptions.dexNumber(entry.species)}Lv.${entry.level} ${entry.label}$shiny"
+            val button = LightTheme.button(x, y, leftWidth, rowHeight - 2, text, filled = entry.uuid == selected) { select(entry) }
             button.setTooltip(Tooltip.create(Component.literal(EditorOptions.dexNumber(entry.species) + EditorOptions.speciesName(entry.species))))
             addRenderableWidget(button)
         }
@@ -217,19 +210,18 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private fun initDetail() {
         val x = rightX
         val bottom = height - 26
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }
-            .bounds(width - 66, bottom, 60, 20).build())
+        addRenderableWidget(LightTheme.button(width - 66, bottom, 60, 18, "닫기") { onClose() })
         val d = draft ?: return
         val opts = options ?: return
 
         val tabNames = listOf("능력치", "기술", "외형", "기타")
         val tabWidth = ((contentW - 6) / tabNames.size).coerceAtMost(80)
         tabNames.forEachIndexed { i, name ->
-            addRenderableWidget(Button.builder(Component.literal(if (i == tab) "§e$name" else name)) {
+            addRenderableWidget(LightTheme.button(x + i * (tabWidth + 2), 22, tabWidth, 18, name, filled = i == tab) {
                 tab = i
                 detail.reset()
                 rebuildWidgets()
-            }.bounds(x + i * (tabWidth + 2), 22, tabWidth, 20).build())
+            })
         }
 
         detail.begin(x, 48, contentW, height - 46)
@@ -240,14 +232,13 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             else -> initMiscTab(d)
         }
 
-        addRenderableWidget(Button.builder(Component.literal("적용")) { applyDraft() }
-            .bounds(x, bottom, 70, 20).build())
-        addRenderableWidget(Button.builder(Component.literal("되돌리기")) {
+        addRenderableWidget(LightTheme.button(x, bottom, 70, 18, "적용", filled = true) { applyDraft() })
+        addRenderableWidget(LightTheme.button(x + 74, bottom, 70, 18, "되돌리기") {
             spec?.let { draft = Draft(it) }
             status = "서버 값으로 되돌렸습니다."
             statusOk = true
             rebuildWidgets()
-        }.bounds(x + 74, bottom, 70, 20).build())
+        })
         if (detail.finish()) rebuildWidgets()
     }
 
@@ -294,10 +285,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         line("개체값") { y -> d.ivs.indices.forEach { i -> numberBox(column(i), y, boxW, d.ivs[i]) { d.ivs[i] = it } } }
         line("노력치") { y -> d.evs.indices.forEach { i -> numberBox(column(i), y, boxW, d.evs[i]) { d.evs[i] = it } } }
         detail.row(18)?.let { y ->
-            addRenderableWidget(Button.builder(Component.literal("개체값 최대")) {
+            addRenderableWidget(LightTheme.button(fieldX, y, 80, 18, "개체값 최대") {
                 d.ivs.indices.forEach { d.ivs[it] = "31" }
                 rebuildWidgets()
-            }.bounds(fieldX, y, 80, 18).build())
+            })
             evTotalPos = (fieldX + 88) to (y + 5)
         }
 
@@ -333,7 +324,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         }
         // 배울 수 있는 기술 중에서 겹치지 않게 무작위로 채운다 (적용 전까지는 초안만 바뀜).
         detail.row(20)?.let { y ->
-            addRenderableWidget(Button.builder(Component.literal("랜덤 배치")) {
+            addRenderableWidget(LightTheme.button(fieldX, y, 80, 18, "랜덤 배치") {
                 val picks = opts.legalMoves.distinct().shuffled()
                 if (picks.isEmpty()) {
                     status = "이 종이 배울 수 있는 기술이 없습니다."
@@ -344,17 +335,17 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                     statusOk = true
                 }
                 rebuildWidgets()
-            }.bounds(fieldX, y, 80, 20).build())
+            })
         }
     }
 
     // --- 탭: 외형·정체성
     private fun initLooksTab(d: Draft, opts: SpecOptions) {
         line("색이 다름") { y ->
-            addRenderableWidget(Button.builder(Component.literal(if (d.shiny) "§d예 ✦" else "아니오")) {
+            addRenderableWidget(LightTheme.button(fieldX, y, 80, 18, if (d.shiny) "예 ✦" else "아니오", filled = d.shiny) {
                 d.shiny = !d.shiny
                 rebuildWidgets()
-            }.bounds(fieldX, y, 80, 20).build())
+            })
         }
         line("성별") { y ->
             picker(fieldX, y, minOf(120, fieldW), EditorOptions.genderName(d.gender)) {
@@ -397,9 +388,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     }
 
     private fun picker(x: Int, y: Int, w: Int, text: String, onPress: () -> Unit) {
-        val shown = font.plainSubstrByWidth(text, w - 8)
-        val button = Button.builder(Component.literal(shown)) { onPress() }.bounds(x, y, w, 20).build()
-        if (shown != text) button.setTooltip(Tooltip.create(Component.literal(text)))
+        val button = LightTheme.button(x, y + 1, w, 18, text) { onPress() }
+        if (font.width(text) > w - 8) button.setTooltip(Tooltip.create(Component.literal(text)))
         addRenderableWidget(button)
     }
 
@@ -407,6 +397,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         val box = EditBox(font, x, y + 1, w, 18, Component.empty())
         box.setMaxLength(4)
         box.setFilter { it.all(Char::isDigit) }
+        box.setTextColor(LightTheme.TEXT)
         box.value = value
         box.setResponder(onChange)
         addRenderableWidget(box)
@@ -415,6 +406,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private fun textBox(x: Int, y: Int, w: Int, value: String, max: Int, hint: String, onChange: (String) -> Unit) {
         val box = EditBox(font, x, y + 1, w, 18, Component.empty())
         box.setMaxLength(max)
+        box.setTextColor(LightTheme.TEXT)
         box.value = value
         box.setHint(Component.literal("§7$hint"))
         box.setResponder(onChange)
@@ -460,39 +452,39 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     // ------------------------------------------------------------------ 그리기·입력
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        EditorTheme.split(g, width, height, leftWidth + 9)
+        LightTheme.split(g, width, height, leftWidth + 9)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)
-        graphics.drawString(font, "§l${data.targetName}§r 의 포켓몬", 8, 8, 0xFFFFFF)
+        graphics.drawString(font, com.wagyumon.client.pokedex.DexDraw.bold(data.targetName + " 의 포켓몬"), 8, 8, LightTheme.TEXT, false)
 
         val s = spec
         if (s != null) {
             val d = draft
             val header = "${EditorOptions.dexNumber(s.species)}${EditorOptions.speciesName(s.species)} §7(${s.form})"
-            graphics.drawString(font, header, rightX, 8, 0xFFFFFF)
+            graphics.drawString(font, header, rightX, 8, LightTheme.TEXT, false)
             val totalPos = evTotalPos
             if (d != null && tab == 0 && totalPos != null) {
                 val total = d.evs.sumOf { it.toIntOrNull() ?: 0 }
-                val color = if (total > 510) "§c" else "§7"
-                graphics.drawString(font, "${color}노력치 합계 $total / 510", totalPos.first, totalPos.second, 0xFFFFFF)
+                graphics.drawString(font, "노력치 합계 $total / 510", totalPos.first, totalPos.second,
+                    if (total > 510) LightTheme.BAD else LightTheme.TEXT_DIM, false)
             }
             if (d != null && tab == 0) renderStats(graphics, s, d)
             if (d != null && tab == 1) renderMoves(graphics, d)
             if (d != null && d.toSpec(s.species) != s) {
                 val x = rightX + 150
-                graphics.drawString(font, font.plainSubstrByWidth("§6● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFFFFF)
+                graphics.drawString(font, font.plainSubstrByWidth("● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFE08A1E.toInt(), false)
             }
         }
         sections.forEach { (title, x, y) ->
-            EditorTheme.accentMark(graphics, x, y - 1, 9)
-            graphics.drawString(font, title, x + 5, y, EditorTheme.TEXT, false)
-            graphics.fill(x + 9 + font.width(title), y + 4, x + contentW, y + 5, EditorTheme.DIVIDER)
+            LightTheme.accentMark(graphics, x, y - 1, 9)
+            graphics.drawString(font, com.wagyumon.client.pokedex.DexDraw.bold(title), x + 5, y, LightTheme.TEXT, false)
+            graphics.fill(x + 9 + font.width(com.wagyumon.client.pokedex.DexDraw.bold(title)), y + 4, x + contentW, y + 5, LightTheme.DIVIDER)
         }
-        labels.forEach { (text, x, y) -> graphics.drawString(font, text, x, y, 0xD0D0D0) }
+        labels.forEach { (text, x, y) -> graphics.drawString(font, text, x, y, LightTheme.TEXT_DIM, false) }
         detail.renderBar(graphics)
-        graphics.drawString(font, (if (statusOk) "§a" else "§c") + status, rightX, height - 40, 0xFFFFFF)
+        graphics.drawString(font, status, rightX, height - 40, if (statusOk) LightTheme.GOOD else LightTheme.BAD, false)
     }
 
     /** 종족값 / 현재 레벨 실능치 / 50레벨 기준 능력치. 초안의 레벨·개체값·노력치·성격(민트 우선)·폼으로 계산한다. */
@@ -500,7 +492,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         if (statRows.isEmpty() && statSummaryY == null && statBars.isEmpty()) return
         val base = options?.let { o -> o.formStats.getOrNull(o.forms.indexOf(d.form)) ?: o.formStats.getOrNull(o.forms.indexOf(s.form)) }
         if (base == null || base.size != 6) {
-            statSummaryY?.let { g.drawString(font, "§7이 폼의 종족값 정보가 없습니다 (서버와 모드 버전을 맞춰 주세요).", rightX, it, 0xFFFFFF) }
+            statSummaryY?.let { g.drawString(font, "이 폼의 종족값 정보가 없습니다 (서버와 모드 버전을 맞춰 주세요).", rightX, it, LightTheme.TEXT_FAINT, false) }
             return
         }
         val nature = (d.mintedNature.ifEmpty { d.nature }).let { id -> ResourceLocation.tryParse(id)?.let { Natures.getNature(it) } }
@@ -519,10 +511,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         statRows.forEach { (kind, y) ->
             values[kind].forEachIndexed { i, value ->
                 val color = when {
-                    kind == 0 || raised == lowered -> 0xE6EBF1
-                    i == raised -> 0xFF8A80
-                    i == lowered -> 0x82B1FF
-                    else -> 0xE6EBF1
+                    kind == 0 || raised == lowered -> LightTheme.TEXT
+                    i == raised -> LightTheme.RAISED
+                    i == lowered -> LightTheme.LOWERED
+                    else -> LightTheme.TEXT
                 }
                 g.drawString(font, value.toString(), statColumns[i] + 2, y, color, false)
             }
@@ -530,8 +522,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         statSummaryY?.let { y ->
             val effect = if (raised == null || raised == lowered) "무보정"
                 else "${STAT_NAMES[raised]}↑ ${lowered?.let { STAT_NAMES[it] } ?: ""}↓"
-            val text = "§7종족값 합계 ${base.sum()} · 실능치는 Lv.$level · 성격 $effect${if (d.mintedNature.isNotEmpty()) " (민트)" else ""}"
-            g.drawString(font, font.plainSubstrByWidth(text, contentW), rightX, y, 0xFFFFFF)
+            val text = "종족값 합계 ${base.sum()} · 실능치는 Lv.$level · 성격 $effect${if (d.mintedNature.isNotEmpty()) " (민트)" else ""}"
+            g.drawString(font, font.plainSubstrByWidth(text, contentW), rightX, y, LightTheme.TEXT_DIM, false)
         }
     }
 
@@ -561,32 +553,31 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         val barW = (contentW - nameW - 4 - lvW - 6 - miniTotal).coerceAtLeast(40)
         statBars.forEach { (i, y) ->
             val nameColor = when {
-                raised == lowered -> 0xFFD0D0D0.toInt()
-                i == raised -> 0xFFFF8A80.toInt()
-                i == lowered -> 0xFF82B1FF.toInt()
-                else -> 0xFFD0D0D0.toInt()
+                raised == lowered -> LightTheme.TEXT_DIM
+                i == raised -> LightTheme.RAISED
+                i == lowered -> LightTheme.LOWERED
+                else -> LightTheme.TEXT_DIM
             }
             g.drawString(font, STAT_NAMES[i], rightX, y + 1, nameColor, false)
             val value = base.getOrElse(i) { 0 }
-            g.fill(barX, y, barX + barW, y + 9, 0x55000000)
+            // 도감과 같은 파스텔 막대 (반듯한 직사각형)
+            g.fill(barX, y, barX + barW, y + 9, LightTheme.TRACK)
             val filled = (barW * (value.coerceIn(0, 255) / 255f)).toInt()
-            val hue = (value.coerceIn(0, 180) / 180f) * 0.5f
-            g.fill(barX, y, barX + filled, y + 9, java.awt.Color.HSBtoRGB(hue, 0.65f, 0.95f) or 0xFF000000.toInt())
-            g.fill(barX, y, barX + filled, y + 1, 0x55FFFFFF)
-            g.drawString(font, value.toString(), barX + 3, y + 1, 0xFF101010.toInt(), false)
-            g.drawString(font, "Lv.$level ${actual.getOrElse(i) { 0 }}", barX + barW + 4, y + 1, 0xFFE6EBF1.toInt(), false)
+            g.fill(barX, y, barX + filled, y + 9, LightTheme.STAT_COLORS[i])
+            g.drawString(font, value.toString(), barX + 3, y + 1, LightTheme.TEXT, false)
+            g.drawString(font, "Lv.$level ${actual.getOrElse(i) { 0 }}", barX + barW + 4, y + 1, LightTheme.TEXT, false)
 
             var x = barX + barW + 4 + lvW + 6
             fun mini(label: String, v: Int, max: Int, fill: Int) {
-                g.drawString(font, label, x, y + 1, 0xFF8A8F99.toInt(), false)
+                g.drawString(font, label, x, y + 1, LightTheme.TEXT_FAINT, false)
                 val bx = x + font.width(label) + 2
-                g.fill(bx, y + 2, bx + miniW, y + 7, 0x55000000)
+                g.fill(bx, y + 2, bx + miniW, y + 7, LightTheme.TRACK)
                 g.fill(bx, y + 2, bx + (miniW * v.coerceIn(0, max) / max.toFloat()).toInt(), y + 7, fill)
                 x = bx + miniW + 6
             }
             val iv = ivs.getOrElse(i) { 0 }
-            mini("IV", iv, 31, if (iv >= 31) 0xFFFFD54A.toInt() else 0xFF7FD6A0.toInt())
-            mini("EV", evs.getOrElse(i) { 0 }, 252, 0xFFB18CFF.toInt())
+            mini("IV", iv, 31, if (iv >= 31) 0xFFF2C94C.toInt() else 0xFFA8DCA0.toInt())
+            mini("EV", evs.getOrElse(i) { 0 }, 252, 0xFFC6A8E8.toInt())
         }
     }
 

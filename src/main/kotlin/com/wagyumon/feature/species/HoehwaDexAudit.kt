@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation
 import java.nio.file.Files
 
 /**
- * 회화도감 A/B 밖의 포켓몬을 쓰는 설정 찾기.
+ * 회화 본토·비경 도감 밖의 포켓몬을 쓰는 설정 찾기.
  *
  * 저장은 막지 않는다 (기존 트레이너·스폰이 깨지지 않도록). 편집기 저장 메시지에 경고를 붙이고,
  * `/wm dex check` 로 트레이너·프리셋·샘플·스폰 전체를 점검한다.
@@ -58,7 +58,7 @@ object HoehwaDexAudit {
     fun warning(names: Collection<String>): String {
         if (names.isEmpty()) return ""
         val shown = names.take(6).joinToString(", ")
-        return " ⚠ 회화도감 A/B에 없는 포켓몬: $shown" + if (names.size > 6) " 외 ${names.size - 6}종" else ""
+        return " ⚠ 회화 본토·비경 도감에 없는 포켓몬: $shown" + if (names.size > 6) " 외 ${names.size - 6}종" else ""
     }
 
     /** 전체 점검. "위치: 종, 종" 줄 목록 (문제 없으면 빈 목록). */

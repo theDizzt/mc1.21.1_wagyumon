@@ -61,6 +61,7 @@ class EditorScroll(private val step: Int = 20) {
         val bar = (h.toLong() * h / contentHeight).toInt().coerceIn(12, h)
         val y = top + ((h - bar).toLong() * offset / max).toInt()
         val bx = x + width + 3
+        if (LightTheme.active()) { LightTheme.scrollBar(g, bx, top, bottom, y, bar); return }
         g.fill(bx, top, bx + 3, bottom, 0x40000000)
         g.fill(bx, y, bx + 3, y + bar, EditorTheme.ACCENT)
     }

@@ -3,7 +3,6 @@ package com.wagyumon.client.editor
 import net.minecraft.Util
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.ObjectSelectionList
 import net.minecraft.client.gui.screens.Screen
@@ -27,7 +26,7 @@ class OptionPickerScreen(
     /** 줄 오른쪽(ID 대신)에 보일 글자. null 이면 ID. */
     private val detail: ((Option) -> String?)? = null,
     private val onPick: (String) -> Unit,
-) : Screen(title), com.wagyumon.client.editor.ThemedEditor {
+) : Screen(title), LightEditor {
     private lateinit var search: EditBox
     private lateinit var list: OptionList
     private var preferredOnly = preferred.isNotEmpty()
@@ -36,6 +35,7 @@ class OptionPickerScreen(
         val listTop = 52
         search = EditBox(font, width / 2 - 150, 26, 300, 18, Component.literal("검색"))
         search.setHint(Component.literal("이름 또는 ID 로 검색"))
+        search.setTextColor(LightTheme.TEXT)
         search.setResponder { refresh() }
         addRenderableWidget(search)
 
@@ -44,22 +44,20 @@ class OptionPickerScreen(
 
         val bottom = height - 28
         if (preferred.isNotEmpty()) {
-            addRenderableWidget(Button.builder(toggleLabel()) {
+            // 추천만 보는 중이면 채운 버튼
+            addRenderableWidget(LightTheme.button(width / 2 - 154, bottom, 100, 18, toggleLabel(), filled = preferredOnly) {
                 preferredOnly = !preferredOnly
-                it.message = toggleLabel()
-                refresh()
-            }.bounds(width / 2 - 154, bottom, 100, 20).build())
+                rebuildWidgets()
+            })
         }
-        addRenderableWidget(Button.builder(Component.literal("선택")) { pick(list.selected?.option) }
-            .bounds(width / 2 - 50, bottom, 100, 20).build())
-        addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }
-            .bounds(width / 2 + 54, bottom, 100, 20).build())
+        addRenderableWidget(LightTheme.button(width / 2 - 50, bottom, 100, 18, "선택", filled = true) { pick(list.selected?.option) })
+        addRenderableWidget(LightTheme.button(width / 2 + 54, bottom, 100, 18, "취소") { onClose() })
 
         setInitialFocus(search)
         refresh()
     }
 
-    private fun toggleLabel() = Component.literal(if (preferredOnly) "§e$preferredLabel" else "전체 보기")
+    private fun toggleLabel() = if (preferredOnly) preferredLabel else "전체 보기"
 
     private fun refresh() {
         val query = search.value.trim().lowercase()
@@ -82,12 +80,13 @@ class OptionPickerScreen(
     }
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        com.wagyumon.client.editor.EditorTheme.screen(g, width, height)
+        LightTheme.screen(g, width, height)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)
-        graphics.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF)
+        val t = com.wagyumon.client.pokedex.DexDraw.bold(title.string)
+        graphics.drawString(font, t, (width - font.width(t)) / 2, 10, LightTheme.TEXT, false)
     }
 
     private inner class OptionList(mc: Minecraft, width: Int, height: Int, y: Int) :
@@ -100,6 +99,22 @@ class OptionPickerScreen(
         }
 
         override fun getRowWidth() = if (detail != null) 360 else 300
+
+        // 밝은 화면: 바닐라의 어두운 목록 바탕·구분선 대신 옅은 판, 고른 줄은 옅은 파랑
+        override fun renderListBackground(g: GuiGraphics) {
+            g.fill(rowLeft - 4, y, rowLeft + rowWidth + 4, y + height, 0xC8F4F6F9.toInt())
+        }
+
+        override fun renderListSeparators(g: GuiGraphics) {
+            g.fill(rowLeft - 4, y, rowLeft + rowWidth + 4, y + 1, LightTheme.DIVIDER)
+            g.fill(rowLeft - 4, y + height - 1, rowLeft + rowWidth + 4, y + height, LightTheme.DIVIDER)
+        }
+
+        override fun renderSelection(g: GuiGraphics, top: Int, width: Int, height: Int, outerColor: Int, innerColor: Int) {
+            val left = x + (this.width - width) / 2
+            g.fill(left, top - 2, left + width, top + height + 2, LightTheme.ACCENT_SOFT)
+            g.fill(left, top - 2, left + 2, top + height + 2, LightTheme.ACCENT)
+        }
     }
 
     private inner class OptionEntry(val option: Option) : ObjectSelectionList.Entry<OptionEntry>() {
@@ -109,13 +124,13 @@ class OptionPickerScreen(
             graphics: GuiGraphics, index: Int, top: Int, left: Int, width: Int, height: Int,
             mouseX: Int, mouseY: Int, hovering: Boolean, partialTick: Float,
         ) {
-            val star = if (option.id in preferred) "§e★ §r" else ""
-            val color = if (option.id == current) 0x7FE0FF else 0xFFFFFF
+            val star = if (option.id in preferred) "§6★ §r" else ""
+            val color = if (option.id == current) LightTheme.ACCENT_TEXT else LightTheme.TEXT
             val offset = decorate?.invoke(graphics, option, left + 2, top)?.let { it + 3 } ?: 0
             graphics.drawString(font, star + option.label, left + 2 + offset, top + 2, color, false)
             if (option.id.isNotEmpty()) {
                 val idText = detail?.invoke(option) ?: option.id.removePrefix("cobblemon:").removePrefix("minecraft:")
-                graphics.drawString(font, idText, left + width - font.width(idText) - 4, top + 2, 0x808080, false)
+                graphics.drawString(font, idText, left + width - font.width(idText) - 4, top + 2, LightTheme.TEXT_FAINT, false)
             }
         }
 

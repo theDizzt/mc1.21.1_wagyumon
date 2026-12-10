@@ -53,7 +53,13 @@ class DexButton(
         DexDraw.roundRect(g, x, y, width, height, border(color), color2 = border(color2))
         DexDraw.roundRect(g, x + 1, y + 1, width - 2, height - 2, bg, BUTTON_RADIUS - 1f, bg2)
         val font = net.minecraft.client.Minecraft.getInstance().font
-        val text = DexDraw.bold(label)
+        // 버튼보다 긴 글자는 잘라서 … 를 붙인다 (편집기의 긴 이름 등)
+        var shown = label
+        if (font.width(DexDraw.bold(shown)) > width - 6) {
+            while (shown.isNotEmpty() && font.width(DexDraw.bold("$shown…")) > width - 6) shown = shown.dropLast(1)
+            shown += "…"
+        }
+        val text = DexDraw.bold(shown)
         val textColor = when {
             !active -> 0xFF9AA0A8.toInt()
             filled -> -1
