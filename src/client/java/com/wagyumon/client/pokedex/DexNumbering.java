@@ -24,7 +24,7 @@ import java.util.Map;
  * - 도감에서 회화 본토·비경 도감을 보고 있으면 그 도감 안의 순번.
  * - 그 밖의 모든 곳(요약 화면, 스타팅 선택 등)은 회화 도감 순번: 본토 도감에 있으면 본토 순번,
  *   없고 비경 도감에 있으면 비경 순번. 어느 회화 도감에도 없으면 전국도감 번호.
- * - 번호는 3자리로 채우고 앞에 도감 마크(⟁ 본토 / ❖ 비경)를 붙이며(도감 그리드 칸 번호 제외), 도감 화면에서는 부록 도감(B) 순번을 노란색으로 그린다.
+ * - 번호는 3자리로 채우고 앞에 도감 마크(◭ 본토 / ❖ 비경)를 붙이며(도감 그리드 칸 번호 제외), 도감 화면에서는 부록 도감(B) 순번을 노란색으로 그린다.
  */
 public final class DexNumbering {
     private static final ResourceLocation HOEHWA_A = ResourceLocation.fromNamespaceAndPath("wagyumon", "hoehwa_a");
@@ -40,7 +40,7 @@ public final class DexNumbering {
     /** 부록 도감(회화지방 B) 번호 색. 본 도감과 전국 번호는 흰색. */
     public static final int APPENDIX_COLOR = 0xFFE14D;
 
-    /** 화면에 보이는 번호, 그 번호가 부록 도감(B) 순번인지, 번호 앞 도감 마크(⟁ 본토 / ❖ 비경 / 전국 번호면 ""). */
+    /** 화면에 보이는 번호, 그 번호가 부록 도감(B) 순번인지, 번호 앞 도감 마크(◭ 본토 / ❖ 비경 / 전국 번호면 ""). */
     public record Shown(int number, boolean appendix, String mark) {}
 
     public static int number(Species species) {
@@ -67,7 +67,7 @@ public final class DexNumbering {
         return s.length() >= DIGITS ? s : "0".repeat(DIGITS - s.length()) + s;
     }
 
-    /** 번호 앞에 붙일 도감 마크 (⟁ 본토 / ❖ 비경 / 전국 번호면 ""). */
+    /** 번호 앞에 붙일 도감 마크 (◭ 본토 / ❖ 비경 / 전국 번호면 ""). */
     public static String mark(Species species) {
         return shown(species).mark();
     }

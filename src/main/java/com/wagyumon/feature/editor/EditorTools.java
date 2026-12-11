@@ -101,7 +101,8 @@ public final class EditorTools {
                 + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " ";
     }
     private static boolean editable(net.minecraft.world.level.block.state.BlockState state) {
-        return state.is(PoleSigns.BLOCK) || state.is(SignBoards.BLOCK) || state.getBlock() instanceof StatueBlock;
+        return state.is(PoleSigns.BLOCK) || state.is(SignBoards.BLOCK) || state.getBlock() instanceof StatueBlock
+                || state.is(com.wagyumon.feature.gatedisplay.GateDisplays.BLOCK);
     }
     /**
      * Edit GUI for a pole sign, sign board or statue at pos; the chat-click menu remains only as a

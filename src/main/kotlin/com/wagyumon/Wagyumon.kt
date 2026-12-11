@@ -35,6 +35,7 @@ object Wagyumon : ModInitializer {
     override fun onInitialize() {
         ConfigManager.load()
         com.wagyumon.feature.polesign.PoleSigns.register()
+        com.wagyumon.feature.gatedisplay.GateDisplays.register()
         com.wagyumon.feature.water.WaterEffects.register()
         com.wagyumon.feature.statue.Statues.register()
         com.wagyumon.feature.editor.EditorTools.register()

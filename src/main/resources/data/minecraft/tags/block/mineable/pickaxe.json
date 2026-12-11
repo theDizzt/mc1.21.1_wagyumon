@@ -1,7 +1,8 @@
 {
-    "replace":  false,
-    "values":  [
-                   "wagyumon:pole_sign",
-                   "wagyumon:sign_board"
-               ]
+    "replace": false,
+    "values": [
+        "wagyumon:pole_sign",
+        "wagyumon:sign_board",
+        "wagyumon:gate_display"
+    ]
 }

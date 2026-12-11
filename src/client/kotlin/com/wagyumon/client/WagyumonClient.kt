@@ -25,6 +25,10 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.polesign.PoleSignRenderer(context) }
         )
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
+            com.wagyumon.feature.gatedisplay.GateDisplays.ENTITY,
+            { context -> com.wagyumon.client.gatedisplay.GateDisplayRenderer(context) }
+        )
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
             com.wagyumon.feature.statue.Statues.ENTITY,
             { context -> com.wagyumon.client.statue.StatueRenderer(context) }
         )

@@ -4,6 +4,8 @@ import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.wagyumon.core.network.WagyumonNetwork
+import com.wagyumon.feature.gatedisplay.GateDisplayEntity
+import com.wagyumon.feature.gatedisplay.GateDisplayLayout
 import com.wagyumon.feature.polesign.PoleSignBlock
 import com.wagyumon.feature.polesign.PoleSignBlockEntity
 import com.wagyumon.feature.polesign.PoleSigns
@@ -103,6 +105,18 @@ object BlockForms {
                     if (entity.usesFolderImages()) "" else entity.banners().joinToString(", "),
                     hint = "wagyumon:textures/polesign/banner_1.png, ..."),
             ))
+            is GateDisplayEntity -> {
+                val layout = GateDisplayLayout.of(level, pos)
+                form("gatedisplay", "게이트 전광판 편집", listOf(
+                    FormField("", "연결된 전광판 ${layout.owners().size}칸 · 가로 ${layout.width}칸 × 글자 줄 높이 ${layout.rows}칸 · 모두 같은 문구", "header", ""),
+                    FormField("text", "문구 (줄바꿈은 \\n, 줄마다 따로 흐름)", "text", entity.text().replace("\n", "\\n"),
+                        hint = "예: 회화 지방 ▶ 1번 도로 방면", maxLength = GateDisplayEntity.MAX_TEXT + 16),
+                    FormField("color", "글자 색", "text", String.format("#%06X", entity.color()), hint = "#RRGGBB (기본 #FFB020 주황)", maxLength = 7),
+                    FormField("scroll", "흐르기", "choice", entity.scroll(), listOf(
+                        listOf("auto", "길 때만 흐름"), listOf("always", "항상 흐름"), listOf("off", "고정 (가운데, 넘치면 잘림)"))),
+                    FormField("speed", "흐르는 속도 (초당 LED 칸 ${GateDisplayEntity.MIN_SPEED}~${GateDisplayEntity.MAX_SPEED}, 16칸 = 1블록)", "number", entity.speed().toString()),
+                ))
+            }
             is SignBoardEntity -> {
                 val ids = SignBoardLibrary.designIds().ifEmpty { listOf(entity.design()) }
                 val designs = (if (entity.design() in ids) ids else listOf(entity.design()) + ids).map { listOf(it, it) }
@@ -251,6 +265,23 @@ object BlockForms {
                 entity.setNumber(number); entity.setInterval(interval); entity.setTransition(transition)
                 if (banners != null) entity.setBanners(banners) else if (!entity.usesFolderImages()) entity.resetBanners()
                 "폴사인을 저장했습니다."
+            }
+            is GateDisplayEntity -> {
+                if (r.kind != "gatedisplay") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
+                val words = (v["text"] ?: "").replace("\\n", "\n")
+                val clean = GateDisplayEntity.clean(words)
+                if (clean.isBlank()) throw Invalid("문구를 입력하세요.")
+                if (clean != words) throw Invalid("문구는 ${GateDisplayEntity.MAX_TEXT}자, ${GateDisplayEntity.MAX_LINES}줄까지입니다.")
+                val color = text("color").let { if (it.isNotEmpty() && !it.startsWith("#")) "#$it" else it }.uppercase(Locale.ROOT)
+                if (!color.matches(Regex("#[0-9A-F]{6}"))) throw Invalid("글자 색: #RRGGBB 형식으로 입력하세요. 예: #FFB020")
+                val scroll = text("scroll")
+                if (scroll !in GateDisplayEntity.SCROLLS) throw Invalid("흐르기 방식을 고르세요.")
+                val speed = text("speed").toIntOrNull()?.takeIf { it in GateDisplayEntity.MIN_SPEED..GateDisplayEntity.MAX_SPEED }
+                    ?: throw Invalid("속도는 ${GateDisplayEntity.MIN_SPEED}~${GateDisplayEntity.MAX_SPEED} 사이 정수입니다.")
+                // One message per display: write every connected panel.
+                val panels = GateDisplayLayout.of(level, pos).owners().mapNotNull { level.getBlockEntity(it) as? GateDisplayEntity }
+                panels.forEach { it.apply(clean, color.substring(1).toInt(16), speed, scroll) }
+                "연결된 전광판 ${panels.size}칸에 저장했습니다."
             }
             is SignBoardEntity -> {
                 if (r.kind != "signboard") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")

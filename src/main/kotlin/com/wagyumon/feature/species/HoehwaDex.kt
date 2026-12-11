@@ -16,8 +16,8 @@ object HoehwaDex {
     val A: ResourceLocation = ResourceLocation.fromNamespaceAndPath("wagyumon", "hoehwa_a")
     val B: ResourceLocation = ResourceLocation.fromNamespaceAndPath("wagyumon", "hoehwa_b")
 
-    /** 번호 앞에 붙이는 도감 마크: 회화 본토 도감 ⟁, 회화 비경 도감 ❖ (도감 그리드 칸 번호에는 붙이지 않음). */
-    const val MARK_A = "⟁"
+    /** 번호 앞에 붙이는 도감 마크: 회화 본토 도감 ◭, 회화 비경 도감 ❖ (도감 그리드 칸 번호에는 붙이지 않음). */
+    const val MARK_A = "◭"
     const val MARK_B = "❖"
 
     /** 도감 id 의 마크 (회화 도감이 아니면 빈 문자열). */
@@ -25,7 +25,7 @@ object HoehwaDex {
 
     /** [dex] = "A" 또는 "B", [number] = 그 도감의 번호(1부터). */
     data class Entry(val species: Species, val dex: String, val number: Int) {
-        /** "§f⟁001" (본토) / "§e❖001" (비경), 뒤에 §r. */
+        /** "§f◭001" (본토) / "§e❖001" (비경), 뒤에 §r. */
         val numberText get() = (if (dex == "A") "§f$MARK_A" else "§e$MARK_B") + "%03d".format(number) + "§r"
         val label get() = "$numberText ${species.translatedName.string}"
     }

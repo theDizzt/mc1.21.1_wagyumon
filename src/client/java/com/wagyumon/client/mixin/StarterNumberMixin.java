@@ -26,7 +26,7 @@ public abstract class StarterNumberMixin {
     @Unique private Species wagyumon$species;
 
     /**
-     * 번호 앞에 도감 마크(⟁ 본토 / ❖ 비경). 번호 문자열이 처음 text(String) 로 바뀌는 곳.
+     * 번호 앞에 도감 마크(◭ 본토 / ❖ 비경). 번호 문자열이 처음 text(String) 로 바뀌는 곳.
      * remap = false 라서 디스크립터 없이 이름만 쓴다 (배포 환경 크래시 방지).
      */
     @ModifyArg(method = "render", index = 0, at = @At(value = "INVOKE",
