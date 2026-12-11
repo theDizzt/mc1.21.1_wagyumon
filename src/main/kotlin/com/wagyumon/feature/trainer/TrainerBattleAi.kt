@@ -2,7 +2,10 @@ package com.wagyumon.feature.trainer
 
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle
 import com.cobblemon.mod.common.api.battles.model.ai.BattleAI
+import com.cobblemon.mod.common.api.moves.MoveTemplate
 import com.cobblemon.mod.common.api.moves.Moves
+import com.cobblemon.mod.common.api.pokemon.stats.Stats
+import com.cobblemon.mod.common.battles.pokemon.BattlePokemon
 import com.cobblemon.mod.common.api.moves.categories.DamageCategories
 import com.cobblemon.mod.common.battles.ActiveBattlePokemon
 import com.cobblemon.mod.common.battles.BagItemActionResponse
@@ -28,15 +31,19 @@ import com.cobblemon.mod.common.net.messages.client.battle.BattleHealthChangePac
  * - aggressive: always the move with the highest expected damage, never switches voluntarily
  * - story_leader: StrongBattleAI decisions, but never switches voluntarily; replacements in party order
  * - noop: test mode, always Showdown's default choice (first available move / next Pokémon)
+ * - tactical (stage 2): scores every move — estimated damage with KOs first, status moves on healthy targets that can
+ *   take them, stat boosts and screens while safe, recovery when low, hazards once — and switches out of a matchup
+ *   that is likely to lose. Lower skill makes more mistakes. See [TacticalAI].
  */
 object TrainerBattleAi {
-    val MODES = listOf("default", "random", "aggressive", "story_leader", "noop")
+    val MODES = listOf("default", "random", "aggressive", "tactical", "story_leader", "noop")
 
     /** null = keep the AI Cobblemon created (StrongBattleAI with the trainer's skill). */
     fun create(mode: String, skill: Int): BattleAI? = when (mode) {
         "random" -> RandomBattleAI()
         "aggressive" -> AggressiveAI(skill)
         "story_leader" -> StoryLeaderAI(skill)
+        "tactical" -> TacticalAI(skill)
         "noop" -> NoOpAI
         else -> null
     }
@@ -54,8 +61,8 @@ object TrainerBattleAi {
     private class HealingAI(private val inner: BattleAI, private val item: net.minecraft.world.item.Item, uses: Int) : BattleAI {
         private var left = uses
 
-        override fun choose(active: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse {
-            val pokemon = active.battlePokemon
+        override fun choose(activeBattlePokemon: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse {
+            val pokemon = activeBattlePokemon.battlePokemon
             if (!forceSwitch && left > 0 && pokemon != null && pokemon.health > 0 && pokemon.health.toDouble() <= pokemon.maxHealth * HEAL_BELOW) {
                 val stack = net.minecraft.world.item.ItemStack(item)
                 val bag = BagItems.getConvertibleForStack(stack)?.getBagItem(stack)
@@ -64,7 +71,7 @@ object TrainerBattleAi {
                     return BagItemActionResponse(bag, pokemon, "")
                 }
             }
-            return inner.choose(active, battle, aiSide, moveset, forceSwitch)
+            return inner.choose(activeBattlePokemon, battle, aiSide, moveset, forceSwitch)
         }
 
         override fun onHealthChange(packet: BattleHealthChangePacket) = inner.onHealthChange(packet)
@@ -138,5 +145,196 @@ object TrainerBattleAi {
     private object NoOpAI : BattleAI {
         override fun choose(activeBattlePokemon: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse =
             DefaultActionResponse()
+    }
+
+    // ------------------------------------------------------------------ tactical (stage 2)
+
+    private val PERSISTENT = setOf("par", "slp", "psn", "tox", "brn", "frz")
+    private val SELF_KO = setOf("explosion", "selfdestruct", "mistyexplosion", "finalgambit", "memento", "healingwish", "lunardance")
+
+    /** Showdown stat-stage multiplier. */
+    private fun stageMultiplier(stage: Int): Double = if (stage >= 0) (2.0 + stage) / 2.0 else 2.0 / (2.0 - stage)
+
+    private fun stat(bp: BattlePokemon, stat: com.cobblemon.mod.common.api.pokemon.stats.Stat): Double =
+        bp.effectedPokemon.getStat(stat) * stageMultiplier(bp.statChanges[stat] ?: 0)
+
+    private fun statusOf(bp: BattlePokemon): String? = bp.effectedPokemon.status?.status?.showdownName
+
+    private fun hpFraction(bp: BattlePokemon): Double = if (bp.maxHealth <= 0) 0.0 else bp.health.toDouble() / bp.maxHealth
+
+    private fun effectiveness(type: com.cobblemon.mod.common.api.types.ElementalType, defender: BattlePokemon): Double {
+        val immune = AIUtility.typeImmuneAbilities[bp(defender).ability.name.lowercase()]
+        if (immune == type) return 0.0
+        return defender.effectedPokemon.types.fold(1.0) { total, t -> total * AIUtility.getDamageMultiplier(type, t) }
+    }
+
+    private fun bp(b: BattlePokemon) = b.effectedPokemon
+
+    /**
+     * Estimated share of [defender]'s current HP that [template] from [attacker] takes off (1.0 = a KO), with the main
+     * series damage formula: level, attack/defence with stat stages, STAB, type effectiveness (incl. type-immunity
+     * abilities), burn, multi-hit average and the mean damage roll. Accuracy is applied by the caller.
+     */
+    private fun damageShare(attacker: BattlePokemon, template: MoveTemplate, defender: BattlePokemon): Double =
+        if (template.damageCategory == DamageCategories.STATUS) 0.0
+        else damageShare(attacker, template.elementalType, template.damageCategory == DamageCategories.PHYSICAL,
+            template.power, defender, AIUtility.multiHitMoves[template.name])
+
+    private fun damageShare(attacker: BattlePokemon, type: com.cobblemon.mod.common.api.types.ElementalType, physical: Boolean,
+                            power: Double, defender: BattlePokemon, hits: Pair<Int, Int>? = null): Double {
+        if (power <= 0.0 || defender.health <= 0) return 0.0
+        val a = stat(attacker, if (physical) Stats.ATTACK else Stats.SPECIAL_ATTACK)
+        val d = stat(defender, if (physical) Stats.DEFENCE else Stats.SPECIAL_DEFENCE).coerceAtLeast(1.0)
+        val level = bp(attacker).level
+        var damage = ((2.0 * level / 5.0 + 2.0) * power * a / d) / 50.0 + 2.0
+        if (bp(attacker).types.any { it == type }) damage *= 1.5
+        damage *= effectiveness(type, defender)
+        if (physical && statusOf(attacker) == "brn") damage *= 0.5
+        hits?.let { (min, max) -> damage *= (min + max) / 2.0 }
+        return damage * 0.925 / defender.health
+    }
+
+    /** Rough threat of [opponent] to [target]: a 80-power STAB hit of each of its types with its better attack stat. */
+    private fun threatShare(opponent: BattlePokemon, target: BattlePokemon): Double {
+        val physical = stat(opponent, Stats.ATTACK) >= stat(opponent, Stats.SPECIAL_ATTACK)
+        return bp(opponent).types.maxOfOrNull { type -> damageShare(opponent, type, physical, 80.0, target) } ?: 0.0
+    }
+
+    private fun opponents(active: ActiveBattlePokemon): List<BattlePokemon> =
+        active.getSide().getOppositeSide().activePokemon.mapNotNull { it.battlePokemon }.filter { it.health > 0 }
+
+    /** How well [mon] would do against [opponent]: its best hit minus what it takes (shares of HP). */
+    private fun matchup(mon: BattlePokemon, opponent: BattlePokemon): Double {
+        val offence = mon.moveSet.getMoves().maxOfOrNull { move ->
+            val t = move.template
+            damageShare(mon, t, opponent) * t.accuracy.let { if (it in 0.01..100.0) it / 100.0 else 1.0 }
+        } ?: 0.0
+        return offence.coerceAtMost(1.2) - threatShare(opponent, mon).coerceAtMost(1.5)
+    }
+
+    private class TacticalAI(skill: Int) : BattleAI {
+        private val strong = StrongBattleAI(skill)
+        private val random = java.util.Random()
+        /** Chance to pick a random move instead (skill 5 never, skill 0 about one turn in three). */
+        private val mistakes = (5 - skill.coerceIn(0, 5)) * 0.07
+        /** Moves used this battle per Pokémon, so boosts and hazards are not spammed. */
+        private val used = HashMap<java.util.UUID, MutableMap<String, Int>>()
+        private val lastSwitch = HashMap<java.util.UUID, Int>()
+
+        override fun choose(activeBattlePokemon: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse {
+            val active = activeBattlePokemon
+            if (forceSwitch || active.isGone()) return replacement(active) ?: strong.choose(active, battle, aiSide, moveset, forceSwitch)
+            val self = active.battlePokemon ?: return DefaultActionResponse()
+            val usable = moveset?.moves?.filter { it.canBeUsed() }.orEmpty()
+            if (usable.isEmpty()) return DefaultActionResponse()
+            usable.firstOrNull { it.mustBeUsed() }?.let { return respond(it, targets(active, it).firstOrNull()) }
+            if (random.nextDouble() < mistakes) {
+                val move = usable[random.nextInt(usable.size)]
+                return respond(move, targets(active, move).randomOrNull())
+            }
+
+            var best: Triple<InBattleMove, Targetable?, Double>? = null
+            var bestDamage = 0.0
+            for (move in usable) {
+                val template = Moves.getByName(move.id) ?: continue
+                val candidates: List<Targetable?> = targets(active, move).ifEmpty { listOf(null) }
+                for (target in candidates) {
+                    val foe = (target as? ActiveBattlePokemon)?.takeIf { !it.isAllied(active) }?.battlePokemon
+                    val value = value(self, template, move.id, foe, active) + random.nextDouble() * 3.0
+                    if (foe != null) bestDamage = maxOf(bestDamage, damageShare(self, template, foe))
+                    if (best == null || value > best.third) best = Triple(move, target, value)
+                }
+            }
+            switchOut(active, battle, moveset, self, bestDamage)?.let { return it }
+            val (move, target) = best ?: return DefaultActionResponse()
+            val counts = used.getOrPut(self.uuid) { HashMap() }
+            counts[move.id] = (counts[move.id] ?: 0) + 1
+            return respond(move, target)
+        }
+
+        private fun respond(move: InBattleMove, target: Targetable?): ShowdownActionResponse =
+            if (target == null) MoveActionResponse(move.id) else MoveActionResponse(move.id, target.getPNX())
+
+        private fun times(self: BattlePokemon, id: String) = used[self.uuid]?.get(id) ?: 0
+
+        /** Score of using [template] on [foe] (null = no opposing target). Roughly: 100 = takes all its HP. */
+        private fun value(self: BattlePokemon, template: MoveTemplate, id: String, foe: BattlePokemon?, active: ActiveBattlePokemon): Double {
+            val accuracy = template.accuracy.let { if (it in 0.01..100.0) it / 100.0 else 1.0 }
+            val hp = hpFraction(self)
+            val foes = opponents(active)
+            val threat = foes.maxOfOrNull { threatShare(it, self) } ?: 0.0
+            if (template.damageCategory != DamageCategories.STATUS && template.power > 0.0) {
+                if (foe == null) return 10.0
+                val share = damageShare(self, template, foe)
+                var v = if (share >= 1.0) 130.0 else share * 100.0
+                // A priority hit that finishes, or that lands before a faster foe knocks us out.
+                if (template.priority > 0 && (share >= 1.0 || (threat >= 1.0 && stat(foe, Stats.SPEED) > stat(self, Stats.SPEED)))) v += 25.0
+                if (id in SELF_KO) v *= if (hp < 0.25) 1.0 else 0.15
+                return v * accuracy
+            }
+            // Status moves
+            AIUtility.statusMoves[id]?.let { status ->
+                if (foe == null) return 0.0
+                if (status in PERSISTENT) {
+                    if (statusOf(foe) != null) return 0.0
+                    if (!AIUtility.canAffectWithStatus(status, bp(foe).types, bp(foe).ability)) return 0.0
+                    val faster = stat(foe, Stats.SPEED) > stat(self, Stats.SPEED)
+                    val physical = stat(foe, Stats.ATTACK) > stat(foe, Stats.SPECIAL_ATTACK)
+                    val base = when (status) {
+                        "slp" -> 75.0
+                        "par" -> if (faster) 70.0 else 45.0
+                        "tox" -> 60.0
+                        "brn" -> if (physical) 65.0 else 35.0
+                        "frz" -> 60.0
+                        else -> 45.0
+                    }
+                    return base * accuracy * (if (hpFraction(foe) > 0.5) 1.0 else 0.5) * (if (threat >= 1.0) 0.4 else 1.0)
+                }
+                if (status == "leech") return if (bp(foe).types.any { it.showdownId == "grass" } || times(self, id) > 0) 0.0 else 40.0 * accuracy
+                return if (times(self, id) > 0) 0.0 else 28.0 * accuracy // confusion etc.
+            }
+            if (id in AIUtility.selfRecoveryMoves) return when { hp < 0.45 -> 85.0; hp < 0.6 -> 40.0; else -> 0.0 }
+            AIUtility.boostFromMoves[id]?.let { boosts ->
+                val maxed = boosts.keys.all { (self.statChanges[it] ?: 0) >= 2 }
+                if (maxed || hp < 0.7 || threat >= 0.6) return 0.0
+                return (58.0 - 20.0 * times(self, id)).coerceAtLeast(0.0)
+            }
+            if (id in AIUtility.setupMoves) return if (times(self, id) > 0 || threat >= 0.8) 0.0 else 50.0
+            if (id in AIUtility.entryHazards) {
+                val remaining = foes.firstOrNull()?.actor?.pokemonList?.count { it.health > 0 } ?: 0
+                return if (times(self, id) == 0 && remaining >= 3) 45.0 else 0.0
+            }
+            if (id in AIUtility.protectMoves) return 0.0
+            return 5.0
+        }
+
+        /** Leaves a matchup that is likely lost: we barely scratch it and it probably knocks us out. At most every 3 turns. */
+        private fun switchOut(active: ActiveBattlePokemon, battle: PokemonBattle, moveset: ShowdownMoveset?, self: BattlePokemon, bestDamage: Double): ShowdownActionResponse? {
+            if (moveset == null || moveset.trapped) return null
+            val turn = battle.turn
+            if (turn - (lastSwitch[self.uuid] ?: -10) < 3) return null
+            val foe = opponents(active).firstOrNull() ?: return null
+            if (hpFraction(self) < 0.3 || bestDamage >= 0.35 || threatShare(foe, self) < 0.9) return null
+            val current = matchup(self, foe)
+            val pick = active.actor.pokemonList
+                .filter { it.canBeSentOut() && !it.willBeSwitchedIn && it.uuid != self.uuid }
+                .maxByOrNull { matchup(it, foe) } ?: return null
+            if (matchup(pick, foe) < current + 0.3) return null
+            pick.willBeSwitchedIn = true
+            lastSwitch[pick.uuid] = turn
+            return SwitchActionResponse(pick.uuid)
+        }
+
+        /** After a faint: the Pokémon with the best matchup against the first opponent. */
+        private fun replacement(active: ActiveBattlePokemon): ShowdownActionResponse? {
+            val bench = active.actor.pokemonList.filter { it.canBeSentOut() && !it.willBeSwitchedIn }
+            if (bench.isEmpty()) return null
+            val foe = opponents(active).firstOrNull() ?: return nextInOrder(active)
+            val pick = bench.maxBy { matchup(it, foe) }
+            pick.willBeSwitchedIn = true
+            return SwitchActionResponse(pick.uuid)
+        }
+
+        override fun onHealthChange(packet: BattleHealthChangePacket) = strong.onHealthChange(packet)
     }
 }

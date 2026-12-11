@@ -44,6 +44,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "uncommon" to "레벨: 플레이어 +10", "rare" to "레벨: 플레이어 +20", "haunted" to "레벨: 플레이어 +25",
         "epic" to "레벨: 플레이어 +30", "legendary" to "레벨: 플레이어 +40", "ultimate" to "레벨: 플레이어 +50", "drowned" to "레벨: 플레이어 +75")
     private val aiLabels = mapOf("default" to "AI: 기본 (난이도 적용)", "random" to "AI: 무작위", "aggressive" to "AI: 공격형",
+        "tactical" to "AI: 전술형 (변화기·교체)",
         "story_leader" to "AI: 관장형 (교체 안 함)", "noop" to "AI: 테스트 (첫 기술만)")
     private val clauseTips = mapOf(
         "species" to "같은 종류(도감 번호)의 포켓몬을 2마리 이상 데리고 도전할 수 없습니다.",

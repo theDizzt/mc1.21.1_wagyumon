@@ -25,7 +25,7 @@ data class TrainerBehavior(
 data class TrainerDefinition(
     var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
     var skinPlayer: String = "", var skill: Int = 2,
-    /** [03] battle AI: default (Cobblemon, uses [skill]) | random | aggressive | story_leader | noop. See TrainerBattleAi. */
+    /** [03] battle AI: default (Cobblemon, uses [skill]) | random | aggressive | tactical | story_leader | noop. See TrainerBattleAi. */
     var ai: String = "default",
     /** File skin ID in `trainer_skins/` (takes priority over skinPlayer); skinModel is default (4px arms) or slim (3px). */
     var skinFile: String = "", var skinModel: String = "default",

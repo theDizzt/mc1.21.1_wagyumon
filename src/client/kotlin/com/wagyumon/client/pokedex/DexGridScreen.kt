@@ -251,7 +251,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         val multi = fsel != null && progress(fsel) != PokedexEntryProgress.UNREGISTERED && formsOf(fsel).size > 1
         formButton.visible = multi
         formButton.active = multi
-        if (multi && fsel != null) {
+        if (multi) {
             formButton.label = "◆ 폼: " + DexData.formLabel(currentForm(fsel)) + "  (${formIndex + 1}/${forms.size})"
             g.pose().pushPose()
             g.pose().translate(0f, 0f, 500f) // 큰 모델보다 앞
