@@ -339,7 +339,8 @@
         }
       ],
       "properties": {
-        "legacyZone": 15
+        "legacyZone": 15,
+        "mapWaterHalf": "around"
       }
     },
     {

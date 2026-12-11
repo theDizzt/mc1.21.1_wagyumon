@@ -76,6 +76,9 @@ class RegionSpawnFormatTest {
         assertTrue(fails("""{"pokemon": "pidgey", "habitat": "sky", "weight": 1}""").contains("habitat"))
         assertTrue(fails("""{"pokemon": "pidgey", "weight": 0}""").contains("weight"))
         assertTrue(fails("""{"pokemon": "pidgey", "weight": 1, "level": "high"}""").contains("level"))
+        assertTrue(fails("""{"pokemon": "pidgey", "weight": 1, "level": "0-5"}""").contains("1~100"))
+        assertTrue(fails("""{"pokemon": "pidgey", "weight": 1, "level": "90-120"}""").contains("1~100"))
+        assertTrue(fails("""{"pokemon": "pidgey", "weight": 1, "level": "9-3"}""").contains("최소값"))
         assertTrue(fails("""{"pokemon": "pidgey", "weight": 1, "habitat": "land", "spawnablePositionType": "surface"}""").contains("하나만"))
         assertTrue(fails("""{"pokemon": "a", "weight": 1, "id": "x"}, {"pokemon": "b", "weight": 1, "id": "x"}""").contains("id"))
     }

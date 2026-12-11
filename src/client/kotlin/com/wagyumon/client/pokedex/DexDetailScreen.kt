@@ -198,8 +198,9 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         // 옅은 큰 이름 + 강조 막대 + 이름
         DexDraw.scaled(g, font, DexDraw.bold(name), -6f, 2f, 6f, 0x0E000000)
         // 이름 위: "◭339 · 기본" (회화 도감은 도감 마크, 전국 도감은 #)
-        val sub = row.mark.ifEmpty { "#" } + DexData.pad(row.number) + if (known) " · " + formLabel(form) else ""
-        g.drawString(font, DexDraw.bold(sub), 24, 12, if (row.appendix) 0xFFC9A100.toInt() else 0xFF9AA0A8.toInt(), false)
+        val sub = DexDraw.bold(row.mark.ifEmpty { "#" }).copy().append(DexDraw.number(DexData.pad(row.number)))
+            .append(DexDraw.bold(if (known) " · " + formLabel(form) else ""))
+        g.drawString(font, sub, 24, 12, if (row.appendix) 0xFFC9A100.toInt() else 0xFF9AA0A8.toInt(), false)
         val status = when (progress) { PokedexEntryProgress.OWNED -> "● 포획"; PokedexEntryProgress.SEEN -> "○ 발견"; else -> "미발견" }
         g.drawString(font, status, leftW() - 20 - font.width(status), 12, 0xFF9AA0A8.toInt(), false)
         DexDraw.fillSplit(g, 14, 24, 18, 48, accent, accent2)

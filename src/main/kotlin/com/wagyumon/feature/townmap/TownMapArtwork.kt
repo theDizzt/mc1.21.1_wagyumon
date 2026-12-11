@@ -169,7 +169,9 @@ object TownMapArtwork {
 
     /**
      * `mapType: sea` makes the whole area water. `properties.mapWaterHalf` (`north`/`south`/`west`/`east`)
-     * makes only that half of the area water, for zones that are half shore and half sea.
+     * makes only that half of the area water, for zones that are half shore and half sea. `around` keeps only
+     * the middle as land (`properties.mapLandSize`, 0.1~0.9 of each side, default 0.4) with sea all round it,
+     * for a place built out in the sea such as a stadium; roads to it cross the water as a bridge.
      */
     private fun parts(region: RegionDefinition, kind: MapKind, paths: List<Path2D>): Parts {
         val whole = Area().apply { paths.forEach { add(Area(it)) } }
@@ -182,6 +184,14 @@ object TownMapArtwork {
             "south" -> Rectangle2D.Double(b.x, b.centerY, b.width, b.height / 2)
             "west" -> Rectangle2D.Double(b.x, b.y, b.width / 2, b.height)
             "east" -> Rectangle2D.Double(b.centerX, b.y, b.width / 2, b.height)
+            "around" -> {
+                val size = region.properties.get("mapLandSize")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.4
+                require(size in 0.1..0.9) { "${region.id}: mapLandSize 는 0.1~0.9" }
+                val core = Rectangle2D.Double(b.centerX - b.width * size / 2, b.centerY - b.height * size / 2,
+                    b.width * size, b.height * size)
+                val land = Area(core).apply { intersect(whole) }
+                return Parts(land, Area(whole).apply { subtract(land) })
+            }
             else -> error("${region.id}: 알 수 없는 mapWaterHalf: $half")
         }
         val water = Area(rect).apply { intersect(whole) }
@@ -225,6 +235,9 @@ object TownMapArtwork {
         // A gate across the strait (or any water) is a bridge: its stretch of road stays land.
         links.forEach { link -> link.gate?.let { gate ->
             land.add(Area(BasicStroke(3f).createStrokedShape(link.path)).apply { intersect(grown(gate, 10f)) })
+        } }
+        links.forEach { link -> link.bridge?.let { ring ->
+            land.add(Area(BasicStroke(3f).createStrokedShape(link.path)).apply { intersect(ring) })
         } }
         val seaRoute = water
 
@@ -277,8 +290,14 @@ object TownMapArtwork {
         return canvas
     }
 
-    /** A road between two regions: [gate] is set when it runs through a 도로게이트 piece. */
-    private class Link(val path: Path2D, val clip: Area, val gate: Area?)
+    /**
+     * A road between two regions: [gate] is set when it runs through a 도로게이트 piece, [bridge] is the
+     * sea ring of a `mapWaterHalf: around` end that the road crosses.
+     */
+    private class Link(val path: Path2D, val clip: Area, val gate: Area?, val bridge: Area? = null)
+
+    private fun ringed(region: RegionDefinition) =
+        region.properties.get("mapWaterHalf")?.takeIf { it.isJsonPrimitive }?.asString == "around"
 
     /** Road-gate pieces only join the regions on either side; they are not places of their own. */
     private fun isGate(region: RegionDefinition): Boolean {
@@ -335,7 +354,10 @@ object TownMapArtwork {
             val road = Path2D.Double().apply {
                 moveTo(ca.centerX, ca.centerY); lineTo(cb.centerX, ca.centerY); lineTo(cb.centerX, cb.centerY)
             }
-            result += Link(road, grown(Area(area(a)).apply { add(area(b)) }, 8f), null)
+            val ring = listOf(a, b).filter { ringed(it) }
+            val bridge = if (ring.isEmpty()) null else Area().apply { ring.forEach { add(parts.getValue(it).water) } }
+            val clip = grown(Area(area(a)).apply { add(area(b)) }, 8f).apply { bridge?.let { add(it) } }
+            result += Link(road, clip, null, bridge)
         } }
         return result
     }

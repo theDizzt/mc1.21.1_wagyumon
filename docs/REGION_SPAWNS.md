@@ -48,7 +48,13 @@ GUI의 **전역 차단** 또는 `/wm spawn edit blockDefaultSpawns true`로 저�
 | `replaceDefault` | `true`(기본): 이 영역 안에서는 이 목록의 포켓몬만 스폰. Cobblemon·애드온 모드의 기본 야생 스폰은 막음.<br>`false`: 기본 스폰은 그대로 두고 이 목록을 더함 |
 | `spawns` | 스폰 항목 목록 |
 
-영역이 겹치면 **스폰 목록이 있는 영역 중 우선순위(`priority`)가 가장 높은 영역** 하나만 적용됩니다. 예를 들어 마을 안 시설 영역에 목록이 없으면 마을의 목록을 따릅니다.
+영역이 겹치면 **스폰 목록이 있는 영역 중 하나만** 적용됩니다(목록을 합치지 않음). 예를 들어 마을 안 시설 영역에 목록이 없으면 마을의 목록을 따릅니다. 고르는 순서:
+
+1. 우선순위(`priority`)가 높은 영역
+2. 우선순위가 같으면 **더 작은 영역** (큰 영역 안에 만든 작은 구역이 그 자리를 덮음)
+3. 크기까지 같으면 영역 ID 사전순
+
+판정은 포켓몬이 생길 블록 위치 기준입니다. 우선순위가 같아 크기로 정해진 겹침은 리로드할 때 서버 로그에 경고로 남고, `/wm spawn overlaps`로 겹치는 영역 쌍과 적용되는 쪽을 볼 수 있습니다. 다른 기능(제목·음악·날씨)의 영역 순서는 바뀌지 않습니다(우선순위 → ID).
 
 ## 스폰 항목
 
@@ -57,7 +63,7 @@ GUI의 **전역 차단** 또는 `/wm spawn edit blockDefaultSpawns true`로 저�
 | `pokemon` | ✔ | 포켓몬과 속성. Cobblemon 형식 그대로 (예: `"vulpix alolan"`, `"floette flower=red"`) |
 | `weight` | ✔ | 같은 등급(`bucket`) 안에서의 상대 확률. 0보다 큰 수 |
 | `habitat` | | 서식지. 생략하면 `land` |
-| `level` | | `"5"` 또는 `"3-7"` |
+| `level` | | `"5"` 또는 `"3-7"`. 1~100, 최소 ≤ 최대 (어기면 파일 전체를 거부하고 기존 설정 유지). 폼마다 다르게 하려면 폼별 항목을 따로 둠 (`"vulpix"` 3-7, `"vulpix alolan"` 20-25) |
 | `bucket` | | 희귀도 등급: `common`(기본) / `uncommon` / `rare` / `ultra-rare` / `boss` |
 | `condition` / `anticondition` | | Cobblemon 스폰 조건 (시간대 `timeRange`, 날씨 `isRaining`, 밝기, 바이옴 등) |
 | `weather` | | 이 날씨일 때만 스폰. 예: `"sandstorm"`, `["rain", "thunder"]`. 영역 날씨([날씨 문서](REGION_WEATHER.md)) 기준, 영역 날씨가 없으면 월드 날씨(`clear`/`rain`/`thunder`) |
@@ -149,7 +155,8 @@ Cobblemon의 지면 후보로 추첨·시간·날씨·밝기 등의 조건을 �
 | 명령 | 설명 |
 |---|---|
 | `/wm spawn reload` | `region_spawns.json` 다시 불러오기 |
-| `/wm spawn here` | 지금 서 있는 곳에 적용되는 영역과 스폰 목록 |
+| `/wm spawn here` | 지금 서 있는 곳의 **실제 적용 목록**: 겹친 영역과 적용 이유, 서식지별 항목·레벨, 지금 날씨·시간에서의 확률(%), 지금 안 나오는 항목과 이유, 후보가 없는 희귀 등급 |
+| `/wm spawn overlaps` | 범위가 겹치는 스폰 영역 쌍과 겹친 자리에서 적용되는 영역 (외곽 상자 기준) |
 | `/wm spawn list` | 스폰 목록이 있는 영역 전체 |
 
 `/wm reload` 도 함께 다시 불러옵니다.

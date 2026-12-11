@@ -167,17 +167,17 @@ object BattleHud {
         val bigY = barY + (barH - 8 * bigScale) / 2f
         val smallY = bigY + 7 * (bigScale - smallScale)
         if (flatHealth) {
-            val number = bold("${ceil(health).toInt()}")
+            val number = digits("${ceil(health).toInt()}")
             val numberScale = minOf(bigScale, (barW * 0.30f - 5) / BattleTheme.textWidth(number, 1f).coerceAtLeast(1f))
             BattleTheme.text(g, number, barX + 3f, bigY, numberScale, 0x101F24, opacity, shadow = false)
             // 최대 체력은 현재 체력 바로 뒤에 붙인다.
             val maxX = barX + 3f + BattleTheme.textWidth(number, numberScale) + 0.5f
             val maxY = bigY + 7 * (numberScale - smallScale) // 현재 체력과 아랫선 정렬
-            BattleTheme.text(g, bold("/$maxHealth"), maxX, maxY, smallScale, 0x5B7069, opacity, shadow = false)
+            BattleTheme.text(g, digits("/$maxHealth"), maxX, maxY, smallScale, 0x5B7069, opacity, shadow = false)
         } else {
-            val pct = bold("%")
+            val pct = digits("%")
             BattleTheme.text(g, pct, right, smallY, smallScale, 0x101F24, opacity, right = true, shadow = false)
-            BattleTheme.text(g, bold("${ceil(ratio * 100f).toInt()}"), right - BattleTheme.textWidth(pct, smallScale), bigY,
+            BattleTheme.text(g, digits("${ceil(ratio * 100f).toInt()}"), right - BattleTheme.textWidth(pct, smallScale), bigY,
                 bigScale, 0x101F24, opacity, right = true, shadow = false)
         }
 
@@ -185,6 +185,10 @@ object BattleHud {
         BattleTheme.sparkles(g, b.ix, b.py - 3, b.iw, 4, if (player) 0 else 50, accent, opacity)
         pose.popPose()
     }
+
+    /** 체력바 숫자 (K리그 베이직). */
+    private fun digits(text: String): Component =
+        Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.NUMBER) }
 
     /** 굵은 Wagyumon 글꼴 (wght 900). */
     private fun bold(text: String): Component =

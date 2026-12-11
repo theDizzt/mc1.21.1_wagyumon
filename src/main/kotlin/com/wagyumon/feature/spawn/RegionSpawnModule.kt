@@ -40,7 +40,9 @@ import java.util.IdentityHashMap
 object RegionSpawnModule : WagyumonModule {
     override val id = "region_spawns"
 
-    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int)
+    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int,
+                        /** Cobblemon JSON of each detail (same order), for the admin view: level, timeRange. */
+                        val raw: List<JsonObject> = emptyList())
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true)
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
@@ -83,6 +85,10 @@ object RegionSpawnModule : WagyumonModule {
         }
         snapshot = next
         spawnRegions = emptyList<RegionDefinition>() to emptyList()
+        overlaps().filter { it.tie }.forEach {
+            Wagyumon.LOGGER.warn("region_spawns: {} 와 {} 의 범위가 겹치고 우선순위({})가 같습니다. 더 작은 영역 {} 의 스폰을 씁니다.",
+                it.winner.id, it.loser.id, it.winner.priority, it.winner.id)
+        }
         root?.let { DexHabitats.update(server, it, next.enabled) }
         val known = RegionModule.definitions().map { it.id }.toSet()
         val unknown = next.tables.keys - known
@@ -127,27 +133,84 @@ object RegionSpawnModule : WagyumonModule {
             val weather = IdentityHashMap<SpawnDetail, Set<WeatherType>>()
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             val air = details.filterIndexed { index, _ -> raw.spawns[index].air }.toSet()
-            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds)
+            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds,
+                raw.spawns.map { it.json })
         }
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns)
     }
 
-    /** 이 위치에 적용되는 표: 표가 있는 영역 중 우선순위가 가장 높은 것. */
-    private fun tableAt(position: SpawnablePosition): Table? {
-        val current = snapshot
-        if (!current.enabled || current.tables.isEmpty()) return null
+    // ------------------------------------------------------------------ 겹친 영역의 적용 순서
+
+    /**
+     * 스폰 표가 있는 영역의 적용 순서. 한 위치에 여러 영역이 겹치면 앞의 것 하나만 적용된다 (표를 합치지 않음).
+     * 1. 우선순위(`priority`)가 높은 영역
+     * 2. 같으면 더 작은 영역 (큰 영역 안의 작은 구역이 그 자리를 덮어씀)
+     * 3. 그래도 같으면 영역 ID 사전순
+     */
+    private val spawnOrder: Comparator<RegionDefinition> =
+        compareByDescending<RegionDefinition> { it.priority }.thenBy { size(it) }.thenBy { it.id }
+
+    /** 영역 크기: 모양별 바닥 넓이 × 높이의 합 (겹친 모양은 중복 계산, 순서 결정용). */
+    private fun size(region: RegionDefinition): Double = region.shapes.sumOf { shape ->
+        if (shape.type == "cuboid" && shape.min.size == 3 && shape.max.size == 3)
+            (shape.max[0] - shape.min[0]) * (shape.max[1] - shape.min[1]) * (shape.max[2] - shape.min[2])
+        else {
+            val pts = shape.points
+            val area = kotlin.math.abs(pts.indices.sumOf { i -> val a = pts[i]; val b = pts[(i + 1) % pts.size]; a[0] * b[1] - b[0] * a[1] }) / 2.0
+            area * (shape.maxY - shape.minY)
+        }
+    }
+
+    /** 표가 있는 활성 영역, 적용 순서대로. */
+    private fun orderedSpawnRegions(current: Snapshot): List<RegionDefinition> {
         val all = RegionModule.definitions()
         var cached = spawnRegions
         if (cached.first !== all) {
-            cached = all to all.filter { it.id in current.tables }
+            cached = all to all.filter { it.id in current.tables }.sortedWith(spawnOrder)
             spawnRegions = cached
         }
-        if (cached.second.isEmpty()) return null
-        val dimension = position.world.dimension().location().toString()
+        return cached.second
+    }
+
+    /** 블록 [x],[y],[z] 에 서 있는 포켓몬 크기로 본, 이 위치를 덮는 스폰 영역들 (적용 순서, 첫 번째가 적용됨). */
+    private fun spawnRegionsAt(current: Snapshot, dimension: String, x: Int, y: Int, z: Int): List<RegionDefinition> {
+        val box = net.minecraft.world.phys.AABB(x + 0.2, y.toDouble(), z + 0.2, x + 0.8, y + 1.8, z + 0.8)
+        return orderedSpawnRegions(current).filter { it.contains(dimension, x + 0.5, y.toDouble(), z + 0.5, box) }
+    }
+
+    /** 이 위치에 적용되는 표: [spawnOrder] 로 첫 번째 영역의 표. */
+    private fun tableAt(position: SpawnablePosition): Table? {
+        val current = snapshot
+        if (!current.enabled || current.tables.isEmpty()) return null
+        if (orderedSpawnRegions(current).isEmpty()) return null
         val pos = position.position
-        val box = net.minecraft.world.phys.AABB(pos.x + 0.2, pos.y.toDouble(), pos.z + 0.2, pos.x + 0.8, pos.y + 1.8, pos.z + 0.8)
-        val region = cached.second.firstOrNull { it.contains(dimension, pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, box) }
+        val region = spawnRegionsAt(current, position.world.dimension().location().toString(), pos.x, pos.y, pos.z).firstOrNull()
         return region?.let { current.tables[it.id] }
+    }
+
+    /** 범위(외곽 상자 기준)가 겹치는 스폰 영역 쌍. [tie]: 우선순위가 같아 크기로 정해진 경우. */
+    internal class Overlap(val winner: RegionDefinition, val loser: RegionDefinition, val tie: Boolean)
+
+    private fun bounds(region: RegionDefinition): net.minecraft.world.phys.AABB? = region.shapes.mapNotNull { shape ->
+        if (shape.type == "cuboid" && shape.min.size == 3 && shape.max.size == 3)
+            net.minecraft.world.phys.AABB(shape.min[0], shape.min[1], shape.min[2], shape.max[0], shape.max[1], shape.max[2])
+        else if (shape.points.isNotEmpty())
+            net.minecraft.world.phys.AABB(shape.points.minOf { it[0] }, shape.minY, shape.points.minOf { it[1] },
+                shape.points.maxOf { it[0] }, shape.maxY, shape.points.maxOf { it[1] })
+        else null
+    }.reduceOrNull { a, b -> a.minmax(b) }
+
+    internal fun overlaps(): List<Overlap> {
+        val current = snapshot
+        val regions = RegionModule.definitions().filter { it.id in current.tables }.sortedWith(spawnOrder)
+        val boxes = regions.associateWith { bounds(it) }
+        val result = mutableListOf<Overlap>()
+        for (i in regions.indices) for (j in i + 1 until regions.size) {
+            val a = regions[i]; val b = regions[j]
+            val boxA = boxes[a] ?: continue; val boxB = boxes[b] ?: continue
+            if (a.dimension == b.dimension && boxA.intersects(boxB)) result += Overlap(a, b, a.priority == b.priority)
+        }
+        return result
     }
 
     /** 영역 날씨, 없으면 월드 날씨 (맑음/비/뇌우). */
@@ -242,28 +305,103 @@ object RegionSpawnModule : WagyumonModule {
                 }
                 1
             })
-            .then(Commands.literal("here").executes { ctx ->
-                val player = ctx.source.playerOrException
-                val current = snapshot
-                val dimension = player.serverLevel().dimension().location().toString()
-                val region = RegionModule.regionsAt(dimension, player.x, player.y, player.z).firstOrNull { it.id in current.tables }
-                val table = region?.let { current.tables[it.id] }
-                if (table == null) {
-                    Messages.success(ctx.source, if (current.enabled && current.blockDefaultSpawns)
-                        "이곳에는 영역 스폰 설정이 없습니다. 야생 자연 스폰이 차단됩니다."
-                        else "이곳에는 적용 중인 영역 스폰 설정이 없습니다. Cobblemon 기본 스폰을 따릅니다.")
-                } else {
-                    Messages.success(ctx.source, populationStatus(table.regionId))
-                    Messages.success(ctx.source, "${region.name} (${table.regionId})${if (current.enabled) "" else " [비활성]"}: " +
-                        if (!current.enabled) "Cobblemon 기본 스폰을 따릅니다." else if (current.blockDefaultSpawns || table.replaceDefault) "이 영역 목록만 스폰" else "기본 스폰 + 이 영역 목록")
-                    table.details.forEach { detail ->
-                        val habitat = detail.spawnablePositionType.name
-                        val level = (detail as? PokemonSpawnDetail)?.levelRange?.let { "Lv.${it.first}-${it.last}" } ?: ""
-                        val weather = table.weather[detail]?.joinToString("/") { it.label }?.let { ", 날씨 $it" } ?: ""
-                        Messages.success(ctx.source, "· ${detail.getName().string} $level [$habitat, ${detail.bucket}, 가중치 ${detail.weight}$weather]")
-                    }
+            .then(Commands.literal("overlaps").executes { ctx ->
+                val list = overlaps()
+                if (list.isEmpty()) { Messages.success(ctx.source, "범위가 겹치는 스폰 영역이 없습니다."); return@executes 1 }
+                Messages.success(ctx.source, "범위가 겹치는 스폰 영역 ${list.size}쌍 (겹친 자리에서는 앞쪽 영역의 목록만 씁니다. 외곽 상자 기준이라 다각형은 실제로 안 겹칠 수 있음)")
+                list.forEach {
+                    val why = if (it.tie) "우선순위 ${it.winner.priority} 같음 → 더 작은 영역" else "우선순위 ${it.winner.priority} > ${it.loser.priority}"
+                    Messages.success(ctx.source, "· ${it.winner.name} (${it.winner.id}) 적용 > ${it.loser.name} (${it.loser.id}) [$why]")
                 }
                 1
-            }))
+            })
+            .then(Commands.literal("here").executes { ctx -> here(ctx.source); 1 }))
+    }
+
+    private val HABITAT_NAMES = mapOf("grounded" to "땅 위 (육상·공중)", "submerged" to "물속", "surface" to "수면",
+        "seafloor" to "물 바닥", "lavafloor" to "용암 바닥")
+
+    /**
+     * 관리자가 선 자리의 실제 적용 목록: 겹친 영역과 적용 이유, 서식지별 항목과 지금 조건(날씨·시간)에서의 확률.
+     * 확률은 영역 표 안에서의 값이며 빛·하늘·가중치 배율 같은 Cobblemon 세부 조건과 생성 제한은 반영하지 않는다.
+     */
+    private fun here(source: CommandSourceStack) {
+        val player = source.playerOrException
+        val current = snapshot
+        val level = player.serverLevel()
+        val dimension = level.dimension().location().toString()
+        val pos = player.blockPosition()
+        val all = RegionModule.regionsAt(dimension, player.x, player.y, player.z)
+        val spawning = spawnRegionsAt(current, dimension, pos.x, pos.y, pos.z)
+        if (all.isNotEmpty()) Messages.success(source, "이 자리의 영역: " + all.joinToString(" / ") {
+            "${it.name} (${it.id}, 우선순위 ${it.priority}${if (it.id in current.tables) ", 스폰 표" else ""})"
+        })
+        val region = spawning.firstOrNull()
+        val table = region?.let { current.tables[it.id] }
+        if (region == null || table == null) {
+            Messages.success(source, when {
+                !current.enabled -> "영역 스폰이 꺼져 있습니다. Cobblemon 기본 스폰을 따릅니다."
+                current.blockDefaultSpawns -> "이곳에는 영역 스폰 설정이 없습니다. 야생 자연 스폰이 차단됩니다."
+                else -> "이곳에는 적용 중인 영역 스폰 설정이 없습니다. Cobblemon 기본 스폰을 따릅니다."
+            })
+            return
+        }
+        if (spawning.size > 1) {
+            val next = spawning[1]
+            val why = if (next.priority == region.priority) "우선순위 ${region.priority} 같음 → 더 작은 영역" else "우선순위가 가장 높음"
+            Messages.success(source, "적용: ${region.name} (${region.id}) — $why. 겹친 " +
+                spawning.drop(1).joinToString(", ") { it.id } + " 의 목록은 이 자리에서 쓰지 않습니다.")
+        }
+        Messages.success(source, populationStatus(table.regionId))
+        Messages.success(source, "${region.name} (${table.regionId})${if (current.enabled) "" else " [비활성]"}: " +
+            if (!current.enabled) "Cobblemon 기본 스폰을 따릅니다." else if (current.blockDefaultSpawns || table.replaceDefault) "이 영역 목록만 스폰" else "기본 스폰 + 이 영역 목록")
+
+        val weather = RegionWeatherModule.weatherAt(dimension, player.x, player.y, player.z) ?: when {
+            level.isThundering -> WeatherType.THUNDER
+            level.isRaining -> WeatherType.RAIN
+            else -> WeatherType.CLEAR
+        }
+        val time = Math.floorMod(level.dayTime, 24000L).toInt()
+        Messages.success(source, "지금: 날씨 ${weather.label}, 시각 $time 틱. 확률은 이 표 안에서의 값입니다 (빛·하늘·가중치 배율 등 세부 조건 미반영).")
+        val chances = table.bucketChances
+        if (chances == null) Messages.success(source, "희귀도 확률 미지정: 등급은 Cobblemon 기본 추첨, 아래 %는 같은 등급 안의 비율입니다.")
+
+        class Row(val detail: SpawnDetail, val raw: JsonObject?, val blocked: String?)
+        val rows = table.details.mapIndexed { i, detail ->
+            val raw = table.raw.getOrNull(i)
+            val needWeather = table.weather[detail]
+            val timeName = raw?.getAsJsonObject("condition")?.get("timeRange")?.takeIf { it.isJsonPrimitive }?.asString
+            val timeOk = timeName == null || com.cobblemon.mod.common.api.spawning.TimeRange.timeRanges[timeName]?.contains(time) ?: true
+            val blocked = when {
+                needWeather != null && weather !in needWeather -> "지금 날씨에 안 나옴 (${needWeather.joinToString("/") { it.label }})"
+                !timeOk -> "지금 시간에 안 나옴 ($timeName)"
+                else -> null
+            }
+            Row(detail, raw, blocked)
+        }
+        rows.groupBy { it.detail.spawnablePositionType.name }.forEach { (type, group) ->
+            Messages.success(source, "[${HABITAT_NAMES[type] ?: type}]")
+            val live = group.filter { it.blocked == null }
+            val bucketWeight = live.groupBy { it.detail.bucket }.mapValues { (_, list) -> list.sumOf { it.detail.weight.toDouble() } }
+            if (chances != null) {
+                val empty = chances.filter { (bucket, chance) -> chance > 0.0 && bucket !in bucketWeight }
+                if (empty.isNotEmpty()) Messages.success(source, "  ! 이 서식지에 후보가 없는 등급: " +
+                    empty.entries.joinToString { "${it.key} ${"%.1f".format(it.value)}%" } + " → 그만큼은 생성되지 않음")
+            }
+            group.forEach { row ->
+                val d = row.detail
+                val levelText = row.raw?.get("level")?.asString?.let { "Lv.$it" }
+                    ?: (d as? PokemonSpawnDetail)?.levelRange?.let { "Lv.${it.first}-${it.last}" } ?: ""
+                val share = bucketWeight[d.bucket]?.takeIf { row.blocked == null && it > 0.0 }?.let { d.weight / it }
+                val odds = when {
+                    row.blocked != null -> row.blocked
+                    share == null -> "-"
+                    chances != null -> "%.2f%%".format((chances[d.bucket] ?: 0.0) * share)
+                    else -> "${d.bucket} 안에서 %.1f%%".format(share * 100.0)
+                }
+                val air = if (d in table.air) " 공중" else ""
+                Messages.success(source, "  · ${d.getName().string} $levelText [${d.bucket}, 가중치 ${d.weight}$air] → $odds")
+            }
+        }
     }
 }

@@ -11,7 +11,7 @@
 
 번호와 광고는 네 면에 표시됩니다. 화면은 어두운 곳에서도 밝게 표시되며,
 광고가 붙은 블록은 밝기 12의 빛을 냅니다. 셰이더의 블룸 효과는 셰이더 설정에 따라 다릅니다.
-번호는 `font/GFCRedSpirit-Black.ttf`에서 가져온 전용 `wagyumon:pole_number` 글꼴로 표시됩니다.
+번호는 `font/KLeagueDynamic-ExtraBold.ttf`에서 가져온 전용 `wagyumon:pole_number` 글꼴로, 머리글 "WILD ZONE"은 K리그 베이직 Medium(`wagyumon:number`)으로 표시됩니다.
 
 ## 설치와 철거
 

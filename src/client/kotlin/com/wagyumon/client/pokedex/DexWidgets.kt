@@ -79,6 +79,9 @@ class DexButton(
 object DexDraw {
     fun bold(text: String): Component = Component.literal(text).withStyle { it.withFont(WagyumonFonts.BOLD) }
 
+    /** 도감 번호 글꼴 (K리그 베이직, 고해상도라 확대해도 선명). */
+    fun number(text: String): Component = Component.literal(text).withStyle { it.withFont(WagyumonFonts.NUMBER) }
+
     /** 확대용 고해상도 굵은 글씨 (폭은 [bold] 와 같다). */
     fun big(text: String): Component = Component.literal(text).withStyle { it.withFont(WagyumonFonts.BOLD_LARGE) }
 
@@ -202,8 +205,8 @@ object DexDraw {
      * (확대해도 테두리가 같이 굵어지지 않는다). 크게 그릴 땐 고해상도 글꼴을 쓴다.
      */
     fun outlined(g: GuiGraphics, font: Font, text: String, x: Float, y: Float, scale: Float, fill: Int, outline: Int,
-                 thickness: Float = if (scale >= 1.5f) 1.4f else 0.9f) {
-        val c = if (scale >= 1.5f) big(text) else bold(text)
+                 thickness: Float = if (scale >= 1.5f) 1.4f else 0.9f, number: Boolean = false) {
+        val c = if (number) number(text) else if (scale >= 1.5f) big(text) else bold(text)
         val pose = g.pose()
         pose.pushPose()
         pose.translate(x, y, 0f)

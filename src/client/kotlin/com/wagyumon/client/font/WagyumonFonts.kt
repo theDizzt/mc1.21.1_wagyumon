@@ -37,7 +37,14 @@ object WagyumonFonts {
     @JvmField
     val BOLD_LARGE: ResourceLocation = Wagyumon.id("bold_large")
 
-    /** 지역 타이틀·시작 화면용 장식 글꼴 (학교안심 엣지, scripts/make_title_font.py) */
+    /**
+     * 숫자·영문 표시용 (K리그 베이직 Medium, Latin·숫자만 잘라 넣음): 트레이너 카드 등번호, 전투 체력 숫자,
+     * 도감 번호, 폴사인 "WILD ZONE". 없는 글자는 Wagyumon Sans 굵게. oversample 12 라 크게 키워도 선명하다.
+     */
+    @JvmField
+    val NUMBER: ResourceLocation = Wagyumon.id("number")
+
+    /** 지역 진입 타이틀 글꼴 (K리그 다이나믹 ExtraBold). 폴사인 숫자(pole_number)도 같은 글꼴. */
     @JvmField
     val TITLE: ResourceLocation = Wagyumon.id("title")
 

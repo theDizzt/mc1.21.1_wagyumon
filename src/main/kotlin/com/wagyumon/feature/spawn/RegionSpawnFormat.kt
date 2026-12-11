@@ -88,6 +88,12 @@ object RegionSpawnFormat {
         return Parsed(enabled, tables, block)
     }
 
+    /** "5" → 5..5, "3-7" → 3..7 (형식은 호출 전에 검사). */
+    fun levelRange(value: String): Pair<Int, Int> {
+        val parts = value.split('-').map { it.toInt() }
+        return parts.first() to parts.last()
+    }
+
     private fun height(value: String): Int = value.toIntOrNull()?.also {
         require(it in 2..128) { "공중 높이는 2~128 정수여야 합니다" }
     } ?: throw IllegalArgumentException("공중 높이는 정수여야 합니다")
@@ -132,6 +138,9 @@ object RegionSpawnFormat {
         require(weight != null && weight.isFinite() && weight > 0f) { "$where: weight 는 0보다 큰 숫자여야 합니다" }
         out.get("level")?.let { level ->
             require(Regex("\\d{1,3}(-\\d{1,3})?").matches(level.asString)) { "$where: level 은 \"5\" 또는 \"3-7\" 형식이어야 합니다" }
+            val (min, max) = levelRange(level.asString)
+            require(min in 1..100 && max in 1..100) { "$where: level 은 1~100 사이여야 합니다 (${level.asString})" }
+            require(min <= max) { "$where: level 최소값이 최대값보다 큽니다 (${level.asString})" }
         }
         return out
     }

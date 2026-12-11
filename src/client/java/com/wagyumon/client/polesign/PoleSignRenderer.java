@@ -10,13 +10,14 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /** All four faces use the same image and world clock, with no per-tick network traffic. */
 public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlockEntity> {
     private static final ResourceLocation NUMBER_FONT = ResourceLocation.fromNamespaceAndPath("wagyumon", "pole_number");
+    /** "WILD ZONE" header: K League Basic (wagyumon:number). */
+    private static final ResourceLocation TITLE_FONT = ResourceLocation.fromNamespaceAndPath("wagyumon", "number");
     private final Font font;
     public PoleSignRenderer(BlockEntityRendererProvider.Context context) { font = context.getFont(); }
 
@@ -62,7 +63,7 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             VertexConsumer panel = buffers.getBuffer(RenderType.debugQuads());
             solid(panel, pose, -0.49F, 4.01F, 0.49F, 4.99F, 0.0005F, 0);
             numberFrame(panel, pose);
-            Component title = Component.literal("WILD ZONE").withStyle(ChatFormatting.BOLD);
+            Component title = Component.literal("WILD ZONE").withStyle(style -> style.withFont(TITLE_FONT));
             float titleScale = Math.min(0.019F, 0.90F / Math.max(1, font.width(title)));
             text(pose, buffers, title, 4.91F, titleScale);
             Component number = Component.literal(sign.number()).withStyle(style -> style.withFont(NUMBER_FONT));

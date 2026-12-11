@@ -4,13 +4,17 @@ import com.cobblemon.mod.common.api.pokedex.PokedexEntryProgress
 import com.cobblemon.mod.common.api.types.ElementalType
 import com.cobblemon.mod.common.api.types.ElementalTypes
 import com.cobblemon.mod.common.entity.PoseType
+import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.math.Axis
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.Renderable
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.joml.Quaternionf
 import org.lwjgl.glfw.GLFW
+import org.lwjgl.opengl.GL11
 
 /**
  * 와규몬 도감 (단축키 Y). 왼쪽: 고른 포켓몬 이름 + 한 줄 5칸 그리드(휠 스크롤), 오른쪽: 첫 번째 타입 색 띠 위의 큰 모델.
@@ -219,7 +223,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.render(g, mouseX, mouseY, partialTick)
+        // super.render 대신 배경 → 내용 → 버튼 순서: 큰 모델이 버튼 위로 그려지지 않게 버튼은 모델 다음에 그린다.
+        renderBackground(g, mouseX, mouseY, partialTick)
         val ticks = (minecraft?.player?.tickCount ?: 0) + partialTick
         val title = DexDraw.bold("POKÉDEX")
         g.drawString(font, title, (width - font.width(title)) / 2, 7, 0xFFB4B8C0.toInt(), false)
@@ -246,6 +251,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
 
         renderGrid(g, mouseX, mouseY, ticks)
         renderShowcase(g, ticks)
+        // renderables 는 private: 화면에 단 위젯(children)을 직접 그린다. 폼 버튼은 아래에서 따로 그린다.
+        children().forEach { if (it is Renderable && it !== formButton) it.render(g, mouseX, mouseY, partialTick) }
         // 폼 버튼 (만난 폼이 2개 이상일 때)
         val fsel = selected
         val multi = fsel != null && progress(fsel) != PokedexEntryProgress.UNREGISTERED && formsOf(fsel).size > 1
@@ -302,7 +309,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
             g.pose().pushPose()
             g.pose().translate(0f, 0f, 400f)
             DexDraw.outlined(g, font, DexData.pad(row.number), x + 4f, y + cell - 11f, 1f,
-                if (row.appendix) 0xFFFFE14D.toInt() else -1, 0xFF111111.toInt())
+                if (row.appendix) 0xFFFFE14D.toInt() else -1, 0xFF111111.toInt(), number = true)
             g.pose().popPose()
             if (row.entry.id == sel()?.entry?.id) selectedPos = x to y
             if (mouseX in x until x + cell && mouseY in y until y + cell && mouseY < bottom) g.fill(x, y, x + cell, y + cell, 0x30FFFFFF)
@@ -341,13 +348,16 @@ class DexGridScreen : Screen(Component.literal("도감")) {
             val q = DexDraw.bold("?")
             DexDraw.scaled(g, font, q, cx - font.width(q) * 3f, height * 0.4f, 6f, 0xCCFFFFFF.toInt())
         } else {
-            // 아래 타입 표기·버튼을 가리지 않게 그 위까지만 그린다.
-            g.enableScissor(leftW, 22, width, showcaseBottom()) // 위쪽 나가기 버튼도 가리지 않게
+            // 아래 타입 표기·버튼 줄 위까지만 그린다. 위쪽은 자르지 않는다 (번호·나가기 버튼은 모델 다음에 위로 그림).
+            g.enableScissor(leftW, 0, width, showcaseBottom())
             val fd = formData(row)
             DexModels.draw(g, row.species, row.entry.displayAspects + fd.aspects, "show:" + row.entry.id + "/" + fd.name, cx, height * 0.12f, box / 33f, 20f,
                 Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(yaw.toDouble()).toFloat(), 0f), PoseType.PROFILE,
                 p == PokedexEntryProgress.SEEN, ticks)
             g.disableScissor()
+            // 모델은 깊이가 커서 뒤에 그리는 번호·버튼을 가린다: 깊이를 비워 이후 UI가 항상 위에 오게.
+            g.flush()
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX)
         }
         val pose = g.pose()
         pose.pushPose()
@@ -355,7 +365,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         // 도감 번호: 화면 오른쪽 위에 크게, 흰 글씨 + 검은 테두리
         val no = DexData.pad(row.number)
         val scale = 4f
-        DexDraw.outlined(g, font, no, width - 12f - font.width(DexDraw.bold(no)) * scale, 26f, scale, -1, 0xFF111111.toInt())
+        DexDraw.outlined(g, font, no, width - 12f - font.width(DexDraw.number(no)) * scale, 26f, scale, -1, 0xFF111111.toInt(),
+            number = true)
         if (p != PokedexEntryProgress.UNREGISTERED) {
             val types = formData(row).types.toList()
             val widths = types.map { DexDraw.typeChipWidth(font, it) }

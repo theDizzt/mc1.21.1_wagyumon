@@ -336,10 +336,15 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private fun markerY(place: MapPlace) = top + (place.y * (contentH - 1) - panY).roundToInt()
     private fun onMap(x: Int, y: Int) = x in left - 8..left + mapWidth + 8 && y in top - 8..top + mapHeight + 8
 
-    /** 도로·와일드 존의 번호 ("와일드 존 3" → 3, "5번 도로" → 5). 번호가 없으면 null. */
+    /**
+     * 도로·와일드 존·수로의 번호 ("와일드 존 3" → 3, "5번 도로" → 5, "2번 수로" → 2). 번호가 없으면 null.
+     * 와일드 존은 지형으로 종류를 정하므로 바다가 많으면 바다로 분류된다: 이름이 "와일드 존 N"이면 종류와 관계없이 번호.
+     */
     private fun routeNumber(place: MapPlace): String? {
-        if (kindOf(place) != MapKind.ROUTE) return null
-        return WILD_NUMBER.find(place.name)?.groupValues?.get(1) ?: ANY_NUMBER.find(place.name)?.value
+        WILD_NUMBER.find(place.name)?.let { return it.groupValues[1] }
+        val kind = kindOf(place)
+        if (kind != MapKind.ROUTE && kind != MapKind.SEA) return null
+        return ANY_NUMBER.find(place.name)?.value
     }
 
     /** 이 축척에서 이름을 보일 종류: 마을·섬은 조금만 확대해도, 나머지는 크게 확대했을 때. */
