@@ -119,6 +119,8 @@ object TrainerModule : WagyumonModule {
                         var ai = TrainerBattleAi.create(t.ai, t.skill)
                         if (t.healItems > 0) ai = TrainerBattleAi.withHealing(ai ?: access.`wagyumon$getBattleAI`(),
                             BuiltInRegistries.ITEM.get(ResourceLocation.parse(t.healItem)), t.healItems, "bag" in t.rules.clauses)
+                        // [08] Outermost, so it can add a gimmick to whatever move the inner AI picked.
+                        if (t.gimmicks.isNotEmpty()) ai = TrainerBattleAi.withGimmicks(ai ?: access.`wagyumon$getBattleAI`(), t.gimmicks)
                         ai?.let { access.`wagyumon$setBattleAI`(it) }
                     } catch (e: Exception) {
                         Wagyumon.LOGGER.error("트레이너 {} 배틀 AI({}) 적용 실패, 기본 AI 사용", t.id, t.ai, e)

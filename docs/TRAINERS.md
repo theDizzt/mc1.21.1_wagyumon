@@ -209,7 +209,22 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 - 명령어: `/wm trainer edit ai <id> <값>`
 - 기본 유형 프리셋 중 체육관 관장은 `story_leader`, 악의 조직 단원은 `aggressive`를 씁니다(새로 설치되는 프리셋부터).
 - AI 적용에 실패하면 로그를 남기고 기본 AI로 배틀을 계속합니다.
-- 메가진화·테라스탈 같은 특수 기능은 아직 쓰지 않습니다. 단계별 계획은 [BATTLE_AI.md](BATTLE_AI.md) 참고.
+- 메가진화·테라스탈 같은 특수 기능은 아래 `gimmicks`로 켭니다. 단계별 계획은 [BATTLE_AI.md](BATTLE_AI.md) 참고.
+
+#### 특수 배틀 기능 (`gimmicks`) — [08]
+트레이너가 쓸 수 있는 기능 목록입니다. 비어 있으면(기본) 아무것도 쓰지 않습니다. 어느 AI 유형과도 함께 쓰며, AI가 고른 기술에 기능을 덧붙입니다.
+
+| 값 | 언제 쓰나 | 파티 포켓몬 조건 |
+|---|---|---|
+| `mega` | 쓸 수 있게 되면 바로 (울트라버스트 포함) | 메가스톤을 지님: `charizard held_item=mega_showdown:charizardite_x` |
+| `zmove` | Z기술로 바꿀 수 있는 공격기를 고른 첫 턴 | Z크리스탈을 지님 (`held_item=`) |
+| `max` | 에이스(파티 마지막 포켓몬) 또는 마지막 남은 포켓몬이 공격기를 고를 때 | `dmax_level=0~10`, 거다이맥스는 `gmax_factor=true` |
+| `terastal` | 에이스 또는 마지막 남은 포켓몬 | 테라 타입 `tera_type=fire` 등 (생략 시 종족 기본) |
+
+- 각 기능은 배틀당 1번. 실제로 쓸 수 있는지는 Showdown(Mega Showdown)이 판단하며, 조건이 안 맞거나 Cobblemon이 거부할 응답이면 그냥 기술만 씁니다.
+- 테라스탈 금지(`no_tera`) 규칙이면 테라스탈은 쓰지 못합니다. 플레이어 쪽 키 아이템(메가링 등) 제한은 NPC에 적용되지 않습니다.
+- 편집기: 배틀 탭의 **메가진화/Z기술/다이맥스/테라스탈: 사용·안 씀** 버튼.
+- 명령어: `/wm trainer edit gimmicks <id> mega,terastal` (`-` = 모두 끔)
 
 #### 회복 아이템 사용 (`healItems`, `healItem`)
 

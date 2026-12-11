@@ -46,6 +46,18 @@ object TrainerEditor {
                     }
                 })))
         }
+        // [08] /wm trainer edit gimmicks <id> <mega,zmove,max,terastal | ->   ("-" = none)
+        root.then(Commands.literal("gimmicks").then(Commands.argument("id", StringArgumentType.word())
+            .then(Commands.argument("value", StringArgumentType.greedyString())
+                .suggests { _, builder -> SharedSuggestionProvider.suggest(listOf("-", TrainerBattleAi.GIMMICKS.joinToString(",")) + TrainerBattleAi.GIMMICKS, builder) }
+                .executes { ctx ->
+                    save(ctx.source) { json ->
+                        val value = StringArgumentType.getString(ctx, "value").trim()
+                        val list = JsonArray()
+                        if (value != "-") value.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { list.add(it) }
+                        find(json, StringArgumentType.getString(ctx, "id")).add("gimmicks", list)
+                    }
+                })))
         for ((field, maximum) in listOf("skill" to 5, "cooldownSeconds" to 2592000, "experience" to 100000, "repeatExperience" to 100000, "healItems" to 10)) {
             root.then(Commands.literal(field).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("value", IntegerArgumentType.integer(0, maximum)).executes { ctx ->

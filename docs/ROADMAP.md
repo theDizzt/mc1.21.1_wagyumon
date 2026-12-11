@@ -240,6 +240,7 @@
   - **구현**: `rules.clauses` 10종. 도전 전 도전자 참가 팀 검사(species·item·legendary·monotype·ohko·evasion·batonpass, 위반 시 대화창에 이유·도전 불가), 배틀 중 규칙은 이 배틀 형식 복사본에 추가(sleep=Showdown Sleep Clause Mod, bag=Cobblemon Bag Clause, no_tera=Showdown Terastal Clause). 편집기 배틀 탭 "제한 규칙" 토글, `/wm trainer edit rules <id> clause <규칙> <true|false>`. 규칙 세트 재사용은 트레이너 프리셋으로 대신(별도 규칙 세트 파일 없음). [06] Monotype도 여기서 구현. No Dynamax는 Cobblemon 미지원으로 보류. 단위 테스트 5개 추가.
 - [ ] **[08] 특수 배틀 시스템** `서버` `데이터` (다이맥스·테라스탈은 Cobblemon/설치 모드 미지원 시 보류. [07] No Dynamax·No Terastallization 도 동일)
   - 메가진화 사용 여부, 다이맥스 사용 여부, 거다이맥스 가능 여부, 다이맥스 레벨, 테라스탈 사용 여부, 테라스탈 타입
+  - **구현 (2026-12-11)**: 트레이너 `gimmicks`(mega·zmove·max·terastal) — 모든 AI 유형 위에 덧씌우는 래퍼가 AI가 고른 기술에 기능을 붙임. 메가·울트라버스트는 즉시, 테라스탈·다이맥스는 에이스(파티 마지막) 또는 마지막 남은 포켓몬, Z기술은 첫 공격기. 배틀당 각 1회, Cobblemon 검증 실패 시 기술만 사용. 거다이맥스·다이맥스 레벨·테라 타입·메가스톤/Z크리스탈은 파티 속성 문자열(`gmax_factor=`·`dmax_level=`·`tera_type=`·`held_item=`). 편집기 배틀 탭 토글·`/wm trainer edit gimmicks`. Mega Showdown 1.4 설치 환경 기준, 빌드·게임 내 확인은 사용자 진행.
 - [ ] **[09] 배틀 재도전 설정** `서버` `데이터` 선행: NPC 재도전 쿨타임 (기존 구현)
   - **부분 구현**: `rematch` = cooldown(기존 쿨타임·0이면 무제한)/once(승리한 플레이어에게만 NPC 숨김, OP는 보임)/once_per_player/game_day/real_day. 승리만 횟수에 포함, 기존 승리·보상 기록 그대로 사용, 플레이어 DB에 승리 일자 기록. 조건 충족 시 재도전 허용은 `variants`의 `bypassRematch`로 구현.
   - Once(한 번 배틀 후 NPC 소멸: 배틀을 완료한 플레이어에게만 보이지 않음), Once per Player(플레이어마다 1회), Once per Minecraft Day(게임 시간 하루 1회), Once per Day(현실 시간 하루 1회), Unlimited(제한 없음)

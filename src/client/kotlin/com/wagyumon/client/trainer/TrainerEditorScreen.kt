@@ -46,6 +46,12 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private val aiLabels = mapOf("default" to "AI: 기본 (난이도 적용)", "random" to "AI: 무작위", "aggressive" to "AI: 공격형",
         "tactical" to "AI: 전술형 (변화기·교체)",
         "story_leader" to "AI: 관장형 (교체 안 함)", "noop" to "AI: 테스트 (첫 기술만)")
+    private val gimmickTips = mapOf(
+        "mega" to "메가스톤을 지닌 포켓몬이 나오면 바로 메가진화합니다 (울트라버스트 포함).\n파티 예: charizard held_item=mega_showdown:charizardite_x",
+        "zmove" to "Z크리스탈을 지닌 포켓몬이 Z기술로 바꿀 수 있는 공격기를 고르면 Z기술로 씁니다.",
+        "max" to "에이스(파티 마지막 포켓몬) 또는 마지막 남은 포켓몬이 공격할 때 다이맥스합니다.\ndmax_level=0~10, gmax_factor=true 로 거다이맥스.",
+        "terastal" to "에이스(파티 마지막 포켓몬) 또는 마지막 남은 포켓몬이 테라스탈합니다.\ntera_type=fire 처럼 테라 타입 지정. 테라스탈 금지 규칙이면 쓰지 않습니다.",
+    )
     private val clauseTips = mapOf(
         "species" to "같은 종류(도감 번호)의 포켓몬을 2마리 이상 데리고 도전할 수 없습니다.",
         "item" to "같은 지닌 물건을 2마리 이상에게 지니게 할 수 없습니다.",
@@ -323,10 +329,23 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         buttons(Btn(aiLabels.getValue(ai),
             "기본: Cobblemon AI. 난이도(0~5)가 높을수록 교체·상성 판단을 자주 합니다.\n무작위: 기술·교체를 무작위로 고릅니다.\n" +
             "공격형: 매 턴 기대 피해가 가장 큰 기술만 쓰고 스스로 교체하지 않습니다.\n" +
+            "전술형: 처치·상태이상·능력 상승·회복·함정을 따져 고르고, 불리하면 교체합니다. 난이도가 낮을수록 실수가 잦습니다.\n" +
             "관장형: 기본 AI로 판단하되 스스로 교체하지 않고, 쓰러지면 파티 순서대로 내보냅니다.\n테스트: 항상 첫 번째로 쓸 수 있는 기술 (점검용).") {
             draft.addProperty("ai", ais[(ais.indexOf(ai) + 1) % ais.size]); rebuildWidgets()
         })
-        cells(Cell("배틀 난이도 (0~5, 기본·공격형·관장형 교체 판단)", draft, "skill", 1), Cell("재도전 대기 (초, 쿨타임 방식)", draft, "cooldownSeconds", 10))
+        val gimmicks = array(draft, "gimmicks").mapNotNull { runCatching { it.asString }.getOrNull() }.toSet()
+        TrainerBattleAi.GIMMICKS.chunked(2).forEach { pair ->
+            buttons(*pair.map { key ->
+                Btn("${TrainerBattleAi.GIMMICK_LABELS.getValue(key)}: ${if (key in gimmicks) "사용" else "안 씀"}", gimmickTips.getValue(key)) {
+                    val next = if (key in gimmicks) gimmicks - key else gimmicks + key
+                    val list = JsonArray()
+                    TrainerBattleAi.GIMMICKS.filter { it in next }.forEach { list.add(it) }
+                    draft.add("gimmicks", list); rebuildWidgets()
+                }
+            }.toTypedArray())
+        }
+        note("§7특수 배틀 기능은 조건을 갖춘 포켓몬만 씁니다: held_item=(메가스톤·Z크리스탈), tera_type=, dmax_level=, gmax_factor=true. 배틀당 각 1회.")
+        cells(Cell("배틀 난이도 (0~5, 기본·공격형·전술형·관장형)", draft, "skill", 1), Cell("재도전 대기 (초, 쿨타임 방식)", draft, "cooldownSeconds", 10))
         cells(Cell("회복 아이템 사용 횟수 (0~10, 0: 안 씀)", draft, "healItems", 2), Cell("회복 아이템 ID", draft, "healItem", 128))
         note("§7HP가 ${(TrainerBattleAi.HEAL_BELOW * 100).toInt()}% 이하가 되면 배틀 중인 포켓몬에게 씁니다. 가방 아이템 금지 규칙이면 쓰지 않습니다.")
 

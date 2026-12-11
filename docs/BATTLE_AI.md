@@ -46,3 +46,5 @@
 5. **보류** — Kingfisher(2턴 앞 예측)는 구현 규모가 크고, Raid는 레이드 기능이 생긴 뒤 검토.
 
 특수 배틀([08])은 AI와 분리해, NPCMega + Mega Showdown 조합을 먼저 시험해 보는 것을 권장합니다.
+
+**[08] 구현 (2026-12-11)**: NPCMega 대신 직접 구현. Cobblemon 1.8.4 `MoveActionResponse(move, target, gimmickID)`가 `mega`/`ultra`/`zmove`/`max`/`terastal`을 받고, Showdown 요청의 `ShowdownMoveset`이 `canMegaEvo`·`canUltraBurst`·`canZMove`·`canDynamax`·`canTerastallize`로 가능 여부를 알려 줍니다. Mega Showdown은 키 아이템이 없는 **플레이어**에게만 기능을 막으므로(`ShowdownActionRequestMixin`) NPC는 조건만 갖추면 됩니다. `TrainerBattleAi.withGimmicks`가 어떤 AI든 감싸서 고른 기술에 기능을 붙이고, `isValid`로 검증한 뒤 실패하면 원래 응답을 씁니다.

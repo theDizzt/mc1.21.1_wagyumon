@@ -77,6 +77,77 @@ object TrainerBattleAi {
         override fun onHealthChange(packet: BattleHealthChangePacket) = inner.onHealthChange(packet)
     }
 
+    // ------------------------------------------------------------------ [08] battle gimmicks
+
+    /** Gimmicks a trainer may use, in editor order. "mega" also covers Ultra Burst. */
+    val GIMMICKS = listOf("mega", "zmove", "max", "terastal")
+    val GIMMICK_LABELS: Map<String, String> = linkedMapOf(
+        "mega" to "메가진화", "zmove" to "Z기술", "max" to "다이맥스", "terastal" to "테라스탈",
+    )
+
+    /**
+     * [08] Lets the NPC use [gimmicks] on top of [inner]'s move choice. Showdown (with Mega Showdown) only offers a gimmick
+     * when the Pokémon qualifies — mega stone / Z-crystal held, tera type, dynamax — and the battle allows it.
+     * - mega / Ultra Burst: as soon as it is offered
+     * - terastal, dynamax: on the ace (last Pokémon in party order), or on whoever is the last one standing
+     * - Z-move: on the first damaging move that has a Z version
+     * Each gimmick once per battle. An answer Cobblemon would reject falls back to the plain move.
+     */
+    fun withGimmicks(inner: BattleAI, gimmicks: Collection<String>): BattleAI =
+        if (gimmicks.isEmpty()) inner else GimmickAI(inner, gimmicks.toSet())
+
+    private class GimmickAI(private val inner: BattleAI, private val allowed: Set<String>) : BattleAI {
+        private val used = HashSet<String>()
+
+        override fun choose(activeBattlePokemon: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse {
+            val choice = inner.choose(activeBattlePokemon, battle, aiSide, moveset, forceSwitch)
+            if (forceSwitch || moveset == null || choice !is MoveActionResponse || choice.gimmickID != null) return choice
+            return try { withGimmick(activeBattlePokemon, moveset, choice) ?: choice } catch (e: Exception) { choice }
+        }
+
+        private fun withGimmick(active: ActiveBattlePokemon, moveset: ShowdownMoveset, choice: MoveActionResponse): ShowdownActionResponse? {
+            val index = moveset.moves.indexOfFirst { it.id == choice.moveName }
+            if (index < 0) return null
+            val move = moveset.moves[index]
+            val damaging = Moves.getByName(move.id)?.let { it.damageCategory != DamageCategories.STATUS && it.power > 0.0 } ?: false
+            val ace = isAce(active)
+            // (option, Showdown gimmick id) in order of preference.
+            val options = buildList {
+                if (moveset.canMegaEvo) add("mega" to "mega")
+                if (moveset.canUltraBurst) add("mega" to "ultra")
+                if (ace && moveset.canTerastallize != null) add("terastal" to "terastal")
+                if (ace && damaging && moveset.canDynamax) add("max" to "max")
+                if (damaging && moveset.canZMove?.getOrNull(index) != null) add("zmove" to "zmove")
+            }
+            for ((option, id) in options) {
+                if (option !in allowed || option in used) continue
+                val response = MoveActionResponse(choice.moveName, gimmickTarget(active, move, choice.targetPnx, id), id)
+                if (!response.isValid(active, moveset, false)) continue
+                used += option
+                return response
+            }
+            return null
+        }
+
+        /** Z-moves and Max Moves have their own target rules: keep the chosen target if it is allowed, else the first foe. */
+        private fun gimmickTarget(active: ActiveBattlePokemon, move: InBattleMove, chosen: String?, id: String): String? {
+            if (id != "zmove" && id != "max") return chosen
+            val list = move.gimmickMove?.target?.let { it.targetList(active) } ?: return chosen
+            if (list.isEmpty()) return null
+            return list.firstOrNull { it.getPNX() == chosen }?.getPNX()
+                ?: (list.firstOrNull { !it.isAllied(active) } ?: list.first()).getPNX()
+        }
+
+        /** The last Pokémon in party order, or the only one still able to fight. */
+        private fun isAce(active: ActiveBattlePokemon): Boolean {
+            val self = active.battlePokemon ?: return false
+            val party = active.actor.pokemonList
+            return party.lastOrNull()?.uuid == self.uuid || party.none { it.uuid != self.uuid && it.health > 0 }
+        }
+
+        override fun onHealthChange(packet: BattleHealthChangePacket) = inner.onHealthChange(packet)
+    }
+
     /** Expected damage score of [move] against [target]: power × accuracy × STAB × type effectiveness. 0 for status moves. */
     private fun score(active: ActiveBattlePokemon, move: InBattleMove, target: Targetable?): Double {
         val template = Moves.getByName(move.id) ?: return 0.0
