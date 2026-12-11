@@ -118,8 +118,21 @@ object PlayerDataStore {
         return saved
     }
 
+    /**
+     * Saves every changed player. Play-time stats mark everyone online as changed each second, so this is
+     * usually the whole player list: one transaction makes it a single disk sync instead of one per player
+     * (synchronous=FULL), which was a lag spike on every autosave with many players online.
+     */
     fun saveAll() {
-        dirty.toList().forEach(::save)
+        val ids = dirty.toList()
+        if (ids.size <= 1 || !UserDatabase.idle()) { ids.forEach(::save); return }
+        try {
+            UserDatabase.transaction { ids.forEach(::save) }
+        } catch (e: Exception) {
+            // Nothing of the batch was written: mark it changed again for the next attempt.
+            ids.filter { cache.containsKey(it) && it !in readOnly }.forEach { dirty += it }
+            Wagyumon.LOGGER.error("플레이어 데이터 일괄 저장 실패 ({}명), 다음 저장 때 다시 시도합니다.", ids.size, e)
+        }
     }
 
     // ---------------------------------------------------------------- 읽기

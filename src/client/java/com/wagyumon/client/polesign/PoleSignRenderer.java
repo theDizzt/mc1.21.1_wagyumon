@@ -24,6 +24,12 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
     @Override public void render(PoleSignBlockEntity sign, float partialTick, PoseStack pose,
             MultiBufferSource buffers, int light, int overlay) {
         if (sign.getLevel() == null) return;
+        // The board reaches five blocks up, so vanilla's one-block frustum test is off (shouldRenderOffScreen);
+        // test the whole sign instead and draw only the faces turned towards the camera.
+        var at = sign.getBlockPos();
+        if (!com.wagyumon.client.render.ViewCull.visible(at.getX() + 0.5, at.getY() + 2.5, at.getZ() + 0.5, 2.7)) return;
+        var camera = com.wagyumon.client.render.ViewCull.camera();
+        double cx = camera.x - (at.getX() + 0.5), cz = camera.z - (at.getZ() + 0.5);
         long period = sign.intervalSeconds() * 20L;
         double now = smoothTime(sign.getLevel(), partialTick);
         long time = (long) Math.floor(now);
@@ -35,7 +41,14 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
         ResourceLocation previous = phase < duration ? ClientPoleImages.textureAt(sign, slot - 1) : current;
         String effect = previous.equals(current) ? "none" : sign.transition();
         float progress = effect.equals("none") ? 1F : ease(phase / duration);
+        Component title = title();
+        float titleScale = titleScale();
+        Component number = number(sign.number());
+        float scale = Math.min(0.052F, 0.66F / Math.max(1, font.width(number)));
         for (int side = 0; side < 4; side++) {
+            // Face normal is (sin, cos) of side*90°; the face sits 0.5 out from the centre.
+            double nx = side == 1 ? 1 : side == 3 ? -1 : 0, nz = side == 0 ? 1 : side == 2 ? -1 : 0;
+            if (cx * nx + cz * nz <= 0.45) continue;
             pose.pushPose();
             pose.translate(0.5, 0, 0.5);
             pose.mulPose(Axis.YP.rotationDegrees(side * 90));
@@ -63,16 +76,30 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             VertexConsumer panel = buffers.getBuffer(RenderType.debugQuads());
             solid(panel, pose, -0.49F, 4.01F, 0.49F, 4.99F, 0.0005F, 0);
             numberFrame(panel, pose);
-            Component title = Component.literal("WILD ZONE").withStyle(style -> style.withFont(TITLE_FONT));
-            float titleScale = Math.min(0.019F, 0.90F / Math.max(1, font.width(title)));
             text(pose, buffers, title, 4.91F, titleScale);
-            Component number = Component.literal(sign.number()).withStyle(style -> style.withFont(NUMBER_FONT));
-            float scale = Math.min(0.052F, 0.66F / Math.max(1, font.width(number)));
             // Frame center is 4.375; the glyphs sit high in their line box, so nudge the number down a little.
             text(pose, buffers, number, 4.375F - NUMBER_DROP + font.lineHeight * scale / 2F, scale);
             pose.popPose();
         }
     }
+    private Component title;
+    private float titleScale;
+    /** Last number component (signs along a route mostly differ, but each is drawn on up to two faces). */
+    private String numberText;
+    private Component numberComponent;
+    private Component title() {
+        if (title == null) title = Component.literal("WILD ZONE").withStyle(style -> style.withFont(TITLE_FONT));
+        return title;
+    }
+    private float titleScale() {
+        if (titleScale == 0F) titleScale = Math.min(0.019F, 0.90F / Math.max(1, font.width(title())));
+        return titleScale;
+    }
+    private Component number(String text) {
+        if (!text.equals(numberText)) { numberText = text; numberComponent = Component.literal(text).withStyle(style -> style.withFont(NUMBER_FONT)); }
+        return numberComponent;
+    }
+
     /** How far (blocks) the zone number sits below the badge center. */
     private static final float NUMBER_DROP = 0.03F;
     private static final float TRANSITION_TICKS = 12F;

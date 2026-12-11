@@ -57,6 +57,7 @@ object NicknameModule : WagyumonModule {
     }
 
     override fun onServerTick(server: net.minecraft.server.MinecraftServer) {
+        if (pending.isEmpty()) return
         pending.toMap().forEach { (uuid, due) ->
             if (server.tickCount >= due) {
                 pending.remove(uuid)

@@ -44,6 +44,8 @@ object UserDatabase {
         } catch (e: Exception) { opened.close(); throw e }
     }
     fun close() { connection?.close(); connection = null }
+    /** No transaction is open (so [transaction] may start one). */
+    fun idle(): Boolean = db.autoCommit
     fun <T> transaction(block: () -> T): T {
         check(db.autoCommit)
         db.autoCommit = false

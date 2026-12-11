@@ -23,6 +23,10 @@ object ClockHud {
     private const val BASE_SCALE = 0.6f
     private var payload: ClockPayload? = null
     private var received = 0L
+    private class Shown(val second: Long, val payload: ClockPayload, val date: Component, val game: Component, val real: Component, val width: Float)
+    /** HUD text of the current real second (rebuilt when the second or the clock packet changes). */
+    private var cached: Shown? = null
+    private val DAYS = listOf("월", "화", "수", "목", "금", "토", "일")
     private var zone = ZoneId.of("Asia/Seoul")
     private const val PANEL_Y = 10
     private const val PANEL_HEIGHT = 21
@@ -59,17 +63,24 @@ object ClockHud {
             val mc = Minecraft.getInstance()
             if (CobblemonClient.battle != null) return@register
             if (mc.level == null || mc.player == null || mc.options.hideGui || mc.screen != null) return@register
-            val now = Instant.ofEpochMilli(p.epochMillis + (Util.getMillis() - received).coerceAtLeast(0)).atZone(zone)
-            val ticks = ClockTime.dayTicks(now.toLocalTime().toNanoOfDay() / 1_000_000L, p.phaseMinutes)
-            val minutes = ((ticks * 1440L / 24000L + 360L) % 1440L).toInt()
-            val game = String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
-            val day = listOf("월", "화", "수", "목", "금", "토", "일")[now.dayOfWeek.value - 1]
-            val date = String.format(Locale.ROOT, "'%02d. %d. %d. %s", now.year % 100, now.monthValue, now.dayOfMonth, day)
+            val millis = p.epochMillis + (Util.getMillis() - received).coerceAtLeast(0)
             val font = mc.font
-            val dateText = Component.literal(date).withStyle(ChatFormatting.BOLD)
-            val gameText = Component.literal(game).withStyle(ChatFormatting.BOLD)
-            val realText = Component.literal(now.format(realTime)).withStyle(ChatFormatting.BOLD)
-            val width = maxOf(60f, font.width(dateText) * 0.85f + 4f, font.width(gameText) * 1.7f + 18f)
+            // Everything shown changes at most once a real second (a game minute is several seconds): build it then.
+            val second = Math.floorDiv(millis, 1000L)
+            val shown = cached?.takeIf { it.second == second && it.payload === p } ?: run {
+                val now = Instant.ofEpochMilli(millis).atZone(zone)
+                val ticks = ClockTime.dayTicks(now.toLocalTime().toNanoOfDay() / 1_000_000L, p.phaseMinutes)
+                val minutes = ((ticks * 1440L / 24000L + 360L) % 1440L).toInt()
+                val game = String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
+                val day = DAYS[now.dayOfWeek.value - 1]
+                val date = String.format(Locale.ROOT, "'%02d. %d. %d. %s", now.year % 100, now.monthValue, now.dayOfMonth, day)
+                val dateText = Component.literal(date).withStyle(ChatFormatting.BOLD)
+                val gameText = Component.literal(game).withStyle(ChatFormatting.BOLD)
+                Shown(second, p, dateText, gameText, Component.literal(now.format(realTime)).withStyle(ChatFormatting.BOLD),
+                    maxOf(60f, font.width(dateText) * 0.85f + 4f, font.width(gameText) * 1.7f + 18f)).also { cached = it }
+            }
+            val dateText = shown.date; val gameText = shown.game; val realText = shown.real
+            val width = shown.width
             val scale = p.scale * BASE_SCALE
             g.pose().pushPose()
             g.pose().translate(g.guiWidth() - width * scale - 6f, 6f, 0f)

@@ -32,8 +32,16 @@ import kotlin.math.abs
  * Verified offline against the real Magikarp/Rayquaza geometry and in-game screenshots.
  */
 class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererProvider.Context) : BlockEntityRenderer<StatueBlockEntity> {
-    private class Cache(val key: String, val state: FloatingState, val aspects: Set<String>) {
-        var measureKey = ""
+    /** Per-statue model state; rebuilt when species/aspects/pose change (compared field by field, no per-frame strings). */
+    private class Cache(val species: String, val aspectsText: String, val pose: String, val id: ResourceLocation,
+                        val form: com.cobblemon.mod.common.pokemon.Species, val state: FloatingState, val aspects: Set<String>) {
+        val key get() = "$species|$aspectsText|$pose"
+        var broken = false
+        // Settings the ground/mouth measurement was made for.
+        var measured = false
+        var mScale = 0F; var mYaw = 0F; var mPitch = 0F; var mRoll = 0F; var mBase = 0F; var mGround = false
+        /** Reach of the posed model from the block centre (blocks), for camera culling; 0 = not measured yet. */
+        var radius = 0F
         var groundShift = 0F
         var mouth: Vector3f? = null
         var framesSinceMouth = 0
@@ -51,14 +59,20 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
 
     override fun render(statue: StatueBlockEntity, partialTick: Float, pose: PoseStack, buffers: MultiBufferSource, light: Int, overlay: Int) {
         val level = statue.level ?: return
-        val id = ResourceLocation.tryParse(statue.species()) ?: return
-        val species = PokemonSpecies.getByIdentifier(id) ?: return
-        val key = "${statue.species()}|${statue.aspects()}|${statue.pose()}"
-        if (key in failed) return
-        val cache = caches[statue]?.takeIf { it.key == key } ?: run {
+        val cached = caches[statue]
+        val cache = if (cached != null && cached.species == statue.species() && cached.aspectsText == statue.aspects() && cached.pose == statue.pose()) cached
+        else {
+            val key = "${statue.species()}|${statue.aspects()}|${statue.pose()}"
+            if (key in failed) return
+            val id = ResourceLocation.tryParse(statue.species()) ?: return
+            val species = PokemonSpecies.getByIdentifier(id) ?: return
             val aspects = statue.aspects().split(',').filter(String::isNotBlank).toSet()
-            Cache(key, FloatingState().also { it.currentAspects = aspects }, aspects).also { caches[statue] = it }
+            Cache(statue.species(), statue.aspects(), statue.pose(), id, species, FloatingState().also { it.currentAspects = aspects }, aspects)
+                .also { caches[statue] = it }
         }
+        if (cache.broken || !inView(statue, cache)) return
+        val id = cache.id
+        val species = cache.form
         val state = cache.state
         pose.pushPose()
         try {
@@ -81,9 +95,11 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
 
             val modelScale = species.getForm(cache.aspects).baseScale * statue.scale()
             val base = StatueBlock.modelBase(statue.blockState)
-            val measureKey = "${statue.scale()}|${statue.yaw()}|${statue.pitch()}|${statue.roll()}|$base|${statue.autoGround()}"
-            if (cache.measureKey != measureKey) {
-                cache.measureKey = measureKey
+            if (!cache.measured || cache.mScale != statue.scale() || cache.mYaw != statue.yaw() || cache.mPitch != statue.pitch() ||
+                cache.mRoll != statue.roll() || cache.mBase != base || cache.mGround != statue.autoGround()) {
+                cache.measured = true
+                cache.mScale = statue.scale(); cache.mYaw = statue.yaw(); cache.mPitch = statue.pitch()
+                cache.mRoll = statue.roll(); cache.mBase = base; cache.mGround = statue.autoGround()
                 measure(model, statue, base, modelScale, cache, ground = true)
             } else if (statue.animated() && ++cache.framesSinceMouth >= 5) {
                 // The ground stays fixed (no bobbing statue); only the moving mouth is followed.
@@ -108,8 +124,9 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
             model.setDefault()
         } catch (e: Exception) {
             // Missing/broken model: skip this combination instead of spamming every frame.
-            failed += key
-            Wagyumon.LOGGER.warn("포켓몬 석상 모델을 그릴 수 없습니다: {}", key, e)
+            failed += cache.key
+            cache.broken = true
+            Wagyumon.LOGGER.warn("포켓몬 석상 모델을 그릴 수 없습니다: {}", cache.key, e)
         } finally {
             pose.popPose()
         }
@@ -161,6 +178,9 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
         }
         if (points.isEmpty()) return
         if (ground) {
+            // Culling reach: farthest posed point from the block centre, plus the statue offset and some slack for animation.
+            val reach = points.maxOf { p -> Vector3f(p).sub(0.5F, base, 0.5F).length() }
+            cache.radius = reach + abs(statue.offsetX()) + abs(statue.offsetY()) + abs(statue.offsetZ()) + 1.5F
             // Lowest point inside a 1.5-block column over the pedestal (a dragon's coil, not its far tail tip).
             val column = solidPoints.ifEmpty { points }.filter { abs(it.x - 0.5F) <= 0.75F && abs(it.z - 0.5F) <= 0.75F }.ifEmpty { solidPoints.ifEmpty { points } }
             cache.groundShift = if (statue.autoGround()) base - column.minOf { it.y } else 0F
@@ -184,7 +204,18 @@ class StatueRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityRendererP
             mouth.z + (forwardX * ox + forwardZ * oz))
     }
 
-    // Large models (Rayquaza) stick far out of the block, so don't frustum-cull by the block box.
+    /**
+     * Large models (Rayquaza) stick far out of the block, so vanilla's block-box frustum test is off
+     * ([shouldRenderOffScreen]); instead the measured model sphere is tested against a slightly widened view cone.
+     */
+    private fun inView(statue: StatueBlockEntity, cache: Cache): Boolean {
+        val r = cache.radius
+        if (r <= 0F) return true // not measured yet
+        val pos = statue.blockPos
+        return com.wagyumon.client.render.ViewCull.visible(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, r.toDouble())
+    }
+
+    // Large models (Rayquaza) stick far out of the block, so don't frustum-cull by the block box (see [inView]).
     override fun shouldRenderOffScreen(statue: StatueBlockEntity) = true
     override fun getViewDistance() = 64
 

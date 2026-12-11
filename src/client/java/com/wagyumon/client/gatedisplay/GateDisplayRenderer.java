@@ -49,7 +49,7 @@ public final class GateDisplayRenderer implements BlockEntityRenderer<GateDispla
         List<GateDisplayLayout.Face> faces = layout.facesOf(pos);
         if (faces.isEmpty()) return;
         GateDisplayEntity settings = level.getBlockEntity(layout.leader) instanceof GateDisplayEntity leader ? leader : entity;
-        Frame frame = frame(settings, layout, smoothTime(level, partialTick));
+        Frame frame = cachedFrame(settings, layout, smoothTime(level, partialTick));
         int lit = 0xFF000000 | settings.color();
         VertexConsumer panel = buffers.getBuffer(RenderType.entitySolid(panelTexture()));
         VertexConsumer dots = buffers.getBuffer(RenderType.debugQuads());
@@ -91,6 +91,20 @@ public final class GateDisplayRenderer implements BlockEntityRenderer<GateDispla
             }
             return false;
         }
+    }
+
+    /** Last frame per display leader: every panel of a display (and every render frame until the text moves a dot) shares it. */
+    private record CachedFrame(GateDisplayLayout layout, String text, String scroll, long moved, Frame frame) {}
+    private static final Map<GateDisplayEntity, CachedFrame> FRAMES = new java.util.WeakHashMap<>();
+
+    private static Frame cachedFrame(GateDisplayEntity settings, GateDisplayLayout layout, double ticks) {
+        long moved = (long) Math.floor(ticks / 20.0 * settings.speed());
+        CachedFrame last = FRAMES.get(settings);
+        if (last != null && last.layout() == layout && last.moved() == moved
+                && last.text().equals(settings.text()) && last.scroll().equals(settings.scroll())) return last.frame();
+        Frame frame = frame(settings, layout, ticks);
+        FRAMES.put(settings, new CachedFrame(layout, settings.text(), settings.scroll(), moved, frame));
+        return frame;
     }
 
     private static Frame frame(GateDisplayEntity settings, GateDisplayLayout layout, double ticks) {
