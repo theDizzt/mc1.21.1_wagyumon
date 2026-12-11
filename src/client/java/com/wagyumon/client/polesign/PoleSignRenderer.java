@@ -68,10 +68,13 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             text(pose, buffers, title, 4.91F, titleScale);
             Component number = Component.literal(sign.number()).withStyle(style -> style.withFont(NUMBER_FONT));
             float scale = Math.min(0.052F, 0.66F / Math.max(1, font.width(number)));
-            text(pose, buffers, number, 4.375F + font.lineHeight * scale / 2F, scale);
+            // Frame center is 4.375; the glyphs sit high in their line box, so nudge the number down a little.
+            text(pose, buffers, number, 4.375F - NUMBER_DROP + font.lineHeight * scale / 2F, scale);
             pose.popPose();
         }
     }
+    /** How far (blocks) the zone number sits below the badge center. */
+    private static final float NUMBER_DROP = 0.03F;
     private static final float TRANSITION_TICKS = 12F;
     private static final float FADE_Z = 0.01F;
 

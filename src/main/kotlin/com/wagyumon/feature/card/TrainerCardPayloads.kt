@@ -73,6 +73,8 @@ object CardStyle {
     const val SIGN_XY_KEY = "card.sign_xy"
     /** 드래그로 옮긴 파트너 자리·크기 "x,발y,크기%" (없으면 기본 자리, 100%). */
     const val PARTNER_XY_KEY = "card.partner_xy"
+    /** 등번호·이름 뒤 아래 띠를 숨겼으면 "off" (없으면 보임). */
+    const val BAND_KEY = "card.band"
     /** 좌표를 직접 정하지 않음 (프리셋/기본 자리 사용). */
     const val AUTO = Int.MIN_VALUE
     /** 카드 좌표(160×200) 기준 허용 범위. 서명은 96×36 왼쪽 위 모서리, 파트너는 발 위치. */
@@ -80,7 +82,7 @@ object CardStyle {
     val SIGN_Y_RANGE = 0..164
     val PARTNER_X_RANGE = -60..220
     val PARTNER_Y_RANGE = 20..340
-    val PARTNER_SCALE_RANGE = 30..200
+    val PARTNER_SCALE_RANGE = 10..300
 
     fun validSign(x: Int, y: Int) = (x == AUTO && y == AUTO) || (x in SIGN_X_RANGE && y in SIGN_Y_RANGE)
     fun validPartner(x: Int, y: Int, scale: Int) =
@@ -137,7 +139,7 @@ data class TrainerCardPayload(
     val skin: String = "",
     /** [CardRole] 번호 */
     val role: Int = CardRole.NONE,
-    /** 마인크래프트 계정 이름 (뒷면 "트레이너 ID" 칸). */
+    /** 마인크래프트 계정 이름 (뒷면 "MCID" 칸). */
     val account: String = "",
     /** [CardStyle.FRAMES] / [CardStyle.SIGN_POSITIONS] / [CardStyle.SIGN_COLORS] 번호 */
     val frame: Int = 0,
@@ -149,6 +151,8 @@ data class TrainerCardPayload(
     val partnerX: Int = CardStyle.AUTO,
     val partnerY: Int = CardStyle.AUTO,
     val partnerScale: Int = 100,
+    /** 등번호·이름 뒤 아래 띠를 그릴지 */
+    val band: Boolean = true,
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -171,6 +175,7 @@ data class TrainerCardPayload(
                 b.writeUtf(v.account, 64)
                 b.writeVarInt(v.frame); b.writeVarInt(v.signPos); b.writeVarInt(v.signColor)
                 b.writeInt(v.signX); b.writeInt(v.signY); b.writeInt(v.partnerX); b.writeInt(v.partnerY); b.writeVarInt(v.partnerScale)
+                b.writeBoolean(v.band)
             }
             override fun decode(b: RegistryFriendlyByteBuf): TrainerCardPayload {
                 val owner = b.readUUID(); val name = b.readUtf(64); val tag = b.readVarInt(); val money = b.readVarLong()
@@ -192,7 +197,7 @@ data class TrainerCardPayload(
                     wins, losses, trades, signature, editable, jersey, design, pose, species, aspects, relation, since, skin,
                     b.readVarInt().coerceIn(CardRole.NONE, CardRole.CONTRIBUTOR), b.readUtf(64),
                     b.readVarInt(), b.readVarInt(), b.readVarInt(),
-                    b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readVarInt())
+                    b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readVarInt(), b.readBoolean())
             }
         }
     }
@@ -217,7 +222,8 @@ data class CardSignaturePayload(val signature: ByteArray) : CustomPacketPayload 
 data class CardCustomizePayload(val jersey: Int, val design: Int, val pose: Int, val partnerSlot: Int,
     val frame: Int = 0, val signPos: Int = 0, val signColor: Int = 0,
     val signX: Int = CardStyle.AUTO, val signY: Int = CardStyle.AUTO,
-    val partnerX: Int = CardStyle.AUTO, val partnerY: Int = CardStyle.AUTO, val partnerScale: Int = 100) : CustomPacketPayload {
+    val partnerX: Int = CardStyle.AUTO, val partnerY: Int = CardStyle.AUTO, val partnerScale: Int = 100,
+    val band: Boolean = true) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
         const val PARTNER_NONE = -1
@@ -228,11 +234,12 @@ data class CardCustomizePayload(val jersey: Int, val design: Int, val pose: Int,
                 b.writeVarInt(v.jersey + 1); b.writeVarInt(v.design); b.writeVarInt(v.pose); b.writeVarInt(v.partnerSlot + 2)
                 b.writeVarInt(v.frame); b.writeVarInt(v.signPos); b.writeVarInt(v.signColor)
                 b.writeInt(v.signX); b.writeInt(v.signY); b.writeInt(v.partnerX); b.writeInt(v.partnerY); b.writeVarInt(v.partnerScale)
+                b.writeBoolean(v.band)
             }
             override fun decode(b: RegistryFriendlyByteBuf) =
                 CardCustomizePayload(b.readVarInt() - 1, b.readVarInt(), b.readVarInt(), b.readVarInt() - 2,
                     b.readVarInt(), b.readVarInt(), b.readVarInt(),
-                    b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readVarInt())
+                    b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readVarInt(), b.readBoolean())
         }
     }
 }

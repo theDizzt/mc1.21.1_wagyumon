@@ -71,6 +71,8 @@ class CardFront(
     val partnerY: Int = CardStyle.AUTO,
     /** 파트너 크기 % */
     val partnerScale: Int = 100,
+    /** 등번호·이름 뒤 아래 띠 */
+    val band: Boolean = true,
 )
 
 /** 트레이너 카드 앞면 그리기 (카드 화면과 꾸미기 미리보기가 같이 쓴다). 좌표는 0..W, 0..H. */
@@ -186,7 +188,7 @@ object CardArt {
         pose.popPose()
     }
 
-    /** 앞면 전체. [ticks] 는 파트너 대기 동작용 시간. */
+    /** 앞면 전체. [ticks] 는 배경·프레임 효과용 시간 (파트너는 움직이지 않는 사진으로 그린다). */
     fun front(g: GuiGraphics, font: Font, f: CardFront, ticks: Float) {
         val t = theme(f.design)
         val pose = g.pose()
@@ -196,19 +198,21 @@ object CardArt {
         val partner = f.partner?.takeUnless { it.failed }
         if (partner != null) {
             val (px, py) = partnerFeet(f)
-            partner(g, partner, px, py, PHOTO_SCALE * f.partnerScale / 100f, ticks)
+            partner(g, partner, px, py, PHOTO_SCALE * f.partnerScale / 100f, 0f)
             g.flush()
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX)
             player(g, f.skin, f.pose, W * 0.38f, 172f, PHOTO_SCALE)
         } else player(g, f.skin, f.pose, W / 2f, 184f, 80f)
 
-        // 아래 띠: 선 + 그라데이션, 살짝 기울임.
-        pose.pushPose()
-        pose.translate(0f, H - 44f, 300f)
-        pose.mulPose(Axis.ZP.rotationDegrees(-7f))
-        g.fill(-30, -3, W + 40, 0, t.line)
-        g.fillGradient(-30, 0, W + 40, 80, t.bandTop, t.bandBottom)
-        pose.popPose()
+        // 아래 띠: 선 + 그라데이션, 살짝 기울임. (꾸미기에서 끌 수 있다)
+        if (f.band) {
+            pose.pushPose()
+            pose.translate(0f, H - 44f, 300f)
+            pose.mulPose(Axis.ZP.rotationDegrees(-7f))
+            g.fill(-30, -3, W + 40, 0, t.line)
+            g.fillGradient(-30, 0, W + 40, 80, t.bandTop, t.bandBottom)
+            pose.popPose()
+        }
 
         pose.pushPose()
         pose.translate(0f, 0f, 305f)

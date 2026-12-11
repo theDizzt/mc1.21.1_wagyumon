@@ -44,6 +44,9 @@ object HoehwaDex {
         return list
     }
 
+    /** 두 도감에 실린 종 id (A ∪ B, 중복 제외). */
+    fun speciesIds(): Set<ResourceLocation> = entries().mapTo(HashSet()) { it.species.resourceIdentifier }
+
     fun allows(species: ResourceLocation): Boolean = entries().any { it.species.resourceIdentifier == species }
     fun allows(species: String): Boolean = ResourceLocation.tryParse(species)?.let { allows(it) } == true
 

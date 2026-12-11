@@ -191,7 +191,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
 
     private fun renderFront(g: GuiGraphics, partialTick: Float) {
         CardArt.front(g, font, CardFront(data.name, data.jersey, data.design, data.pose, skin, partner, signature, data.editable, data.role,
-            data.frame, data.signPos, data.signColor, data.signX, data.signY, data.partnerX, data.partnerY, data.partnerScale),
+            data.frame, data.signPos, data.signColor, data.signX, data.signY, data.partnerX, data.partnerY, data.partnerScale, data.band),
             (minecraft?.player?.tickCount ?: 0) + partialTick)
     }
 
@@ -208,7 +208,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
 
         val rows = listOf(
             "이름" to data.name,
-            "트레이너 ID" to data.account.ifEmpty { "-" },
+            "MCID" to data.account.ifEmpty { "-" },
             "소지금" to "%,dP".format(data.money),
             "도감" to if (data.dexOwned < 0) "불러오지 못함" else "획득 ${data.dexOwned} · 발견 ${data.dexSeen}",
             "플레이 시간" to "%d:%02d".format(data.playSeconds / 3600, data.playSeconds % 3600 / 60),

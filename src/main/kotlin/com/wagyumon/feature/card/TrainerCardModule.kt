@@ -77,7 +77,9 @@ object TrainerCardModule : WagyumonModule {
             var dexSeen = -1
             try {
                 val manager = if (online != null) Cobblemon.playerDataManager.getPokedexData(online) else Cobblemon.playerDataManager.getPokedexData(ownerId)
-                val dex = manager.speciesRecords.values
+                // 회화도감 A/B 수록 종만 센다.
+                val hoehwa = com.wagyumon.feature.species.HoehwaDex.speciesIds()
+                val dex = manager.speciesRecords.filterKeys { it in hoehwa }.values
                 dexOwned = dex.count { it.hasAtLeast(PokedexEntryProgress.OWNED) }
                 dexSeen = dex.count { it.hasAtLeast(PokedexEntryProgress.SEEN) }
             } catch (e: Exception) {
@@ -129,6 +131,7 @@ object TrainerCardModule : WagyumonModule {
                 signColor = index(data, CardStyle.SIGN_COLOR_KEY, CardStyle.SIGN_COLORS.size),
                 signX = signXY.first, signY = signXY.second,
                 partnerX = partnerXY[0], partnerY = partnerXY[1], partnerScale = partnerXY[2],
+                band = data.flags[CardStyle.BAND_KEY] != "off",
             ))
         } finally {
             // 오프라인 플레이어는 열람만 해도 캐시에 올라오므로 바로 내린다.
@@ -298,6 +301,7 @@ object TrainerCardModule : WagyumonModule {
             else it.flags[CardStyle.SIGN_XY_KEY] = "${request.signX},${request.signY}"
             if (request.partnerX == CardStyle.AUTO && request.partnerScale == 100) it.flags.remove(CardStyle.PARTNER_XY_KEY)
             else it.flags[CardStyle.PARTNER_XY_KEY] = "${request.partnerX},${request.partnerY},${request.partnerScale}"
+            if (request.band) it.flags.remove(CardStyle.BAND_KEY) else it.flags[CardStyle.BAND_KEY] = "off"
             when (partner) {
                 null -> {}
                 "" -> it.flags.remove(CardStyle.PARTNER_KEY)
