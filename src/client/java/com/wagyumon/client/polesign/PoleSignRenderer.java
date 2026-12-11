@@ -24,12 +24,13 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             MultiBufferSource buffers, int light, int overlay) {
         if (sign.getLevel() == null) return;
         long period = sign.intervalSeconds() * 20L;
-        long time = sign.getLevel().getGameTime();
+        double now = smoothTime(sign.getLevel(), partialTick);
+        long time = (long) Math.floor(now);
         long slot = Math.floorDiv(time, period);
         ResourceLocation current = ClientPoleImages.textureAt(sign, slot);
         // The transition runs at the start of each slot: 0.6 s, or half the interval when that is shorter.
         float duration = Math.min(TRANSITION_TICKS, period / 2F);
-        float phase = Math.floorMod(time, period) + partialTick;
+        float phase = (float) (Math.floorMod(time, period) + (now - time));
         ResourceLocation previous = phase < duration ? ClientPoleImages.textureAt(sign, slot - 1) : current;
         String effect = previous.equals(current) ? "none" : sign.transition();
         float progress = effect.equals("none") ? 1F : ease(phase / duration);
@@ -42,7 +43,8 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
             switch (effect) {
                 case "fade" -> {
                     poster(buffers, pose, previous, -0.49F, 0.49F, 0F, 1F, 1F, 0F);
-                    poster(buffers, pose, current, -0.49F, 0.49F, 0F, 1F, progress, 0.0008F);
+                    // Far enough in front that the two layers never z-fight, even from across the town.
+                    poster(buffers, pose, current, -0.49F, 0.49F, 0F, 1F, progress, FADE_Z);
                 }
                 case "slide" -> {
                     // The old ad is pushed up and out while the new one rises from below.
@@ -70,6 +72,25 @@ public final class PoleSignRenderer implements BlockEntityRenderer<PoleSignBlock
         }
     }
     private static final float TRANSITION_TICKS = 12F;
+    private static final float FADE_Z = 0.01F;
+
+    /**
+     * Client clock for the ads that never runs backwards. The server corrects the client's game time about once a
+     * second, and a client that ran a tick ahead jumps back. Near a slot boundary that flipped the board back to the
+     * previous ad for a frame or two (the flicker at the start of a transition). Small backward steps are held;
+     * a big jump (world change, /time set) resets the clock.
+     */
+    private static double shownTime = Double.NaN;
+    private static int shownLevel;
+
+    private static double smoothTime(net.minecraft.world.level.Level level, float partialTick) {
+        double t = level.getGameTime() + (double) partialTick;
+        int id = System.identityHashCode(level);
+        if (shownLevel != id || Double.isNaN(shownTime) || Math.abs(t - shownTime) > 40.0) shownTime = t;
+        else if (t > shownTime) shownTime = t;
+        shownLevel = id;
+        return shownTime;
+    }
     private static final float BOTTOM = 1.01F, TOP = 3.99F;
 
     /** Smoothstep, so effects start and end gently. */

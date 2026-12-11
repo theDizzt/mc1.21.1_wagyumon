@@ -1,6 +1,5 @@
 package com.wagyumon.client.pokedex
 
-import com.cobblemon.mod.common.api.drop.ItemDropEntry
 import com.cobblemon.mod.common.api.moves.MoveTemplate
 import com.cobblemon.mod.common.api.pokedex.PokedexEntryProgress
 import com.cobblemon.mod.common.api.pokedex.entry.PokedexForm
@@ -17,15 +16,13 @@ import com.cobblemon.mod.common.pokemon.requirements.LevelRequirement
 import com.wagyumon.client.editor.MoveVisuals
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.world.item.ItemStack
 import org.joml.Quaternionf
 import org.lwjgl.glfw.GLFW
 
 /**
- * 도감 상세. 왼쪽: 이름·번호, 탭(정보·능력치·기술·진화·특성·드롭), 오른쪽: 첫 번째 타입 색 원 위의 모델(끌어서 회전).
+ * 도감 상세. 왼쪽: 이름·번호, 탭(정보·능력치·기술·진화·특성·서식지), 오른쪽: 첫 번째 타입 색 원 위의 모델(끌어서 회전).
  * Cobblemon 도감 기능: 폼·성별·색이 다른 모습(본 것만), 포즈, 변형, 울음소리, 진화 단계 이동.
  * 발견만 한 포켓몬은 모습·타입·크기까지, 포획하면 전부 보인다. 아래 ◀ [뒤로] ▶ 로 넘기거나 그리드로 돌아간다.
  */
@@ -240,14 +237,14 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val y = contentTop - scroll
         contentH = when {
             !known -> note(g, x, y, "아직 발견하지 못한 포켓몬입니다.")
-            !owned && tab != 0 && tab != 3 -> note(g, x, y, "포획하면 볼 수 있습니다.")
+            !owned && tab != 0 && tab != 3 && tab != 5 -> note(g, x, y, "포획하면 볼 수 있습니다.")
             else -> when (tab) {
                 0 -> info(g, x, y, w)
                 1 -> stats(g, x, y, w)
                 2 -> moves(g, x, y, w)
                 3 -> evolutions(g, x, y, w, mouseX, mouseY, ticks)
                 4 -> abilities(g, x, y, w)
-                else -> drops(g, x, y, w)
+                else -> habitats(g, x, y, w)
             }
         }
         g.disableScissor()
@@ -617,20 +614,45 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         return y - y0
     }
 
-    // --- 드롭
-    private fun drops(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
+    // --- 서식지 (서버의 영역별 야생 스폰 설정, region_spawns.json)
+    private fun habitats(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
+        val entries = DexHabitatClient.of(row.species.resourceIdentifier.path)
+        if (entries.isEmpty()) return note(g, x, y0, "야생에서 만날 수 있는 곳이 없습니다.")
         var y = y0
-        val entries = runCatching { formData.drops.entries }.getOrDefault(emptyList()).filterIsInstance<ItemDropEntry>()
-        entries.forEach { e ->
-            val item = BuiltInRegistries.ITEM.get(e.item)
-            g.renderItem(ItemStack(item), x, y)
-            g.drawString(font, item.description.string, x + 22, y + 4, 0xFF30343B.toInt(), false)
-            val range = e.quantityRange?.let { if (it.first == it.last) "${it.first}개" else "${it.first}~${it.last}개" } ?: "${e.quantity}개"
-            val text = "%s · %.0f%%".format(range, e.percentage)
-            g.drawString(font, text, x + w - font.width(text), y + 4, 0xFF6B7380.toInt(), false)
-            y += 20
+        entries.groupBy { it.region }.forEach { (region, list) ->
+            // 영역 제목: 강조 막대 + 굵은 이름 + 구분선
+            g.fill(x, y + 1, x + 2, y + 10, accent)
+            val title = DexDraw.bold(region)
+            g.drawString(font, title, x + 6, y + 2, 0xFF30343B.toInt(), false)
+            g.fill(x + 10 + font.width(title), y + 6, x + w, y + 7, 0xFFE3E6EA.toInt())
+            y += 16
+            list.forEachIndexed { i, e ->
+                if (i % 2 == 1) g.fill(x, y - 2, x + w, y + 12, 0xFFF6F7F9.toInt())
+                // 서식지 칩 (색 = 서식지), 레벨, 조건, 오른쪽 희귀도
+                val (habitatName, habitatColor) = HABITAT[e.habitat] ?: (e.habitat to 0xFF8A9099.toInt())
+                val chipW = DexDraw.softChip(g, font, habitatName, x, y - 1, habitatColor)
+                var tx = x + chipW + 6
+                val level = e.level.takeIf { it.isNotBlank() }?.let { "Lv." + it.replace("-", "~") } ?: ""
+                if (level.isNotEmpty()) {
+                    g.drawString(font, DexDraw.bold(level), tx, y + 1, 0xFF30343B.toInt(), false)
+                    tx += font.width(DexDraw.bold(level)) + 8
+                }
+                val (rarityName, rarityColor) = RARITY[e.bucket] ?: (e.bucket to 0xFF8A9099.toInt())
+                val rarityW = font.width(DexDraw.bold(rarityName)) + 12
+                val conditions = buildList {
+                    if (e.form.isNotBlank()) add(e.form)
+                    if (e.time.isNotBlank()) add(TIME[e.time] ?: e.time)
+                    e.weather.split(',').filter { it.isNotBlank() }.forEach { id ->
+                        add(com.wagyumon.feature.weather.WeatherType.byId(id)?.label ?: id)
+                    }
+                }.joinToString(" · ")
+                if (conditions.isNotEmpty())
+                    g.drawString(font, font.plainSubstrByWidth(conditions, (x + w - rarityW - 6 - tx).coerceAtLeast(0)), tx, y + 1, 0xFF6B7380.toInt(), false)
+                DexDraw.softChip(g, font, rarityName, x + w - rarityW, y - 1, rarityColor)
+                y += 14
+            }
+            y += 8
         }
-        if (entries.isEmpty()) return note(g, x, y0, "떨어뜨리는 아이템이 없습니다.")
         return y - y0
     }
 
@@ -703,7 +725,24 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     }
 
     companion object {
-        private val TABS = listOf("정보", "능력치", "기술", "진화", "특성", "드롭")
+        private val TABS = listOf("정보", "능력치", "기술", "진화", "특성", "서식지")
+        /** 서식지 이름·칩 색 */
+        private val HABITAT = mapOf(
+            "land" to ("땅" to 0xFF7FB069.toInt()), "water" to ("물속" to 0xFF4F8FD8.toInt()),
+            "surface" to ("수면" to 0xFF5FB6D9.toInt()), "seafloor" to ("해저" to 0xFF3D6FA8.toInt()),
+            "lava" to ("용암" to 0xFFE0673A.toInt()), "air" to ("하늘" to 0xFF8FB8EA.toInt()),
+        )
+        /** 희귀도 이름·칩 색 */
+        private val RARITY = mapOf(
+            "common" to ("흔함" to 0xFF8A9099.toInt()), "uncommon" to ("가끔" to 0xFF4CAF7A.toInt()),
+            "rare" to ("드묾" to 0xFF4F7FD8.toInt()), "ultra-rare" to ("매우 드묾" to 0xFF9B5FD6.toInt()),
+            "boss" to ("보스" to 0xFFD9573B.toInt()),
+        )
+        /** Cobblemon timeRange 이름 */
+        private val TIME = mapOf(
+            "day" to "낮", "night" to "밤", "morning" to "아침", "noon" to "한낮", "afternoon" to "오후",
+            "evening" to "저녁", "dusk" to "해질녘", "dawn" to "새벽", "midnight" to "한밤", "twilight" to "황혼",
+        )
         private val POSE_NAMES = linkedMapOf(
             PoseType.PROFILE to "기본", PoseType.STAND to "서기", PoseType.WALK to "걷기", PoseType.SLEEP to "잠자기",
             PoseType.HOVER to "호버링", PoseType.FLY to "비행", PoseType.FLOAT to "떠 있기", PoseType.SWIM to "수영", PoseType.GLIDE to "활공",

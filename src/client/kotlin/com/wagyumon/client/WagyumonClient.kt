@@ -52,6 +52,7 @@ object WagyumonClient : ClientModInitializer {
         )
         ClientMusicPlayer.register()
         RegionTitleOverlay.register()
+        com.wagyumon.client.pokedex.DexHabitatClient.register()
         com.wagyumon.client.weather.ClientWeather.register()
         com.wagyumon.client.editor.EditorClient.register()
         com.wagyumon.client.samples.PokemonSampleScreen.register()

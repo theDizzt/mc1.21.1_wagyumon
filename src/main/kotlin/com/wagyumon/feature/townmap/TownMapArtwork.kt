@@ -27,6 +27,44 @@ object TownMapArtwork {
     private const val CELL = 6
     private const val COLUMNS = 128
 
+    /** 분위기 키워드 → 마을 색 (파스텔). 먼저 맞는 것을 쓴다. */
+    private val TOWN_MOODS = listOf(
+        listOf("항구", "포구", "해안", "바다", "어촌", "harbor", "port", "sea") to 0x8CCBE0,
+        listOf("숲", "나무", "수림", "forest", "wood") to 0xA9D58A,
+        listOf("눈", "설", "얼음", "빙", "snow", "ice", "frost") to 0xD6EAF6,
+        listOf("화산", "불", "용암", "열", "volcano", "fire", "lava") to 0xF2A97E,
+        listOf("사막", "모래", "desert", "sand") to 0xEBD49A,
+        listOf("꽃", "벚", "정원", "flower", "garden", "blossom") to 0xF5B8CF,
+        listOf("광산", "고원", "돌", "바위", "mine", "stone", "rock") to 0xC9B49A,
+        listOf("유령", "묘지", "안개", "ghost", "grave", "mist") to 0xB4A6CF,
+        listOf("성", "궁", "왕", "castle", "royal") to 0xD8C2EE,
+        listOf("도시", "시티", "city", "metro") to 0xB7C3E0,
+    )
+    /** 키워드가 없는 마을은 이름으로 정해지는 색 (마을마다 다르게, 다시 그려도 같은 색). */
+    private val TOWN_PALETTE = listOf(0xF4C7A1, 0xF6D98B, 0xB9E0B0, 0xA9D3EE, 0xD9C2EE, 0xF3B6B6, 0xF2D0A4, 0xC4E3D8)
+
+    /**
+     * 마을 색 (0xRRGGBB): 영역의 `titleColor`(진입 연출 색)가 있으면 그 색을 옅게, 없으면 이름·설명의 분위기 키워드,
+     * 그것도 없으면 이름으로 고른 파스텔 색. 지도 그림과 타운맵 마커가 같은 색을 쓴다.
+     */
+    fun townColor(region: RegionDefinition): Int {
+        region.titleColor.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.let { hex ->
+            val c = hex.toInt(16)
+            fun ch(s: Int) = (((c shr s) and 255) + (255 - ((c shr s) and 255)) * 0.45f).toInt().coerceIn(0, 255)
+            return (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        }
+        val text = (region.name + " " + region.description).lowercase()
+        TOWN_MOODS.firstOrNull { (words, _) -> words.any { it in text } }?.let { return it.second }
+        val key = region.id.ifBlank { region.name }
+        return TOWN_PALETTE[Math.floorMod(key.hashCode(), TOWN_PALETTE.size)]
+    }
+
+    /** 지붕 테두리용으로 어둡게. */
+    private fun rimOf(color: Int): Int {
+        fun ch(s: Int) = (((color shr s) and 255) * 0.72f).toInt().coerceIn(0, 255)
+        return (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
     fun kind(region: RegionDefinition): MapKind {
         val explicit = region.properties.get("mapType")?.takeIf { it.isJsonPrimitive }?.asString
         if (explicit != null) return when (explicit) {
@@ -104,7 +142,8 @@ object TownMapArtwork {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             g.stroke = BasicStroke((canvas.width / 512f).coerceAtLeast(1f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
             drawn(map, regions).sortedBy { it.priority }.forEach { region ->
-                val color = Color(kind(region).color)
+                val kind = kind(region)
+                val color = Color(if (kind == MapKind.TOWN) townColor(region) else kind.color)
                 region.shapes.forEach { shape ->
                     val p = path(map, corners(shape), canvas.width.toDouble(), canvas.height.toDouble())
                     g.color = color; g.fill(p); g.color = color.darker(); g.draw(p)
@@ -218,11 +257,11 @@ object TownMapArtwork {
             val order = listOf(MapKind.ISLAND, MapKind.ROUTE, MapKind.BEACH, MapKind.LANDMARK, MapKind.FOREST, MapKind.MOUNTAIN, MapKind.TOWN)
             shown.filter { kinds.getValue(it) in order }
                 .sortedWith(compareBy({ it.priority }, { order.indexOf(kinds.getValue(it)) }))
-                .forEach { region -> terrain(g, kinds.getValue(region), parts.getValue(region).land) }
+                .forEach { region -> terrain(g, kinds.getValue(region), parts.getValue(region).land, townColor(region)) }
             roads(g, links, land)
             // Towns sit on top of the roads that lead into them.
             shown.filter { kinds[it] == MapKind.TOWN }.sortedBy { it.priority }
-                .forEach { region -> terrain(g, MapKind.TOWN, parts.getValue(region).land) }
+                .forEach { region -> terrain(g, MapKind.TOWN, parts.getValue(region).land, townColor(region)) }
         } finally { g.dispose() }
         val canvas = BufferedImage(cols * CELL, rows * CELL, BufferedImage.TYPE_INT_ARGB)
         val out = canvas.createGraphics()
@@ -324,7 +363,7 @@ object TownMapArtwork {
         g.clip = saved
     }
 
-    private fun terrain(g: Graphics2D, kind: MapKind, p: Area) {
+    private fun terrain(g: Graphics2D, kind: MapKind, p: Area, town: Int = 0xEDE3BF) {
         if (p.isEmpty) return
         fun rimmed(rim: Int, fill: Int, width: Float = 1f) {
             g.color = Color(rim); g.stroke = BasicStroke(width); g.fill(p); g.draw(p)
@@ -338,7 +377,8 @@ object TownMapArtwork {
             MapKind.ISLAND -> dots(g, p, 0x7EC551, 3)
             MapKind.MOUNTAIN -> rimmed(0x7A4A26, kind.color, 2f)
             MapKind.FOREST -> rimmed(0x2F7A30, kind.color, 2f)
-            MapKind.TOWN -> rimmed(0xB9A777, 0xEDE3BF)
+            // 마을은 분위기 색 (townColor)
+            MapKind.TOWN -> rimmed(rimOf(town), town)
             MapKind.LANDMARK -> rimmed(0x78C24A, 0xA6DD72)
             MapKind.SEA -> Unit
         }

@@ -1,73 +1,89 @@
 package com.wagyumon.client.townmap
 
 import com.mojang.blaze3d.systems.RenderSystem
+import com.wagyumon.client.editor.LightTheme
+import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.client.pokedex.DexButton
+import com.wagyumon.client.pokedex.DexDraw
 import com.wagyumon.feature.townmap.MapKind
 import com.wagyumon.feature.townmap.MapPlace
-import com.wagyumon.feature.townmap.TownMapPayload
-import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.AbstractButton
-import net.minecraft.client.gui.components.Tooltip
-import net.minecraft.client.gui.narration.NarrationElementOutput
-import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.gui.screens.ConfirmScreen
-import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.townmap.TownFlyRequest
 import com.wagyumon.feature.townmap.TownFlyResult
+import com.wagyumon.feature.townmap.TownMapPayload
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.client.gui.components.Tooltip
+import net.minecraft.client.gui.screens.ConfirmScreen
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.ResourceLocation
 import kotlin.math.roundToInt
 
-private const val LABEL_SCALE = 0.7f
+private const val LABEL_SCALE = 0.8f
 private val WILD_NUMBER = Regex("와일드\\s*존\\s*(\\d+)")
+private val ANY_NUMBER = Regex("\\d+")
 
+/**
+ * 타운맵 (도감과 같은 밝은 디자인, docs/UI_DESIGN.md).
+ * 왼쪽: 제목·지도(마커, 와일드 존 번호, 내 위치)·범례·내 위치 줄. 오른쪽: 장소 목록(휠·◀ ▶ 로 넘김)과 고른 장소 정보·공중날기.
+ */
 class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal(data.config.title)) {
-    private val device = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/gui/pokedex/pokedex_base_black.png")
-    private val display = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/gui/pokedex/pokedex_screen.png")
-    private var fx = 0; private var fy = 0; private var fw = 0; private var fh = 0
-    private var ix = 0; private var iy = 0; private var right = 0; private var bottom = 0; private var side = 0
+    private val accent = LightTheme.ACCENT
     private var left = 0; private var top = 0; private var mapWidth = 0; private var mapHeight = 0
+    private var panelX = 0; private var listTop = 0; private var listBottom = 0; private var infoTop = 0
     private var ticks = 0; private var page = 0; private var selected = -1; private var rows = 1
     private var flying = false
     private var flightTicks = 0
     private var flightMessage = ""
     private var labels: List<MapLabel> = emptyList()
-    private val pageCount get() = ((data.config.places.size + rows - 1) / rows).coerceAtLeast(1)
+    /** 줌 배율(1~[MAX_ZOOM])과 확대된 지도 안에서 보이는 칸의 왼쪽 위 (픽셀). */
+    private var zoom = 1f
+    private var panX = 0f; private var panY = 0f
+    private var dragging = false
+    private var zoomButtons: List<DexButton> = emptyList()
+    private val contentW get() = mapWidth * zoom
+    private val contentH get() = mapHeight * zoom
+    private val places get() = data.config.places
+    private val pageCount get() = ((places.size + rows - 1) / rows).coerceAtLeast(1)
+
     override fun init() {
-        fw = minOf(740, width - 12, ((height - 12) * 345.0 / 207).toInt()).coerceAtLeast(1)
-        fh = (fw * 207.0 / 345).roundToInt()
-        fx = (width - fw) / 2; fy = (height - fh) / 2
-        ix = fx + fw * 18 / 345; iy = fy + fh * 25 / 207
-        right = fx + fw * 327 / 345; bottom = fy + fh * 195 / 207
-        side = right - ((right - ix) / 3).coerceAtMost(150)
-        val availableW = (side - ix - 8).coerceAtLeast(1)
-        val availableH = (bottom - iy - 70).coerceAtLeast(1)
+        val margin = 14
+        val panelW = (width * 0.3f).toInt().coerceIn(130, 190)
+        panelX = width - margin - panelW
+        // 지도: 제목 아래 ~ 범례·위치 줄 위, 이미지 비율 유지
+        val areaX = margin; val areaY = 50
+        val areaW = (panelX - 12 - areaX).coerceAtLeast(1)
+        val areaH = (height - 42 - areaY).coerceAtLeast(1)
         val aspect = if (data.imageSize > 0 && data.imageHeight > 0) data.imageWidth.toDouble() / data.imageHeight else 4.0 / 3
-        mapWidth = availableW; mapHeight = (mapWidth / aspect).roundToInt().coerceAtLeast(1)
-        if (mapHeight > availableH) { mapHeight = availableH; mapWidth = (mapHeight * aspect).roundToInt().coerceIn(1, availableW) }
-        left = ix + (availableW - mapWidth) / 2 + 2
-        top = iy + 15 + (availableH - mapHeight) / 2
+        mapWidth = areaW; mapHeight = (mapWidth / aspect).roundToInt().coerceAtLeast(1)
+        if (mapHeight > areaH) { mapHeight = areaH; mapWidth = (mapHeight * aspect).roundToInt().coerceIn(1, areaW) }
+        left = areaX + (areaW - mapWidth) / 2
+        top = areaY + (areaH - mapHeight) / 2
+        clampPan()
         labels = mapLabels()
-        rows = ((bottom - iy - 69) / 20).coerceAtLeast(1)
+
+        // 오른쪽: 목록 + 넘기기 + 고른 장소 정보
+        infoTop = height - 96
+        listTop = 66
+        listBottom = infoTop - 26
+        rows = ((listBottom - listTop) / ROW_H).coerceAtLeast(1)
         page = page.coerceIn(0, pageCount - 1)
-        data.config.places.drop(page * rows).take(rows).forEachIndexed { i, place ->
-            val index = page * rows + i
-            val label = (if (place.region in data.visited) "● " else "○ ") + place.name.ifBlank { place.region }
-            addRenderableWidget(TealButton(label, side + 3, iy + 15 + i * 20, right - side - 6) { selected = index; rebuildWidgets() })
-                .setTooltip(Tooltip.create(Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")))
-        }
-        addRenderableWidget(TealButton("<", side + 3, bottom - 51, 23) { page--; rebuildWidgets() }).active = page > 0
-        addRenderableWidget(TealButton(">", right - 26, bottom - 51, 23) { page++; rebuildWidgets() }).active = page < pageCount - 1
-        addRenderableWidget(TealButton("닫기", right - 46, bottom - 23, 43) { onClose() })
-        val place = data.config.places.getOrNull(selected)
-        val reason = when {
-            place == null -> "이동할 장소를 선택하세요."
-            place.region !in data.flyTargets -> "공중날기 도착 지점이 없는 장소입니다."
-            place.region !in data.visited -> "먼저 직접 방문해야 합니다."
-            place.region in data.flyLocks -> data.flyLocks.getValue(place.region)
-            else -> data.flyReason
-        }
-        addRenderableWidget(TealButton(if (flying) "이동 중" else "공중날기", right - 111, bottom - 23, 62) {
-            val target = place ?: return@TealButton
+
+        addRenderableWidget(DexButton(width - margin - 58, 10, 58, 14, "✕ 나가기", { accent }) { onClose() })
+        // 줌: 지도 오른쪽 위 + / − (휠·드래그로도 조작)
+        // (지도 위에 그려야 해서 addWidget 으로 등록하고 render 에서 지도 다음에 그린다)
+        zoomButtons = listOf(
+            DexButton(left + mapWidth - 40, top + 4, 16, 14, "+", { accent }) { zoomAt(ZOOM_STEP, left + mapWidth / 2.0, top + mapHeight / 2.0) }
+                .also { it.active = zoom < MAX_ZOOM },
+            DexButton(left + mapWidth - 20, top + 4, 16, 14, "−", { accent }) { zoomAt(1 / ZOOM_STEP, left + mapWidth / 2.0, top + mapHeight / 2.0) }
+                .also { it.active = zoom > 1f },
+        )
+        zoomButtons.forEach { addWidget(it) }
+        addRenderableWidget(DexButton(panelX, listBottom + 6, 22, 14, "◀", { accent }) { page--; rebuildWidgets() }).active = page > 0
+        addRenderableWidget(DexButton(width - margin - 22, listBottom + 6, 22, 14, "▶", { accent }) { page++; rebuildWidgets() }).active = page < pageCount - 1
+
+        val place = places.getOrNull(selected)
+        val reason = flyReason(place)
+        addRenderableWidget(DexButton(panelX, height - 30, panelW, 18, if (flying) "이동 중…" else "공중날기", { accent }, filled = true) {
+            val target = place ?: return@DexButton
             minecraft?.setScreen(ConfirmScreen({ yes ->
                 minecraft?.setScreen(this)
                 if (yes) {
@@ -76,75 +92,296 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
                     } else flightMessage = "서버가 공중날기를 지원하지 않습니다."
                     rebuildWidgets()
                 }
-            }, Component.literal("공중날기"), Component.literal("${target.name.ifBlank { target.region }}(으)로 이동할까요?")))
-        }).also { it.active = reason.isEmpty() && !flying; it.setTooltip(Tooltip.create(Component.literal(reason.ifEmpty { "방문한 장소로 이동합니다." }))) }
-    }
-    private inner class TealButton(label: String, x: Int, y: Int, w: Int, val click: () -> Unit) : AbstractButton(x, y, w, 18, Component.literal(label)) {
-        override fun onPress() = click()
-        override fun updateWidgetNarration(output: NarrationElementOutput) { defaultButtonNarrationText(output) }
-        override fun renderWidget(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
-            g.fill(x, y, x + width, y + height, if (isHoveredOrFocused() && active) 0xFF246C8C.toInt() else 0xFF3998B1.toInt())
-            g.drawCenteredString(font, font.plainSubstrByWidth(message.string, width - 6), x + width / 2, y + 5, if (active) 0xEFFFFF else 0x7BB7C8)
+            }, Component.literal("공중날기"), Component.literal("${nameOf(target)}(으)로 이동할까요?")))
+        }).also {
+            it.active = reason.isEmpty() && !flying
+            it.setTooltip(Tooltip.create(Component.literal(reason.ifEmpty { "방문한 장소로 이동합니다." })))
         }
     }
+
+    private fun flyReason(place: MapPlace?): String = when {
+        place == null -> "이동할 장소를 고르세요."
+        place.region !in data.flyTargets -> "공중날기 도착 지점이 없는 장소입니다."
+        place.region !in data.visited -> "먼저 직접 방문해야 합니다."
+        place.region in data.flyLocks -> data.flyLocks.getValue(place.region)
+        else -> data.flyReason
+    }
+
+    private fun nameOf(place: MapPlace) = place.name.ifBlank { place.region }
+    private fun visited(place: MapPlace) = place.region in data.visited
+
     override fun tick() {
         ticks++
-        if (flying && ++flightTicks > 200) { flying = false; flightMessage = "응답 지연. 지도를 다시 열어 확인하세요."; rebuildWidgets() }
+        if (flying && ++flightTicks > 200) { flying = false; flightMessage = "응답이 늦습니다. 지도를 다시 열어 확인하세요."; rebuildWidgets() }
     }
+
     fun flightResult(result: TownFlyResult) {
         if (result.token != data.token) return
         flying = false; flightMessage = result.message
         if (result.success) { minecraft?.player?.displayClientMessage(Component.literal(result.message), false); onClose() }
         else rebuildWidgets()
     }
+
     override fun onClose() { if (!flying) super.onClose() }
     override fun isPauseScreen() = false
+
+    // ---------- 그리기 ----------
+
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.renderBackground(g, mouseX, mouseY, partialTick)
-        RenderSystem.enableBlend()
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
-        g.blit(display, fx, fy, fw, fh, 0f, 0f, 345, 207, 345, 207)
-        g.fill(ix, iy, right, bottom, 0xFF59CDD5.toInt())
-        g.fill(ix + 1, iy + 1, side - 3, bottom - 31, 0xFF4ABAC9.toInt())
-        g.fill(side, iy, right, bottom - 31, 0xFF8BE6EA.toInt())
-        g.fill(ix + 1, iy + 1, side - 3, iy + 13, 0xFF3998B1.toInt())
-        g.fill(side + 1, iy + 1, right - 1, iy + 13, 0xFF3998B1.toInt())
-        g.fill(ix + 1, bottom - 28, right - 114, bottom - 2, 0xFFEFFCFF.toInt())
-        g.blit(device, fx, fy, fw, fh, 0f, 0f, 345, 207, 345, 207)
+        g.fill(0, 0, width, height, -1)
+        // 오른쪽 아래 옅은 몬스터볼 문양 (목록 판 뒤)
+        val r = (height * 0.5f).toInt()
+        val cx = width - r / 4; val cy = height - r / 5
+        DexDraw.disc(g, cx, cy, r, LightTheme.ACCENT_PALE)
+        DexDraw.disc(g, cx, cy, (r * 0.86f).toInt(), -1, clipTop = cy + (r * 0.04f).toInt())
+        DexDraw.disc(g, cx, cy, (r * 0.36f).toInt(), LightTheme.ACCENT_PALE)
+        DexDraw.disc(g, cx, cy, (r * 0.22f).toInt(), -1)
     }
-    private fun text(g: GuiGraphics, value: String, x: Int, y: Int, maxWidth: Int, color: Int = 0xFFFFFF) {
-        g.drawString(font, font.plainSubstrByWidth(value, maxWidth.coerceAtLeast(1)), x, y, color, false)
+
+    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(g, mouseX, mouseY, partialTick)
+        var hover: Component? = null
+
+        // 제목: 위에 "타운맵 · 방문 n/m", 강조 막대 + 큰 이름
+        val visitedCount = places.count(::visited)
+        g.drawString(font, DexDraw.bold("타운맵 · 방문 $visitedCount/${places.size}"), 24, 12, LightTheme.TEXT_FAINT, false)
+        g.fill(14, 24, 18, 44, accent)
+        DexDraw.scaled(g, font, DexDraw.big(font.plainSubstrByWidth(title.string, ((panelX - 40) / 2.2f).toInt())), 24f, 25f, 2.2f, 0xFF111111.toInt())
+
+        hover = renderMap(g, mouseX, mouseY) ?: hover
+        // 줌 버튼과 배율 (지도 위)
+        zoomButtons.forEach { it.render(g, mouseX, mouseY, partialTick) }
+        val zoomText = "×%.1f".format(zoom)
+        val zx = left + mapWidth - 46 - font.width(zoomText) - 6
+        DexDraw.roundRect(g, zx, top + 4, font.width(zoomText) + 8, 14, 0xE6FFFFFF.toInt(), 3f)
+        g.drawString(font, zoomText, zx + 4, top + 7, LightTheme.TEXT_DIM, false)
+        renderLegend(g)
+        hover = renderList(g, mouseX, mouseY) ?: hover
+        renderInfo(g)
+
+        hover?.let { g.renderTooltip(font, font.split(it, minOf(300, width - 20)), mouseX, mouseY) }
     }
-    private data class MapLabel(val index: Int, val text: String, val x: Int, val y: Int, val w: Int, val h: Int) {
+
+    /** 지도 + 마커 + 이름표 + 내 위치. 마우스가 올라간 장소의 설명을 돌려준다. */
+    private fun renderMap(g: GuiGraphics, mouseX: Int, mouseY: Int): Component? {
+        var hover: Component? = null
+        g.renderOutline(left - 1, top - 1, mapWidth + 2, mapHeight + 2, LightTheme.DIVIDER)
+        g.fill(left, top, left + mapWidth, top + mapHeight, LightTheme.ACCENT_SOFT)
+        val texture = TownMapClient.texture(data)
+        if (texture != null) {
+            RenderSystem.enableBlend()
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
+            g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+            g.blit(texture, left - panX.roundToInt(), top - panY.roundToInt(), contentW.roundToInt(), contentH.roundToInt(),
+                0f, 0f, data.imageWidth, data.imageHeight, data.imageWidth, data.imageHeight)
+            g.disableScissor()
+        } else {
+            for (x in left until left + mapWidth step 8) g.fill(x, top, x + 1, top + mapHeight, 0xFFC9DDF5.toInt())
+            for (y in top until top + mapHeight step 8) g.fill(left, y, left + mapWidth, y + 1, 0xFFC9DDF5.toInt())
+            val hint = when {
+                TownMapClient.failed(data) -> "지도 이미지 오류"
+                data.imageSize > 0 && ticks > 600 -> "전송이 늦습니다 · 다시 열어 주세요"
+                data.imageSize > 0 -> "지도를 불러오는 중…"
+                else -> "지역 안내 지도"
+            }
+            g.drawString(font, DexDraw.bold(hint), left + 6, top + 6, LightTheme.TEXT_DIM, false)
+        }
+
+        fun describe(place: MapPlace) = Component.literal("${nameOf(place)} · ${if (visited(place)) "방문함" else "미방문"}")
+        g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+        // 마커 위에 이름표, 고른 마커는 이웃보다 위에. 번호 있는 도로는 마커 대신 번호를 가운데에.
+        places.indices.sortedBy { it == selected }.forEach { index ->
+            val place = places[index]
+            if (routeNumber(place) != null) return@forEach
+            marker(g, place, index == selected)
+            val x = markerX(place); val y = markerY(place)
+            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = describe(place)
+        }
+        labels.sortedBy { it.index == selected }.forEach { label ->
+            val place = places[label.index]
+            val fill = when {
+                label.index == selected -> accent
+                visited(place) -> -1
+                else -> 0xFFD5DAE0.toInt()
+            }
+            if (label.route && label.index == selected) {
+                // 고른 도로 번호: 강조색 바탕
+                DexDraw.roundRect(g, label.x - 1, label.y - 1, label.w + 2, label.h + 2, accent, 3f)
+                DexDraw.outlined(g, font, label.text, label.x + 1f, label.y + 1f, label.scale, -1, 0xFF1D2A36.toInt())
+            } else DexDraw.outlined(g, font, label.text, label.x + 1f, label.y + 1f, label.scale, fill, 0xFF1D2A36.toInt())
+            if (hover == null && mouseX >= label.x && mouseX < label.x + label.w && mouseY >= label.y && mouseY < label.y + label.h)
+                hover = describe(place)
+        }
+        // 내 위치: 흰 테두리 + 강조색 원 (깜박임)
+        playerPoint()?.let { (x, y) ->
+            DexDraw.disc(g, x, y, 5, -1)
+            DexDraw.disc(g, x, y, 4, if ((ticks / 10) % 2 == 0) 0xFFE0524A.toInt() else 0xFFF08A80.toInt())
+            DexDraw.disc(g, x, y, 1, -1)
+            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = Component.literal("내 위치")
+        }
+        g.disableScissor()
+        return hover
+    }
+
+    private fun playerPoint(): Pair<Int, Int>? {
+        val player = minecraft?.player ?: return null
+        val c = data.config
+        if (player.level().dimension().location().toString() != c.dimension) return null
+        val px = (player.x - c.minX) / (c.maxX - c.minX); val pz = (player.z - c.minZ) / (c.maxZ - c.minZ)
+        if (px !in 0.0..1.0 || pz !in 0.0..1.0) return null
+        return left + (px * (contentW - 1) - panX).roundToInt() to top + (pz * (contentH - 1) - panY).roundToInt()
+    }
+
+    /** 지도 아래: 종류 범례(색 사각형 + 이름), 그 아래 내 위치 줄. */
+    private fun renderLegend(g: GuiGraphics) {
+        var x = 14
+        val y = height - 36
+        val limit = panelX - 12
+        MapKind.entries.forEach { kind ->
+            val w = 10 + font.width(kind.label) + 10
+            if (x + w > limit) return@forEach
+            g.fill(x, y + 1, x + 7, y + 8, kind.color or 0xFF000000.toInt())
+            g.renderOutline(x, y + 1, 7, 7, 0x30000000)
+            g.drawString(font, kind.label, x + 10, y, LightTheme.TEXT_DIM, false)
+            x += w
+        }
+        val player = minecraft?.player
+        val c = data.config
+        val position = when {
+            player == null -> ""
+            player.level().dimension().location().toString() != c.dimension -> "● 내 위치: 다른 차원"
+            playerPoint() == null -> "● 내 위치: 지도 밖 (X ${player.blockX} / Z ${player.blockZ})"
+            else -> "● 내 위치: X ${player.blockX} / Z ${player.blockZ}"
+        }
+        g.drawString(font, font.plainSubstrByWidth(position, limit - 14), 14, height - 22, LightTheme.TEXT_DIM, false)
+        if (position.isNotEmpty()) g.drawString(font, "●", 14, height - 22, 0xFFE0524A.toInt(), false)
+    }
+
+    /** 오른쪽 장소 목록: 줄마다 종류 색 점 + 이름 + 방문 칩. 고른 줄은 옅은 파랑 + 왼쪽 강조 막대. */
+    private fun renderList(g: GuiGraphics, mouseX: Int, mouseY: Int): Component? {
+        val right = width - 14
+        g.fill(panelX, 50, panelX + 2, 59, accent)
+        g.drawString(font, DexDraw.bold("장소 목록"), panelX + 6, 51, LightTheme.TEXT, false)
+        val count = "${places.size}곳"
+        g.drawString(font, count, right - font.width(count), 51, LightTheme.TEXT_FAINT, false)
+        g.fill(panelX, 62, right, 63, LightTheme.DIVIDER)
+        if (places.isEmpty()) {
+            g.drawString(font, "장소가 없습니다.", panelX + 4, listTop + 4, LightTheme.TEXT_FAINT, false)
+            return null
+        }
+        var hover: Component? = null
+        places.drop(page * rows).take(rows).forEachIndexed { i, place ->
+            val index = page * rows + i
+            val y = listTop + i * ROW_H
+            val over = mouseX in panelX until right && mouseY in y until y + ROW_H - 2
+            when {
+                index == selected -> {
+                    g.fill(panelX, y, right, y + ROW_H - 2, LightTheme.ACCENT_SOFT)
+                    g.fill(panelX, y, panelX + 2, y + ROW_H - 2, accent)
+                }
+                over -> g.fill(panelX, y, right, y + ROW_H - 2, LightTheme.ACCENT_PALE)
+                i % 2 == 1 -> g.fill(panelX, y, right, y + ROW_H - 2, 0xFFF6F7F9.toInt())
+            }
+            val kind = kindOf(place)
+            g.fill(panelX + 6, y + 5, panelX + 12, y + 11, if (visited(place)) colorOf(place) else 0xFFC4CAD1.toInt())
+            val chip = if (visited(place)) "방문" else "미방문"
+            val chipW = font.width(DexDraw.bold(chip)) + 12
+            val nameW = right - chipW - 6 - (panelX + 16)
+            val name = DexDraw.bold(font.plainSubstrByWidth(nameOf(place), nameW))
+            g.drawString(font, name, panelX + 16, y + 4, if (visited(place)) LightTheme.TEXT else LightTheme.TEXT_FAINT, false)
+            DexDraw.softChip(g, font, chip, right - chipW - 2, y + 2, if (visited(place)) accent else 0xFF9AA0A8.toInt())
+            if (over) hover = Component.literal("${nameOf(place)} · ${kind.label}")
+        }
+        val pageText = "${page + 1} / $pageCount"
+        g.drawString(font, pageText, (panelX + right - font.width(pageText)) / 2, listBottom + 9, LightTheme.TEXT_DIM, false)
+        return hover
+    }
+
+    /** 고른 장소 정보 (공중날기 버튼 위). */
+    private fun renderInfo(g: GuiGraphics) {
+        val right = width - 14
+        g.fill(panelX, infoTop, right, infoTop + 1, LightTheme.DIVIDER)
+        val place = places.getOrNull(selected)
+        if (place == null) {
+            g.drawString(font, "목록이나 지도에서 장소를 고르세요.", panelX, infoTop + 8, LightTheme.TEXT_FAINT, false)
+        } else {
+            val kind = kindOf(place)
+            g.fill(panelX, infoTop + 7, panelX + 2, infoTop + 17, colorOf(place))
+            g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(nameOf(place), right - panelX - 6)), panelX + 6, infoTop + 8, LightTheme.TEXT, false)
+            g.drawString(font, "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}", panelX + 6, infoTop + 20, LightTheme.TEXT_DIM, false)
+        }
+        // 공중날기 안내 / 결과
+        val message = flightMessage.ifEmpty { flyReason(place).takeIf { place != null }.orEmpty() }
+        if (message.isNotEmpty()) {
+            font.split(Component.literal(message), right - panelX).take(2).forEachIndexed { i, line ->
+                g.drawString(font, line, panelX, infoTop + 34 + i * 10, if (flightMessage.isNotEmpty()) LightTheme.ACCENT_TEXT else LightTheme.TEXT_FAINT, false)
+            }
+        }
+    }
+
+    // ---------- 지도 마커·이름표 ----------
+
+    private data class MapLabel(val index: Int, val text: String, val x: Int, val y: Int, val w: Int, val h: Int,
+                                val scale: Float = LABEL_SCALE, val route: Boolean = false) {
         fun overlap(other: MapLabel): Int =
             (minOf(x + w, other.x + other.w) - maxOf(x, other.x)).coerceAtLeast(0) *
                 (minOf(y + h, other.y + other.h) - maxOf(y, other.y)).coerceAtLeast(0)
     }
+
     private fun kindOf(place: MapPlace) = MapKind.of(place.kind) ?: MapKind.guess(place.name)
-    private fun markerX(place: MapPlace) = left + (place.x * (mapWidth - 1)).roundToInt()
-    private fun markerY(place: MapPlace) = top + (place.y * (mapHeight - 1)).roundToInt()
+    /** 장소 색: 마을은 서버가 정한 분위기 색, 나머지는 종류 색. */
+    private fun colorOf(place: MapPlace): Int =
+        (place.color.takeIf { it.length == 6 }?.toIntOrNull(16) ?: kindOf(place).color) or 0xFF000000.toInt()
+    private fun markerX(place: MapPlace) = left + (place.x * (contentW - 1) - panX).roundToInt()
+    private fun markerY(place: MapPlace) = top + (place.y * (contentH - 1) - panY).roundToInt()
+    private fun onMap(x: Int, y: Int) = x in left - 8..left + mapWidth + 8 && y in top - 8..top + mapHeight + 8
+
+    /** 도로·와일드 존의 번호 ("와일드 존 3" → 3, "5번 도로" → 5). 번호가 없으면 null. */
+    private fun routeNumber(place: MapPlace): String? {
+        if (kindOf(place) != MapKind.ROUTE) return null
+        return WILD_NUMBER.find(place.name)?.groupValues?.get(1) ?: ANY_NUMBER.find(place.name)?.value
+    }
+
+    /** 이 축척에서 이름을 보일 종류: 마을·섬은 조금만 확대해도, 나머지는 크게 확대했을 때. */
+    private fun namesShown(kind: MapKind): Boolean = when (kind) {
+        MapKind.TOWN, MapKind.ISLAND -> zoom >= TOWN_NAME_ZOOM
+        else -> zoom >= DETAIL_NAME_ZOOM
+    }
     private val labelRank = listOf(MapKind.TOWN, MapKind.ISLAND, MapKind.LANDMARK, MapKind.MOUNTAIN, MapKind.FOREST,
         MapKind.ROUTE, MapKind.BEACH, MapKind.SEA)
 
     /**
-     * Towns get their names first, then landmarks, then routes. A name that would still cover another
-     * name is left out (the marker tooltip and the list still show it); the selected place always shows.
+     * 지도 글자. 번호 있는 도로는 항상 번호를 위치 정 가운데에 (마커 대신). 다른 장소 이름은 축척에 따라 자동으로:
+     * 마을·섬은 [TOWN_NAME_ZOOM] 배 이상, 그 밖은 [DETAIL_NAME_ZOOM] 배 이상에서 마커 옆에 단다.
+     * 다른 글자를 가리는 자리에는 달지 않고(목록·툴팁에서 볼 수 있음), 고른 장소는 항상 보인다.
      */
     private fun mapLabels(): List<MapLabel> {
         val labels = mutableListOf<MapLabel>()
-        val places = data.config.places
-        val markers = places.mapIndexed { index, place -> MapLabel(index, "", markerX(place) - 4, markerY(place) - 4, 9, 9) }
-        val order = places.indices.sortedWith(compareBy({ it != selected }, { labelRank.indexOf(kindOf(places[it])) }))
+        val h = (font.lineHeight * LABEL_SCALE).roundToInt() + 2
+        // 1) 도로 번호 (가운데)
+        val routeScale = (0.75f + 0.12f * zoom).coerceAtMost(1.2f)
+        places.forEachIndexed { index, place ->
+            val number = routeNumber(place) ?: return@forEachIndexed
+            val x = markerX(place); val y = markerY(place)
+            if (!onMap(x, y)) return@forEachIndexed
+            val w = (font.width(DexDraw.bold(number)) * routeScale).roundToInt() + 3
+            val rh = (font.lineHeight * routeScale).roundToInt() + 2
+            labels += MapLabel(index, number, x - w / 2, y - rh / 2, w, rh, routeScale, route = true)
+        }
+        // 2) 이름 (축척에 맞는 종류만, 우선순위 순)
+        val markers = places.mapIndexedNotNull { index, place ->
+            if (routeNumber(place) != null) null else MapLabel(index, "", markerX(place) - 4, markerY(place) - 4, 9, 9)
+        }
+        val order = places.indices.filter { routeNumber(places[it]) == null }
+            .sortedWith(compareBy({ it != selected }, { labelRank.indexOf(kindOf(places[it])) }))
         order.forEach { index ->
             val place = places[index]
-            // Only wild zones are named on the map, by number alone; other names are in the list and tooltips.
-            val number = WILD_NUMBER.find(place.name)?.groupValues?.get(1) ?: return@forEach
-            val label = number
-            val w = (font.width(label) * LABEL_SCALE).roundToInt() + 3
-            val h = (font.lineHeight * LABEL_SCALE).roundToInt() + 1
+            if (index != selected && !namesShown(kindOf(place))) return@forEach
             val x = markerX(place); val y = markerY(place)
-            val candidates = listOf(x - w / 2 to y + 6, x - w / 2 to y - h - 5,
-                x + 7 to y - h / 2, x - w - 6 to y - h / 2)
+            if (!onMap(x, y)) return@forEach
+            val label = nameOf(place)
+            val w = (font.width(DexDraw.bold(label)) * LABEL_SCALE).roundToInt() + 3
+            val candidates = listOf(x - w / 2 to y + 7, x - w / 2 to y - h - 6, x + 8 to y - h / 2, x - w - 7 to y - h / 2)
             val best = candidates.map { (lx, ly) ->
                 MapLabel(index, label, lx.coerceIn(left, (left + mapWidth - w).coerceAtLeast(left)),
                     ly.coerceIn(top, (top + mapHeight - h).coerceAtLeast(top)), w, h)
@@ -153,146 +390,104 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         }
         return labels
     }
-    private fun outlined(g: GuiGraphics, value: String, x: Int, y: Int, color: Int) {
-        for ((dx, dy) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) g.drawString(font, value, x + dx, y + dy, 0x1D3A4A, false)
-        g.drawString(font, value, x, y, color, false)
+
+    // ---------- 줌·이동 ----------
+
+    /** [factor] 배로 확대/축소, ([mx], [my]) 화면 점이 같은 자리에 머물게. */
+    private fun zoomAt(factor: Float, mx: Double, my: Double) {
+        val old = zoom
+        zoom = (zoom * factor).coerceIn(1f, MAX_ZOOM)
+        if (zoom == old) return
+        val cx = (mx - left).toFloat(); val cy = (my - top).toFloat()
+        panX = (panX + cx) * (zoom / old) - cx
+        panY = (panY + cy) * (zoom / old) - cy
+        clampPan()
+        labels = mapLabels()
+        rebuildWidgets()
     }
+
+    private fun clampPan() {
+        panX = panX.coerceIn(0f, (contentW - mapWidth).coerceAtLeast(0f))
+        panY = panY.coerceIn(0f, (contentH - mapHeight).coerceAtLeast(0f))
+    }
+
+    private fun overMap(mx: Double, my: Double) = mx >= left && mx < left + mapWidth && my >= top && my < top + mapHeight
+
+    /** 마커: 흰 테두리 원 + 종류 색 (미방문은 회색). 마을·섬은 크게, 고른 마커는 강조색 고리가 깜박인다. */
     private fun marker(g: GuiGraphics, place: MapPlace, selectedNow: Boolean) {
         val x = markerX(place); val y = markerY(place)
-        val visited = place.region in data.visited
         val kind = kindOf(place)
-        val dim = 0xFF9AA8B0.toInt()
-        if (selectedNow) {
-            val ring = if ((ticks / 6) % 2 == 0) 0xFFFFE45C.toInt() else 0xFFFFFFFF.toInt()
-            g.fill(x - 6, y - 6, x + 7, y + 7, ring)
-        }
-        when (kind) {
-            MapKind.TOWN, MapKind.ISLAND -> {
-                g.fill(x - 4, y - 4, x + 5, y + 5, 0xFF1D3A4A.toInt())
-                g.fill(x - 3, y - 3, x + 4, y + 4, 0xFFFFFFFF.toInt())
-                val core = if (kind == MapKind.TOWN) 0xFFE8473C.toInt() else 0xFF3E9A3E.toInt()
-                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) core else dim)
-            }
-            MapKind.ROUTE, MapKind.BEACH, MapKind.SEA -> {
-                val (rim, core) = when (kind) {
-                    MapKind.SEA -> 0xFF1F5E8C to 0xFF4FA6DA
-                    MapKind.BEACH -> 0xFF8A5A1E to 0xFFF2D27A
-                    else -> 0xFF8A5A1E to 0xFFF29B4B
-                }
-                g.fill(x - 3, y - 3, x + 4, y + 4, rim.toInt())
-                g.fill(x - 2, y - 2, x + 3, y + 3, if (visited) core.toInt() else dim)
-            }
-            else -> {
-                g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF1D3A4A.toInt())
-                g.fill(x - 2, y - 2, x + 3, y + 3, 0xFFFFFFFF.toInt())
-                g.fill(x - 1, y - 1, x + 2, y + 2, if (visited) kind.color or 0xFF000000.toInt() else dim)
-            }
-        }
+        val big = kind == MapKind.TOWN || kind == MapKind.ISLAND
+        val r = if (big) 4 else 3
+        if (selectedNow) DexDraw.disc(g, x, y, r + 3, if ((ticks / 6) % 2 == 0) accent else -1)
+        DexDraw.disc(g, x, y, r + 1, 0xFF1D2A36.toInt())
+        DexDraw.disc(g, x, y, r, -1)
+        DexDraw.disc(g, x, y, r - 1, if (visited(place)) colorOf(place) else 0xFFB4BAC2.toInt())
     }
-    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.render(g, mouseX, mouseY, partialTick)
-        text(g, title.string, ix + 3, iy - 12, side - ix - 6)
-        text(g, "방문 ${data.config.places.count { it.region in data.visited }}/${data.config.places.size}", side + 3, iy - 12, right - side - 6)
-        text(g, "타운맵", ix + 5, iy + 3, side - ix - 10)
-        text(g, "장소 목록", side + 5, iy + 3, right - side - 10)
-        g.fill(left - 2, top - 2, left + mapWidth + 2, top + mapHeight + 2, 0xFF1D3A4A.toInt())
-        g.fill(left, top, left + mapWidth, top + mapHeight, 0xFF7CC6E6.toInt())
-        val texture = TownMapClient.texture(data)
-        if (texture != null) {
-            RenderSystem.enableBlend()
-            RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
-            g.blit(texture, left, top, mapWidth, mapHeight, 0f, 0f, data.imageWidth, data.imageHeight, data.imageWidth, data.imageHeight)
-        } else {
-            for (x in left until left + mapWidth step 6) g.fill(x, top, x + 1, top + mapHeight, 0xFF8FD0EC.toInt())
-            for (y in top until top + mapHeight step 6) g.fill(left, y, left + mapWidth, y + 1, 0xFF8FD0EC.toInt())
-            val hint = when {
-                TownMapClient.failed(data) -> "지도 이미지 오류"
-                data.imageSize > 0 && ticks > 600 -> "전송 지연 · 다시 열어 주세요"
-                data.imageSize > 0 -> "지도를 불러오는 중…"
-                else -> "지역 안내 지도"
-            }
-            text(g, hint, left + 4, top + 5, mapWidth - 8, 0x1D3A4A)
-        }
-        MapKind.entries.forEachIndexed { index, kind ->
-            val cell = (side - ix - 8) / 4
-            val x = ix + 4 + index % 4 * cell
-            val y = bottom - 51 + index / 4 * 10
-            g.fill(x - 1, y, x + 7, y + 8, 0xFF1D3A4A.toInt())
-            g.fill(x, y + 1, x + 6, y + 7, kind.color or 0xFF000000.toInt())
-            text(g, kind.label, x + 9, y, cell - 11, 0x173F50)
-        }
-        var hover: Component? = null
-        fun describe(place: MapPlace) = Component.literal("${place.name.ifBlank { place.region }} · ${if (place.region in data.visited) "방문함" else "미방문"}")
-        g.enableScissor(left, top, left + mapWidth, top + mapHeight)
-        // Markers under the names, the selected marker on top of its neighbours.
-        data.config.places.indices.sortedBy { it == selected }.forEach { index ->
-            val place = data.config.places[index]
-            marker(g, place, index == selected)
-            val x = markerX(place); val y = markerY(place)
-            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = describe(place)
-        }
-        labels.sortedBy { it.index == selected }.forEach { label ->
-            val place = data.config.places[label.index]
-            val color = when {
-                label.index == selected -> 0xFFE45C
-                place.region in data.visited -> 0xFFFFFF
-                else -> 0xC9D3D9
-            }
-            g.pose().pushPose()
-            g.pose().translate((label.x + 1).toFloat(), (label.y + 1).toFloat(), 0f)
-            g.pose().scale(LABEL_SCALE, LABEL_SCALE, 1f)
-            outlined(g, label.text, 0, 0, color)
-            g.pose().popPose()
-            if (hover == null && mouseX >= label.x && mouseX < label.x + label.w && mouseY >= label.y && mouseY < label.y + label.h)
-                hover = describe(place)
-        }
-        g.disableScissor()
-        val player = minecraft?.player
-        val c = data.config
-        val position = if (player == null) "플레이어 없음" else if (player.level().dimension().location().toString() != c.dimension) "다른 차원에 있습니다." else {
-            val px = (player.x - c.minX) / (c.maxX - c.minX); val pz = (player.z - c.minZ) / (c.maxZ - c.minZ)
-            if (px in 0.0..1.0 && pz in 0.0..1.0) {
-                val x = left + (px * (mapWidth - 1)).roundToInt(); val y = top + (pz * (mapHeight - 1)).roundToInt()
-                g.fill(x - 5, y - 2, x + 6, y + 3, 0xFF1D3A4A.toInt())
-                g.fill(x - 2, y - 5, x + 3, y + 6, 0xFF1D3A4A.toInt())
-                val gold = if ((ticks / 10) % 2 == 0) 0xFFFFD367.toInt() else 0xFFFFF4C2.toInt()
-                g.fill(x - 4, y - 1, x + 5, y + 2, gold)
-                g.fill(x - 1, y - 4, x + 2, y + 5, gold)
-                "내 위치: X ${player.blockX} / Z ${player.blockZ}"
-            } else "지도 밖: X ${player.blockX} / Z ${player.blockZ}"
-        }
-        val chosen = data.config.places.getOrNull(selected)
-        val summary = flightMessage.takeIf { it.isNotEmpty() } ?: chosen?.let { "${it.name.ifBlank { it.region }} · ${if (it.region in data.visited) "방문함" else "미방문"}" }
-            ?: "색 표시: 방문 / 회색: 미방문 / 금색 십자: 내 위치"
-        text(g, summary, ix + 5, bottom - 25, right - ix - 124, 0x245167)
-        text(g, position, ix + 5, bottom - 13, right - ix - 124, 0x245167)
-        g.drawCenteredString(font, "${page + 1}/$pageCount", (side + right) / 2, bottom - 46, 0x245167)
-        if (data.config.places.isEmpty()) text(g, "장소 없음", side + 5, iy + 18, right - side - 10, 0x245167)
-        if (mouseX in ix..right - 114 && mouseY in bottom - 28..bottom - 2) hover = Component.literal("$summary\n$position")
-        hover?.let { g.renderTooltip(font, font.split(it, minOf(300, width - 20)), mouseX, mouseY) }
-    }
+
+    // ---------- 입력 ----------
+
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (super.mouseClicked(mouseX, mouseY, button)) return true
-        if (button == 0) data.config.places.forEachIndexed { index, place ->
-            val x = left + (place.x * (mapWidth - 1)).roundToInt(); val y = top + (place.y * (mapHeight - 1)).roundToInt()
-            if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) {
-                selected = index; page = index / rows; rebuildWidgets(); return true
-            }
+        if (button != 0) return false
+        // 목록 줄
+        if (mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listTop + rows * ROW_H) {
+            val index = page * rows + ((mouseY - listTop) / ROW_H).toInt()
+            if (index in places.indices) { select(index); return true }
         }
-        if (button == 0 && mouseX >= left && mouseX < left + mapWidth && mouseY >= top && mouseY < top + mapHeight) {
-            val label = labels.sortedBy { it.index == selected }.lastOrNull {
-                mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
-            }
-            if (label != null) {
-                selected = label.index; page = selected / rows; rebuildWidgets(); return true
-            }
+        if (!overMap(mouseX, mouseY)) return false
+        // 지도 글자(도로 번호·이름), 그다음 마커. 빈 곳은 끌어서 지도를 옮긴다.
+        labels.sortedBy { it.index == selected }.lastOrNull {
+            mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
+        }?.let { select(it.index); return true }
+        places.forEachIndexed { index, place ->
+            if (routeNumber(place) != null) return@forEachIndexed
+            val x = markerX(place); val y = markerY(place)
+            if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) { select(index); return true }
         }
-        return false
+        dragging = zoom > 1f
+        return dragging
     }
+
+    private fun select(index: Int) {
+        selected = index; page = index / rows; flightMessage = ""
+        labels = mapLabels()
+        rebuildWidgets()
+    }
+
+    override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
+        if (dragging && button == 0) {
+            panX -= dragX.toFloat(); panY -= dragY.toFloat()
+            clampPan()
+            labels = mapLabels()
+            return true
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
+    }
+
+    override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (dragging && button == 0) { dragging = false; return true }
+        return super.mouseReleased(mouseX, mouseY, button)
+    }
+
     override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
-        if (mouseX >= side && mouseX <= right && mouseY >= iy && mouseY <= bottom - 31 && verticalAmount != 0.0) {
+        if (overMap(mouseX, mouseY) && verticalAmount != 0.0) {
+            zoomAt(if (verticalAmount > 0) ZOOM_STEP else 1 / ZOOM_STEP, mouseX, mouseY)
+            return true
+        }
+        if (mouseX >= panelX && mouseY >= listTop && mouseY <= listBottom && verticalAmount != 0.0) {
             page = (page + if (verticalAmount > 0) -1 else 1).coerceIn(0, pageCount - 1); rebuildWidgets(); return true
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
+    }
+
+    private companion object {
+        const val ROW_H = 18
+        const val MAX_ZOOM = 4f
+        const val ZOOM_STEP = 1.25f
+        /** 이 배율부터 마을·섬 이름 표시 */
+        const val TOWN_NAME_ZOOM = 1.5f
+        /** 이 배율부터 산·숲·해변·기타 이름 표시 */
+        const val DETAIL_NAME_ZOOM = 2.4f
     }
 }

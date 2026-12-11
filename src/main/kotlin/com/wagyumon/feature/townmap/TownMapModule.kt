@@ -149,8 +149,10 @@ object TownMapModule : WagyumonModule {
     private fun withKinds(map: TownMapConfig): TownMapConfig {
         val regions = RegionModule.allRegions().associateBy { it.id }
         return map.copy(places = map.places.map { place ->
-            val kind = regions[place.region]?.let { TownMapArtwork.kind(it) } ?: MapKind.guess(place.name)
-            place.copy(kind = kind.id)
+            val region = regions[place.region]
+            val kind = region?.let { TownMapArtwork.kind(it) } ?: MapKind.guess(place.name)
+            val color = if (kind == MapKind.TOWN && region != null) "%06X".format(TownMapArtwork.townColor(region)) else ""
+            place.copy(kind = kind.id, color = color)
         })
     }
 

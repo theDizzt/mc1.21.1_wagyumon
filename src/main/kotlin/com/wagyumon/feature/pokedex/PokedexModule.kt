@@ -15,6 +15,9 @@ import net.minecraft.commands.Commands
 object PokedexModule : WagyumonModule {
     override val id = "pokedex"
 
+    /** 포켓몬 드롭 없앰 (모듈 설정과 관계없이 항상). */
+    override fun onInitialize() { NoPokemonDrops.register() }
+
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("dex").requires(Permissions::isAdmin)
             .then(Commands.literal("check").executes { ctx ->

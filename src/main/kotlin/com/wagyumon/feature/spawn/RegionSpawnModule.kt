@@ -60,25 +60,30 @@ object RegionSpawnModule : WagyumonModule {
         SpawnEditorGui.register()
         AirSpawns.register()
         SpawnPopulation.register()
+        DexHabitats.register()
         // Builders run when a player's spawner is created (on join), so register once at startup.
         PlayerSpawnerFactory.influenceBuilders.add { _ -> Influence }
     }
 
     override fun onServerStarted(server: MinecraftServer) { reload(server) }
     override fun onReload() { Wagyumon.server?.let { reload(it) } }
-    override fun onServerStopping(server: MinecraftServer) { snapshot = Snapshot(false, emptyMap(), emptySet()) }
-    override fun onDisabled() { snapshot = Snapshot(false, emptyMap(), emptySet()) }
+    override fun onServerStopping(server: MinecraftServer) { snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
+    override fun onDisabled() { snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
+    /** 도감 서식지 탭 데이터 */
+    override fun onPlayerJoin(player: net.minecraft.server.level.ServerPlayer) { DexHabitats.send(player) }
 
     /** 파일 전체가 올바를 때만 바꾼다. 실패하면 기존 설정을 유지하고 이유를 돌려준다. */
     fun reload(server: MinecraftServer): String? {
+        var root: JsonObject? = null
         val next = try {
-            read(server)
+            prepare(server, readJson().also { root = it })
         } catch (e: Exception) {
             Wagyumon.LOGGER.error("region_spawns.json 로드 실패: 기존 스폰 설정 유지", e)
             return e.message ?: e.javaClass.simpleName
         }
         snapshot = next
         spawnRegions = emptyList<RegionDefinition>() to emptyList()
+        root?.let { DexHabitats.update(server, it, next.enabled) }
         val known = RegionModule.definitions().map { it.id }.toSet()
         val unknown = next.tables.keys - known
         if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_spawns.json: region.json 에 없는(또는 비활성) 영역 {}", unknown)
@@ -98,8 +103,6 @@ object RegionSpawnModule : WagyumonModule {
         require(root.isJsonObject) { "region_spawns.json must contain an object" }
         return root.asJsonObject
     }
-
-    private fun read(server: MinecraftServer): Snapshot = prepare(server, readJson())
 
     internal fun validate(server: MinecraftServer, root: JsonObject) { prepare(server, root) }
 
