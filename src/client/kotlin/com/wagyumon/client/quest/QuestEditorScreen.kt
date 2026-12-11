@@ -26,7 +26,7 @@ class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.li
     private val gson = QuestConfig.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()
-    private var message = view.message.ifEmpty { "NPC 이벤트 결과 '퀘스트 시작'·'퀘스트 완료(보고)'와 조건 '퀘스트 상태'로 연결합니다." }
+    private var message = view.message.ifEmpty { "의뢰·보고 NPC를 정하면 말 걸 때 자동으로 주고 받습니다. NPC 이벤트로도 연결할 수 있습니다." }
     private var waiting = false
     private var waitTicks = 0
     private var left = 0
@@ -123,10 +123,18 @@ class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.li
         val sx = left + 6
         button("새 퀘스트", sx, bodyTop, sidebar) { request("") }
         list.begin(sx, bodyTop + 24, sidebar - 8, footer - 4)
-        view.quests.forEach { q ->
-            val y = list.row(20, 2) ?: return@forEach
-            val current = q.id == view.originalId
-            button((if (current) "▶ " else "") + q.name, sx, y, sidebar - 8, "${q.name} · ${q.id}", !current) { request(q.id) }
+        // Quest lines: grouped by line name, each chain in order of its prerequisites (indented per step).
+        for ((line, entries) in lines()) {
+            list.row(11, 2)?.let { y -> labels += Label(line.ifEmpty { "라인 없음" }, sx, y + 1, sidebar - 8, header = true) }
+            entries.forEach { (q, depth) ->
+                val y = list.row(20, 2) ?: return@forEach
+                val current = q.id == view.originalId
+                val indent = (depth * 6).coerceAtMost(30)
+                val prefix = (if (depth > 0) "└" else "") + (if (q.main) "★" else "") + (if (current) "▶ " else "")
+                val needs = if (q.requires.isEmpty()) "" else "\n선행: " + q.requires.joinToString { id -> view.quests.firstOrNull { it.id == id }?.name ?: id }
+                val giver = if (q.giver.isEmpty()) "" else "\n의뢰: " + (view.trainers[q.giver] ?: q.giver)
+                button(prefix + q.name, sx + indent, y, sidebar - 8 - indent, "${q.name} · ${q.id}$needs$giver", !current) { request(q.id) }
+            }
         }
         if (list.finish()) { rebuildWidgets(); return }
 
@@ -142,6 +150,23 @@ class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.li
             button(if (repeatable) "반복: 완료 후 다시 받기 가능" else "반복: 한 번만", cx + half, y, cw - half, "반복 가능하면 완료 후 다시 받을 수 있습니다") { draft.addProperty("repeatable", !repeatable); rebuildWidgets() }
         }
         idList("선행 퀘스트 ID (쉼표로 구분, 모두 완료해야 받을 수 있음)", "requires")
+
+        section("퀘스트 라인 · 의뢰/보고 NPC")
+        field("퀘스트 라인 이름 (같은 이름끼리 목록에서 묶임, 빈칸: 라인 없음)", "line", 48)
+        npcPicker("의뢰 NPC (말 걸면 받을 수 있을 때 이 퀘스트를 줌)", "giver", "없음 (NPC 이벤트로만 시작)")
+        field("의뢰 대사 (빈칸: 기본 문구, {player})", "offerText", 256)
+        npcPicker("보고 NPC (목표를 채우고 말 걸면 완료)", "reporter", "의뢰 NPC와 같음")
+        field("진행 중 대사 (보고 NPC, 빈칸: 기본 문구 + 남은 목표)", "progressText", 256)
+        field("보고(완료) 대사 (빈칸: 기본 문구)", "completeText", 256)
+        content.row(20)?.let { y ->
+            val dirty = draft.toString() != baseline
+            button("+ 이 퀘스트 다음 단계 만들기", cx, y, cw,
+                if (dirty) "먼저 저장하세요." else "같은 라인, 이 퀘스트가 선행, 보고 NPC가 의뢰하는 새 퀘스트 초안",
+                active = view.originalId.isNotEmpty() && !dirty) {
+                send(QuestEditorRequest("next", view.originalId), "다음 단계 초안을 만들고 있습니다.")
+            }
+        }
+        note("§7대화 전용 NPC는 의뢰·보고를 처리하면 다른 대사·이벤트를 생략합니다. 트레이너 NPC는 이어서 도전 대화창이 열립니다.")
 
         val objectives = array(draft, "objectives")
         section("목표 · ${objectives.size()}/${QuestRules.MAX_OBJECTIVES} (모두 채우면 NPC에게 보고)")
@@ -196,6 +221,40 @@ class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.li
         button("저장", left + panelW - 3 * (bw + 4) - 4, footer, bw) { save() }
         button("삭제", left + panelW - 2 * (bw + 4) - 4, footer, bw, active = view.originalId.isNotEmpty()) { delete() }
         button("닫기", left + panelW - (bw + 4) - 4, footer, bw) { onClose() }
+    }
+
+    /** NPC choice from the server's trainer list (keeps an unknown saved ID visible). */
+    private fun npcPicker(label: String, key: String, none: String) {
+        val y = content.row(30) ?: return
+        labels += Label(label, cx, y, cw)
+        val current = draft.get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        val shown = if (current.isEmpty()) none else (view.trainers[current]?.let { "$it · $current" } ?: "$current (없는 NPC)")
+        button("$shown ▾", cx, y + 9, cw) {
+            val options = listOf(com.wagyumon.client.editor.Option("", none)) +
+                view.trainers.entries.sortedBy { it.value }.map { com.wagyumon.client.editor.Option(it.key, it.value) }
+            minecraft?.setScreen(com.wagyumon.client.editor.OptionPickerScreen(this, Component.literal(label), options, current) { picked ->
+                draft.addProperty(key, picked)
+            })
+        }
+    }
+
+    /** Sidebar groups: (line name, quests with chain depth), named lines first in file order, then quests without a line. */
+    private fun lines(): List<Pair<String, List<Pair<com.wagyumon.feature.quest.QuestSummary, Int>>>> {
+        val groups = view.quests.groupBy { it.line }.entries.sortedBy { it.key.isEmpty() }
+        return groups.map { (line, quests) ->
+            val ids = quests.map { it.id }.toSet()
+            val out = mutableListOf<Pair<com.wagyumon.feature.quest.QuestSummary, Int>>()
+            val seen = HashSet<String>()
+            fun walk(q: com.wagyumon.feature.quest.QuestSummary, depth: Int) {
+                if (!seen.add(q.id)) return
+                out += q to depth
+                quests.filter { q.id in it.requires }.forEach { walk(it, depth + 1) }
+            }
+            // Roots: no prerequisite inside this line.
+            quests.filter { q -> q.requires.none { it in ids } }.forEach { walk(it, 0) }
+            quests.forEach { walk(it, 0) } // anything left (should not happen: cycles are rejected)
+            line to out
+        }
     }
 
     private fun discard(action: () -> Unit) {

@@ -227,6 +227,35 @@ object QuestModule : WagyumonModule {
     /** 트레이너 NPC 에게 말 걸 때 (그 NPC 의 이벤트보다 먼저: 같은 대화에서 보고할 수 있게). */
     @JvmStatic fun onTalk(player: ServerPlayer, trainerId: String) = advance(player, "talk") { it == trainerId }
 
+    /**
+     * Quest-line NPCs ([QuestDefinition.giver] / [reporter]): talking to one reports a finished quest, else offers the
+     * next quest it gives (main quests first), else reminds of a quest in progress. True when something was said.
+     */
+    fun onNpcInteract(player: ServerPlayer, npcId: String, speaker: String): Boolean {
+        if (!active() || quests.isEmpty()) return false
+        val record = record(player)
+        fun say(text: String) = player.sendSystemMessage(Component.literal("$speaker: ${text.replace("{player}", player.gameProfile.name)}"))
+        quests.values.firstOrNull { it.reportNpc() == npcId && QuestRules.ready(it, record) }?.let { q ->
+            val problem = complete(player, q.id)
+            if (problem != null) { tell(player, problem); return true }
+            say(q.completeText.ifBlank { "고마워! 덕분에 살았어." })
+            return true
+        }
+        quests.values.filter { it.giver == npcId && QuestRules.available(it, record) }.minByOrNull { if (it.main) 0 else 1 }?.let { q ->
+            say(q.offerText.ifBlank { "부탁이 하나 있는데, 들어 줄래?" })
+            start(player, q.id)?.let { tell(player, it) }
+            return true
+        }
+        quests.values.firstOrNull { it.reportNpc() == npcId && record.active(it.id) }?.let { q ->
+            say(q.progressText.ifBlank { "부탁한 일은 어떻게 되어 가?" })
+            q.objectives.indices.filter { QuestRules.progress(q, it, record) < q.objectives[it].count }.forEach {
+                tell(player, " §7· ${describe(q.objectives[it])} (${QuestRules.progress(q, it, record)}/${q.objectives[it].count})")
+            }
+            return true
+        }
+        return false
+    }
+
     private fun describe(o: QuestObjective) = QuestRules.describe(o,
         trainerName = { com.wagyumon.feature.trainer.TrainerModule.trainerName(it) },
         itemName = { id -> ResourceLocation.tryParse(id)?.let { BuiltInRegistries.ITEM.get(it).description.string } ?: id },

@@ -54,6 +54,8 @@ object TrainerModule : WagyumonModule {
     private var definitions = emptyMap<String, TrainerDefinition>()
     /** Display name of trainer [id] (its ID when unknown). */
     fun trainerName(id: String): String = definitions[id]?.let(::display) ?: id
+    /** id → shown name of every trainer/NPC definition (quest editor pickers). */
+    fun trainerNames(): Map<String, String> = definitions.mapValues { display(it.value) }
     fun sampleUsers(id: String): List<String> = definitions.values
         .filter { t -> t.party.any { TrainerParty.sampleId(it) == id } }.map { it.id }
     private val npcs = mutableMapOf<UUID, NPCEntity>()
@@ -425,6 +427,11 @@ object TrainerModule : WagyumonModule {
         // [17] "talk" objectives count before this NPC's events, so the same conversation can report the quest.
         runCatching { com.wagyumon.feature.quest.QuestModule.onTalk(player, t.id) }
             .onFailure { Wagyumon.LOGGER.error("[퀘스트] 대화 목표 처리 실패", it) }
+        // [17] Quest lines: this NPC as a quest's giver/reporter reports, offers or reminds without hand-written events.
+        // A talk-only NPC stops there; a trainer still opens its challenge dialogue afterwards.
+        val questHandled = runCatching { com.wagyumon.feature.quest.QuestModule.onNpcInteract(player, t.id, display(t)) }
+            .onFailure { Wagyumon.LOGGER.error("[퀘스트] 의뢰·보고 NPC 처리 실패", it) }.getOrDefault(false)
+        if (questHandled && t.talkOnly) return
         // A "상점 열기" (shop) result opens the shop instead of the challenge dialogue.
         if (t.events.isNotEmpty()) {
             npcPosition[player.uuid] = npc.position()

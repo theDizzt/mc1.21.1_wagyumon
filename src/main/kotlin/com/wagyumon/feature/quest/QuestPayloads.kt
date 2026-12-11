@@ -11,9 +11,12 @@ data class QuestLogEntry(val id: String, val name: String, val description: Stri
     val objectives: List<QuestObjectiveLine>, val rewards: List<String>, val completions: Long)
 data class QuestLogView(val quests: List<QuestLogEntry>)
 
-data class QuestSummary(val id: String, val name: String)
+/** Editor list entry; [line]/[requires]/[main] let the client draw quest lines as indented chains. */
+data class QuestSummary(val id: String, val name: String, val line: String = "", val requires: List<String> = emptyList(),
+    val main: Boolean = false, val giver: String = "")
+/** [trainers]: trainer/NPC id → name, for the giver/reporter pickers. */
 data class QuestEditorView(val quests: List<QuestSummary>, val originalId: String, val draft: QuestDefinition,
-    val message: String = "", val result: String = "open")
+    val message: String = "", val result: String = "open", val trainers: Map<String, String> = emptyMap())
 
 /** 서버 → 클라: 퀘스트 로그 (JSON QuestLogView). */
 data class QuestLogPayload(val json: String) : CustomPacketPayload {
@@ -39,7 +42,10 @@ data class QuestEditorViewPayload(val json: String) : CustomPacketPayload {
     }
 }
 
-/** 클라 → 서버: 편집기 요청. action = open(id, 빈칸: 새 퀘스트) / save(originalId, json) / delete(id). OP 만 처리. */
+/**
+ * 클라 → 서버: 편집기 요청. action = open(id, 빈칸: 새 퀘스트) / next(id: 이 퀘스트 다음 단계 새 초안) /
+ * save(originalId, json) / delete(id). OP 만 처리.
+ */
 data class QuestEditorRequest(val action: String, val id: String, val json: String = "") : CustomPacketPayload {
     override fun type() = TYPE
     companion object {

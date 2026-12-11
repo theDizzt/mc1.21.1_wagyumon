@@ -37,7 +37,22 @@ data class QuestDefinition(
     var rewardCommands: MutableList<String> = mutableListOf(),
     /** 이 퀘스트를 완료해야 들어갈 수 있는 영역 ID (공중날기 목적지 포함). 여러 퀘스트가 같은 영역을 열면 그중 하나만 완료해도 열림. */
     var unlockRegions: MutableList<String> = mutableListOf(),
-)
+    /** 퀘스트 라인 이름 (편집기·로그에서 묶어 보여 줌, 빈칸: 라인 없음). 순서는 [requires] 로 정해진다. */
+    var line: String = "",
+    /** 의뢰 NPC (트레이너 ID): 말 걸면 받을 수 있을 때 이 퀘스트를 준다. 빈칸: NPC 이벤트로만 시작. */
+    var giver: String = "",
+    /** 의뢰할 때 NPC 대사 (빈칸: 기본 문구). */
+    var offerText: String = "",
+    /** 보고 NPC (빈칸: 의뢰 NPC). 목표를 모두 채우고 말 걸면 완료(보고). */
+    var reporter: String = "",
+    /** 진행 중에 보고 NPC에게 말 걸었을 때 대사 (빈칸: 기본 문구 + 남은 목표). */
+    var progressText: String = "",
+    /** 보고(완료)할 때 대사 (빈칸: 기본 문구). */
+    var completeText: String = "",
+) {
+    /** 보고받는 NPC (지정 없으면 의뢰 NPC). */
+    fun reportNpc(): String = reporter.ifEmpty { giver }
+}
 
 data class QuestSettings(var quests: MutableList<QuestDefinition> = mutableListOf())
 
@@ -153,6 +168,12 @@ object QuestRules {
         items.forEach { require(itemExists(it.item) && it.count in 1..64) { "$at: 알 수 없는 보상 아이템이거나 수량이 1~64가 아닙니다: ${it.item}" } }
         val commands = requireNotNull(q.rewardCommands) { "$at: rewardCommands 가 비었습니다." }
         require(commands.size <= 8 && commands.all { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }) { "$at: 보상 명령어는 최대 8개, 각 1~256자" }
+        require(q.line.length <= 48 && q.line.none(Char::isISOControl)) { "$at: 퀘스트 라인 이름은 최대 48자" }
+        require(q.giver.isEmpty() || q.giver.matches(ID)) { "$at: 의뢰 NPC ID는 소문자·숫자·_·- 1~48자" }
+        require(q.reporter.isEmpty() || q.reporter.matches(ID)) { "$at: 보고 NPC ID는 소문자·숫자·_·- 1~48자" }
+        listOf(q.offerText, q.progressText, q.completeText).forEach {
+            require(it.length <= 256 && it.none(Char::isISOControl)) { "$at: NPC 대사는 최대 256자" }
+        }
         val regions = requireNotNull(q.unlockRegions) { "$at: unlockRegions 가 비었습니다." }
         require(regions.size <= 16 && regions.all { it.isNotBlank() && it.length <= 64 && it.none(Char::isISOControl) }) { "$at: 개방 영역은 최대 16개" }
     }

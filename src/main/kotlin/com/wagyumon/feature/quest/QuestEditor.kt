@@ -15,6 +15,7 @@ object QuestEditor {
         if (!admin(player)) return
         when (request.action) {
             "open" -> open(player, request.id)
+            "next" -> next(player, request.id)
             "save" -> save(player, request)
             "delete" -> delete(player, request.id)
         }
@@ -32,10 +33,25 @@ object QuestEditor {
         }
     }
 
-    private fun summaries(settings: QuestSettings) = settings.quests.map { QuestSummary(it.id, it.name) }
+    /** New draft for the step after [id]: same line, requires [id], given by the NPC that took the report. */
+    private fun next(player: ServerPlayer, id: String) {
+        try {
+            val settings = QuestConfig.read()
+            val previous = requireNotNull(settings.quests.firstOrNull { it.id == id }) { "퀘스트가 없습니다: $id" }
+            val draft = QuestDefinition(id = "", name = "새 퀘스트", line = previous.line, main = previous.main,
+                requires = mutableListOf(previous.id), giver = previous.reportNpc())
+            send(player, QuestEditorView(summaries(settings), "", draft,
+                "'${previous.name}' 다음 단계 초안입니다. ID·이름·목표를 정해 저장하세요.", "open"))
+        } catch (e: Exception) {
+            error(player, id, "다음 단계 만들기 실패: ${e.message}")
+        }
+    }
+
+    private fun summaries(settings: QuestSettings) = settings.quests.map { QuestSummary(it.id, it.name, it.line, it.requires, it.main, it.giver) }
 
     private fun send(player: ServerPlayer, view: QuestEditorView) {
-        if (!WagyumonNetwork.send(player, QuestEditorViewPayload(gson.toJson(view))))
+        val full = if (view.result == "error") view else view.copy(trainers = runCatching { com.wagyumon.feature.trainer.TrainerModule.trainerNames() }.getOrDefault(emptyMap()))
+        if (!WagyumonNetwork.send(player, QuestEditorViewPayload(gson.toJson(full))))
             player.sendSystemMessage(Component.literal("[퀘스트] 클라이언트를 업데이트해야 편집 화면을 열 수 있습니다."))
     }
 
@@ -62,7 +78,10 @@ object QuestEditor {
             val problem = QuestModule.reload()
             Wagyumon.LOGGER.info("[퀘스트] {} 이(가) 퀘스트 {} 저장", player.gameProfile.name, draft.id)
             val unknownRegions = draft.unlockRegions.filter { id -> com.wagyumon.feature.region.RegionModule.allRegions().none { it.id == id } }
-            val note = if (unknownRegions.isEmpty()) "" else " (region.json 에 없는 영역: ${unknownRegions.joinToString()})"
+            val trainers = com.wagyumon.feature.trainer.TrainerModule.trainerNames()
+            val unknownNpcs = listOf(draft.giver, draft.reporter).filter { it.isNotEmpty() && it !in trainers }.distinct()
+            val note = (if (unknownRegions.isEmpty()) "" else " (region.json 에 없는 영역: ${unknownRegions.joinToString()})") +
+                (if (unknownNpcs.isEmpty()) "" else " (없는 NPC: ${unknownNpcs.joinToString()})")
             send(player, QuestEditorView(summaries(settings), draft.id, draft, (problem?.let { "저장했지만 다시 읽기 실패: $it" } ?: "저장했습니다.") + note, "saved"))
         } catch (e: Exception) {
             if (e !is IllegalArgumentException && e !is com.google.gson.JsonParseException) Wagyumon.LOGGER.error("[퀘스트] 저장 실패", e)
