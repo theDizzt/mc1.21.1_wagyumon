@@ -29,6 +29,8 @@ object RegionModule : WagyumonModule {
     override val id = "regions"
     @Volatile private var config = RegionConfig()
     @Volatile private var ordered = emptyList<RegionDefinition>()
+    /** [ordered] with precomputed outer boxes for point lookups. */
+    @Volatile private var index = RegionIndex.EMPTY
     /** Cached so spawn lookups (possibly off the main tick) never touch the mutable module config. */
     @Volatile private var lookupActive = false
     private var tracks = emptyMap<String, MusicTrack>()
@@ -84,6 +86,7 @@ object RegionModule : WagyumonModule {
         // Explicit priorities reproduce the last-matching-command-wins legacy order.
         // The id tie-breaker makes equal priorities independent of JSON ordering.
         ordered = next.regions.sortedWith(compareByDescending<RegionDefinition> { it.priority }.thenBy { it.id })
+        index = RegionIndex(ordered)
         tracks = next.tracks.associateBy { it.id }
         lookupActive = next.enabled && ModuleManager.isEnabled(this)
         Wagyumon.server?.playerList?.players?.forEach {
@@ -140,9 +143,17 @@ object RegionModule : WagyumonModule {
      * (so imported `intersectPlayer` shapes behave the same as for title/music).
      */
     fun regionsAt(dimension: String, x: Double, y: Double, z: Double): List<RegionDefinition> {
-        val box = AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3)
-        return definitions().filter { it.contains(dimension, x, y, z, box) }
+        if (!lookupActive) return emptyList()
+        return index.all(dimension, x, y, z, AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3))
     }
+
+    /** First non-null [pick] over [regionsAt] (highest priority first) without building the list. */
+    inline fun <T> firstAt(dimension: String, x: Double, y: Double, z: Double, pick: (RegionDefinition) -> T?): T? {
+        val lookup = activeIndex() ?: return null
+        return lookup.firstNotNull(dimension, x, y, z, AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3), pick)
+    }
+    /** The lookup index while the region system is on, else null. */
+    fun activeIndex(): RegionIndex? = if (lookupActive) index else null
 
     /** All memberships, highest priority first, for future spawn/weather/map features. */
     fun current(player: ServerPlayer): List<RegionDefinition> = states[player.uuid]?.regions.orEmpty()
@@ -150,9 +161,7 @@ object RegionModule : WagyumonModule {
     private fun update(player: ServerPlayer, force: Boolean = false) {
         val dimension = player.serverLevel().dimension().location().toString()
         val active = ModuleManager.isEnabled(this) && config.enabled
-        val regions = if (!active) emptyList() else ordered.filter {
-            it.contains(dimension, player.x, player.y, player.z, player.boundingBox)
-        }
+        val regions = if (!active) emptyList() else index.all(dimension, player.x, player.y, player.z, player.boundingBox)
         val next = State(dimension, regions)
         val previous = states.put(player.uuid, next)
         if (!force && previous == next) return
@@ -189,6 +198,11 @@ object RegionModule : WagyumonModule {
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("region")
             .then(RegionEditor.commands())
+            .then(Commands.literal("gui").requires(Permissions::isAdmin)
+                .executes { ctx -> if (com.wagyumon.feature.editor.MapForms.openRegion(ctx.source.playerOrException)) 1 else 0 }
+                .then(Commands.argument("id", StringArgumentType.word())
+                    .suggests { _, builder -> config.regions.map { it.id }.filter { it.startsWith(builder.remaining) }.forEach(builder::suggest); builder.buildFuture() }
+                    .executes { ctx -> if (com.wagyumon.feature.editor.MapForms.openRegion(ctx.source.playerOrException, StringArgumentType.getString(ctx, "id"))) 1 else 0 }))
             .then(Commands.literal("here").executes { ctx ->
                 val player = ctx.source.playerOrException
                 val regions = current(player)

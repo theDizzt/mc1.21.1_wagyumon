@@ -18,6 +18,7 @@ import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.WagyumonModule
 import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.feature.region.RegionDefinition
+import com.wagyumon.feature.region.RegionIndex
 import com.wagyumon.feature.region.RegionModule
 import com.wagyumon.feature.weather.RegionWeatherModule
 import com.wagyumon.feature.weather.WeatherType
@@ -47,7 +48,13 @@ object RegionSpawnModule : WagyumonModule {
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
     /** Regions that own a table, cached per region-list instance (the list is replaced on every region reload). */
-    @Volatile private var spawnRegions: Pair<List<RegionDefinition>, List<RegionDefinition>> = emptyList<RegionDefinition>() to emptyList()
+    @Volatile private var spawnRegions: Pair<List<RegionDefinition>, RegionIndex> = emptyList<RegionDefinition>() to RegionIndex.EMPTY
+    /**
+     * Cobblemon asks about one spawn position several times in a row (affectAction, injectSpawns, the
+     * default-spawn filter, bucket odds); the last answer per thread is reused while position and config match.
+     */
+    private class LastTable(val world: java.lang.ref.WeakReference<Any>, val x: Int, val y: Int, val z: Int, val snapshot: Snapshot, val index: RegionIndex, val table: Table?)
+    private val lastTable = ThreadLocal<LastTable?>()
 
     val path get() = ConfigManager.configDir.resolve("region_spawns.json")
     internal fun managedRegionIds(): Set<String> = if (snapshot.enabled)
@@ -84,7 +91,7 @@ object RegionSpawnModule : WagyumonModule {
             return e.message ?: e.javaClass.simpleName
         }
         snapshot = next
-        spawnRegions = emptyList<RegionDefinition>() to emptyList()
+        spawnRegions = emptyList<RegionDefinition>() to RegionIndex.EMPTY
         overlaps().filter { it.tie }.forEach {
             Wagyumon.LOGGER.warn("region_spawns: {} 와 {} 의 범위가 겹치고 우선순위({})가 같습니다. 더 작은 영역 {} 의 스폰을 씁니다.",
                 it.winner.id, it.loser.id, it.winner.priority, it.winner.id)
@@ -162,11 +169,11 @@ object RegionSpawnModule : WagyumonModule {
     }
 
     /** 표가 있는 활성 영역, 적용 순서대로. */
-    private fun orderedSpawnRegions(current: Snapshot): List<RegionDefinition> {
+    private fun orderedSpawnRegions(current: Snapshot): RegionIndex {
         val all = RegionModule.definitions()
         var cached = spawnRegions
         if (cached.first !== all) {
-            cached = all to all.filter { it.id in current.tables }.sortedWith(spawnOrder)
+            cached = all to RegionIndex(all.filter { it.id in current.tables }.sortedWith(spawnOrder))
             spawnRegions = cached
         }
         return cached.second
@@ -175,17 +182,25 @@ object RegionSpawnModule : WagyumonModule {
     /** 블록 [x],[y],[z] 에 서 있는 포켓몬 크기로 본, 이 위치를 덮는 스폰 영역들 (적용 순서, 첫 번째가 적용됨). */
     private fun spawnRegionsAt(current: Snapshot, dimension: String, x: Int, y: Int, z: Int): List<RegionDefinition> {
         val box = net.minecraft.world.phys.AABB(x + 0.2, y.toDouble(), z + 0.2, x + 0.8, y + 1.8, z + 0.8)
-        return orderedSpawnRegions(current).filter { it.contains(dimension, x + 0.5, y.toDouble(), z + 0.5, box) }
+        return orderedSpawnRegions(current).all(dimension, x + 0.5, y.toDouble(), z + 0.5, box)
     }
 
     /** 이 위치에 적용되는 표: [spawnOrder] 로 첫 번째 영역의 표. */
     private fun tableAt(position: SpawnablePosition): Table? {
         val current = snapshot
         if (!current.enabled || current.tables.isEmpty()) return null
-        if (orderedSpawnRegions(current).isEmpty()) return null
+        val index = orderedSpawnRegions(current)
+        if (index.isEmpty()) return null
         val pos = position.position
-        val region = spawnRegionsAt(current, position.world.dimension().location().toString(), pos.x, pos.y, pos.z).firstOrNull()
-        return region?.let { current.tables[it.id] }
+        val world = position.world
+        lastTable.get()?.let { last ->
+            if (last.world.get() === world && last.x == pos.x && last.y == pos.y && last.z == pos.z && last.snapshot === current && last.index === index) return last.table
+        }
+        val box = net.minecraft.world.phys.AABB(pos.x + 0.2, pos.y.toDouble(), pos.z + 0.2, pos.x + 0.8, pos.y + 1.8, pos.z + 0.8)
+        val region = index.first(world.dimension().location().toString(), pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, box)
+        val table = region?.let { current.tables[it.id] }
+        lastTable.set(LastTable(java.lang.ref.WeakReference<Any>(world), pos.x, pos.y, pos.z, current, index, table))
+        return table
     }
 
     /** 범위(외곽 상자 기준)가 겹치는 스폰 영역 쌍. [tie]: 우선순위가 같아 크기로 정해진 경우. */

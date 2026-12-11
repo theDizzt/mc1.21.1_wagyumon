@@ -249,6 +249,7 @@ object BlockForms {
     private fun submit(player: ServerPlayer, json: String) {
         if (!admin(player)) return
         val request = runCatching { gson.fromJson(json, BlockFormSubmit::class.java) }.getOrNull() ?: return
+        if (request.kind == "region" || request.kind == "townmap") { MapForms.submit(player, request); return }
         val level = player.serverLevel()
         if (request.dimension != level.dimension().location().toString()) return
         val pos = BlockPos(request.x, request.y, request.z)

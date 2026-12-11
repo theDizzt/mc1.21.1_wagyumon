@@ -111,3 +111,25 @@ data class TownMapChunk(val token: UUID, val offset: Int, val bytes: ByteArray) 
         }
     }
 }
+
+/** Admin → server from the town map's edit mode: `move` saves dragged markers, `region`/`settings` open the edit forms. */
+data class TownMapEditRequest(val action: String, val region: String = "",
+                              val moves: List<Triple<String, Double, Double>> = emptyList()) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<TownMapEditRequest>("town_map_edit")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, TownMapEditRequest> {
+            override fun decode(buf: RegistryFriendlyByteBuf): TownMapEditRequest {
+                val action = buf.readUtf(16); val region = buf.readUtf(64)
+                val count = buf.readVarInt(); require(count in 0..256)
+                return TownMapEditRequest(action, region, List(count) { Triple(buf.readUtf(64), buf.readDouble(), buf.readDouble()) })
+            }
+            override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapEditRequest) {
+                require(value.moves.size <= 256)
+                buf.writeUtf(value.action, 16); buf.writeUtf(value.region, 64)
+                buf.writeVarInt(value.moves.size)
+                value.moves.forEach { (id, x, y) -> buf.writeUtf(id, 64); buf.writeDouble(x); buf.writeDouble(y) }
+            }
+        }
+    }
+}

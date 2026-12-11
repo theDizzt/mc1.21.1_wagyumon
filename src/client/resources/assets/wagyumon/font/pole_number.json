@@ -1,7 +1,7 @@
 {
   "providers": [
     {"type": "ttf", "file": "wagyumon:kleague_dynamic.ttf", "shift": [0, 0], "size": 9, "oversample": 4},
-    {"type": "ttf", "file": "wagyumon:wagyumon_symbol.ttf", "shift": [0, 0], "size": 9, "oversample": 4},
+    {"type": "ttf", "file": "wagyumon:wagyumon_symbol_bold.ttf", "shift": [0, 0], "size": 9, "oversample": 4},
     {"type": "reference", "id": "minecraft:include/default"},
     {"type": "reference", "id": "minecraft:include/unifont"}
   ]

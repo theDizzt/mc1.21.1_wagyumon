@@ -37,7 +37,7 @@ public final class SignBoardMesh {
                         (start + 0.01f)/w, v, (x - 0.01f)/w, v, 0, side));
             }
         }
-        if (result.size() > 8192) throw new IllegalArgumentException("간판 윤곽이 너무 복잡합니다 (최대 8192개 옆면)");
+        if (result.size() > 16384) throw new IllegalArgumentException("간판 윤곽이 너무 복잡합니다 (최대 16384개 옆면)");
         edges = List.copyOf(result);
     }
     private static int vertical(boolean[][] mask, int x, int y, int w) {

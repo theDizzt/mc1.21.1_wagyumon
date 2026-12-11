@@ -52,6 +52,7 @@ object TownMapModule : WagyumonModule {
         })
         WagyumonNetwork.s2c(TownMapPayload.TYPE, TownMapPayload.CODEC)
         WagyumonNetwork.s2c(TownMapChunk.TYPE, TownMapChunk.CODEC)
+        WagyumonNetwork.c2s(TownMapEditRequest.TYPE, TownMapEditRequest.CODEC) { request, player -> edit(player, request) }
         RegionEvents.CHANGE.register { player, _, current ->
             if (ModuleManager.isEnabled(this)) record(player, current.map { it.id })
         }
@@ -156,11 +157,50 @@ object TownMapModule : WagyumonModule {
         })
     }
 
-    private fun open(player: ServerPlayer): Int {
+    private fun edit(player: ServerPlayer, request: TownMapEditRequest) {
+        if (player.isSpectator || !player.createCommandSourceStack().hasPermission(2)) return
+        val forms = com.wagyumon.feature.editor.MapForms
+        when (request.action) {
+            "move" -> {
+                val message = try { forms.moveMarkers(player, request.moves) } catch (e: Exception) { "마커 저장 실패: ${e.message}" }
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(message), false)
+                open(player, force = true)
+            }
+            "region" -> forms.openRegion(player, request.region)
+            "settings" -> forms.openTownMap(player)
+        }
+    }
+
+    /** Editor: the marker as the map currently shows it (written or automatic). */
+    internal fun placeOf(region: String): MapPlace? = config.places.firstOrNull { it.region == region }
+    /** Editor: re-read region.json and redraw the map now. */
+    internal fun redraw(): Boolean = reload()
+    /** Editor: whether an admin-made config/wagyumon/townmap/map.png is used as the background. */
+    internal fun hasBackground(): Boolean = Files.exists(ConfigManager.configDir.resolve("townmap").resolve("map.png"))
+    /** Editor: writes the drawn map to townmap/map_generated.png (rename to map.png to paint over it). */
+    internal fun exportImage(): java.nio.file.Path {
+        require(image.isNotEmpty()) { "그려진 지도가 없습니다. 먼저 지도를 다시 그리세요." }
+        val file = ConfigManager.configDir.resolve("townmap").resolve("map_generated.png")
+        Files.write(file, image)
+        return file
+    }
+    /**
+     * Editor: a marker position on the shown map (0~1 of the drawn bounds, which may be auto-fitted) to the
+     * 0~1 position stored in region.json (relative to the written townMap bounds).
+     */
+    internal fun toWritten(x: Double, y: Double): Pair<Double, Double> {
+        val shown = config; val written = source
+        val wx = shown.minX + x * (shown.maxX - shown.minX); val wz = shown.minZ + y * (shown.maxZ - shown.minZ)
+        val rx = (wx - written.minX) / (written.maxX - written.minX); val rz = (wz - written.minZ) / (written.maxZ - written.minZ)
+        require(rx in 0.0..1.0 && rz in 0.0..1.0) { "region.json 지도 범위(townMap minX~maxZ) 밖입니다. 지도 범위를 넓히세요." }
+        return rx to rz
+    }
+
+    internal fun open(player: ServerPlayer, force: Boolean = false): Int {
         if (!ModuleManager.isEnabled(this)) { Messages.error(player.createCommandSourceStack(), "타운맵이 꺼져 있습니다."); return 0 }
         if ((source != RegionModule.townMapConfig() || regionRevision != RegionModule.revision) && !reload()) return 0
         val tick = player.serverLevel().server.tickCount
-        if (opened[player.uuid]?.let { tick - it < 20 } == true) return 0
+        if (!force && opened[player.uuid]?.let { tick - it < 20 } == true) return 0
         opened[player.uuid] = tick
         record(player, RegionModule.current(player).map { it.id })
         val visited = config.places.map { it.region }.filter { PlayerDataStore[player].flags["townmap.visited.$it"] == "true" }.toSet()
@@ -186,6 +226,9 @@ object TownMapModule : WagyumonModule {
     }
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("townmap").executes { open(it.source.playerOrException) }
+            .then(Commands.literal("edit").requires { it.hasPermission(2) }.executes {
+                if (com.wagyumon.feature.editor.MapForms.openTownMap(it.source.playerOrException)) 1 else 0
+            })
             .then(Commands.literal("reload").requires { it.hasPermission(2) }.executes {
                 if (RegionModule.reloadDefinitions() && reload()) { Messages.success(it.source, "region.json과 타운맵을 다시 읽었습니다. 지도를 다시 열어 확인하세요."); 1 }
                 else { Messages.error(it.source, "타운맵 설정 오류. 서버 로그를 확인하세요."); 0 }

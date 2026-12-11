@@ -18,7 +18,7 @@
   "item.wagyumon.pokemon_editor.help": "우클릭: 내 포켓몬 편집 · 플레이어/포켓몬 우클릭: 그 플레이어의 포켓몬 편집 (관리자 전용)",
   "item.wagyumon.trainer_editor": "트레이너 편집 도구",
   "item.wagyumon.editor.help": "관리자 전용 · 우클릭 후 채팅 메뉴에서 편집",
-  "item.wagyumon.map_editor.help": "블록 우클릭: 지점 1 · 웅크려 우클릭: 지점 2",
+  "item.wagyumon.map_editor.help": "블록 우클릭: 지점 1 · 웅크려 우클릭: 지점 2 · 허공 우클릭: 영역 편집 (서식지·타운맵)",
   "cobblemon.ui.pokedex.region.hoehwa_a": "회화 본토 도감",
   "cobblemon.ui.pokedex.region.hoehwa_b": "회화 비경 도감",
   "block.wagyumon.pole_sign": "와일드존 광고 폴사인",

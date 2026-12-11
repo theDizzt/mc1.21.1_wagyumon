@@ -56,6 +56,13 @@ object PokemonSamples {
 
     /** Reject null/coerced/missing fields before Gson can construct an invalid non-null Kotlin object. */
     private fun validate(json: JsonObject) {
+        checkShape(json)
+        val spec = gson.fromJson(json, PokemonSpec::class.java)
+        PokemonEditor.createFromSpec(spec) // validate and materialize only a detached instance
+    }
+
+    /** Structure-only spec check (also used by the client before importing clipboard JSON). */
+    fun checkShape(json: JsonObject) {
         require(json.keySet() == strings + numbers + setOf("ivs", "evs", "moves", "shiny")) { "포켓몬 스펙 필드가 누락되었거나 알 수 없는 필드가 있습니다." }
         strings.forEach { key ->
             val value = json[key]
@@ -67,8 +74,6 @@ object PokemonSamples {
         require(json["moves"].isJsonArray && json["moves"].asJsonArray.size() == 4 && json["moves"].asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString.length <= 256 }) { "기술은 문자열 4개가 필요합니다." }
         require(json["shiny"].isJsonPrimitive && json["shiny"].asJsonPrimitive.isBoolean) { "shiny는 true/false입니다." }
         require(json["originalTrainer"].asString.isEmpty()) { "샘플에는 어버이 정보를 저장하지 않습니다." }
-        val spec = gson.fromJson(json, PokemonSpec::class.java)
-        PokemonEditor.createFromSpec(spec) // validate and materialize only a detached instance
     }
 
     data class SampleInfo(val id: String, val name: String, val spec: PokemonSpec)

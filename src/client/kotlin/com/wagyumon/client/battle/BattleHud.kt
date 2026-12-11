@@ -104,13 +104,20 @@ object BattleHud {
         if (opacity <= 0.03f) return
         val b = Box(x, y, compact, reversed)
         BattleTheme.portraitPanel(g, b.px - 1, b.py - 1, b.portrait + 2, !player, opacity)
+        // 초상화 모델이 패널의 깎인 모서리 밖으로 나오지 않게 가린다 (drawTileFront 에서 해제).
+        BattleTheme.portraitMask(g, b.px - 1, b.py - 1, b.portrait + 2, !player)
+        maskActive = true
     }
+
+    /** drawTileBack 이 깊이 마스크를 남겼으면 true: drawTileFront 가 지운다. */
+    private var maskActive = false
 
     /** 초상화 다음: 글자, 바, 장식. */
     @JvmStatic fun drawTileFront(g: GuiGraphics, x: Float, y: Float, compact: Boolean, reversed: Boolean, player: Boolean,
                                  level: Int, name: Component, gender: Gender?, status: PersistentStatus?,
                                  maxHealth: Int, health: Float, flatHealth: Boolean, dex: PokedexEntryProgress?,
                                  pokemon: Pokemon?, opacity: Float) {
+        if (maskActive) { BattleTheme.endPortraitMask(g); maskActive = false }
         if (opacity <= 0.03f) return
         val b = Box(x, y, compact, reversed)
         val accent = accent(player)

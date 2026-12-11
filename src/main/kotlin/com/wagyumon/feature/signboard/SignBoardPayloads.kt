@@ -5,7 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 
-const val MAX_SIGN_BYTES = 128 * 1024
+const val MAX_SIGN_BYTES = 768 * 1024
 data class SignDesign(val id: String, val width: Float, val height: Float, val depth: Float,
     val board: Boolean, val boardColor: Int, val emissive: Boolean, val png: ByteArray)
 

@@ -15,6 +15,30 @@ final class FountainPattern {
     /** Air friction (0.99 per tick) costs a little height; this was measured against the old 0.53 jet (~4 blocks). */
     private static final double DRAG = 1.05;
     private static final double MAX_SPEED = 3.0;
+    /**
+     * Drops one nozzle may spawn per tick near the camera. Droplets live for the whole flight (several seconds on tall
+     * jets) and vanilla keeps only ~16k particles of a kind, so an unbounded 16-jet × power-5 nozzle (40 a tick) alone
+     * filled thousands of slots and made other fountains flicker as the oldest drops were evicted.
+     */
+    static final int MAX_DROPS_PER_TICK = 12;
+
+    /**
+     * How a tick's drops are shared: every [stride]-th jet fires this tick (rotating, so each jet stays continuous),
+     * [drops] each, and drops are drawn [size] large so a thinned stream still looks as thick.
+     */
+    private record Budget(int stride, int drops, float size) {
+        static Budget of(int jets, int power, float baseSize, double distanceFactor) {
+            int budget = Math.max(1, (int) Math.round(MAX_DROPS_PER_TICK * distanceFactor));
+            int wanted = jets * power;
+            if (wanted <= budget) return new Budget(1, power, baseSize);
+            int stride = 1, drops = budget / jets;
+            if (drops < 1) { drops = 1; stride = (jets + budget - 1) / budget; }
+            float actual = (float) jets / stride * drops;
+            float grow = Mth.clamp((float) Math.sqrt(wanted / actual), 1F, 1.6F);
+            return new Budget(stride, drops, baseSize * grow);
+        }
+        boolean fires(int index, long time) { return stride <= 1 || Math.floorMod(index + time, stride) == 0; }
+    }
 
     private FountainPattern() {}
 
@@ -32,30 +56,33 @@ final class FountainPattern {
         if (e.motion().equals("rotate")) base += (float) (phase * 360.0);
         float size = 0.13F + 0.02F * e.power();
         int n = e.jets();
+        double near = FountainEmitter.distanceFactor(cx, y, cz);
+        int jetCount = switch (e.pattern()) { case "single" -> 1; case "multi" -> n + 1; default -> n; };
+        Budget b = Budget.of(jetCount, e.power(), size, near);
         switch (e.pattern()) {
             case "mist" -> mist(level, random, e, cx, y, cz);
-            case "musical" -> musical(level, random, e, cx, y, cz, time);
+            case "musical" -> musical(level, random, e, cx, y, cz, time, Budget.of(n + 1, e.power(), 0.18F, near));
             case "dome" -> {
                 float amp = amplitude(e.motion(), 0, 1, time, phase, periodTicks);
                 if (amp < 0.1F) return;
                 double speed = speedFor(e.height() * amp, 90);
-                int count = e.power() * 3;
+                int count = Math.min(e.power() * 3, Math.max(1, (int) Math.round(MAX_DROPS_PER_TICK * near)));
                 for (int i = 0; i < count; i++) {
                     float pitch = e.angle() + random.nextFloat() * (90 - e.angle());
                     FountainEmitter.aimed(level, random, cx, y, cz, random.nextFloat() * 360F, pitch, speed, 1, color(e, time, i, count), size);
                 }
             }
-            case "single" -> jet(level, random, e, cx, y, cz, base, e.angle(), 1F, 0, 1, time, phase, periodTicks, size, 1);
+            case "single" -> jet(level, random, e, cx, y, cz, base, e.angle(), 1F, 0, 1, time, phase, periodTicks, b);
             case "multi" -> {
-                jet(level, random, e, cx, y, cz, 0, 90, 1F, 0, n + 1, time, phase, periodTicks, size, n);
+                jet(level, random, e, cx, y, cz, 0, 90, 1F, 0, n + 1, time, phase, periodTicks, b);
                 for (int i = 0; i < n; i++) {
-                    jet(level, random, e, cx, y, cz, base + i * 360F / n, e.angle(), 0.55F, i + 1, n + 1, time, phase, periodTicks, size, n);
+                    jet(level, random, e, cx, y, cz, base + i * 360F / n, e.angle(), 0.55F, i + 1, n + 1, time, phase, periodTicks, b);
                 }
             }
             case "fan" -> {
                 for (int i = 0; i < n; i++) {
                     float yaw = base - 45F + 90F * i / (n - 1);
-                    jet(level, random, e, cx, y, cz, yaw, e.angle(), 1F, i, n, time, phase, periodTicks, size, n);
+                    jet(level, random, e, cx, y, cz, yaw, e.angle(), 1F, i, n, time, phase, periodTicks, b);
                 }
             }
             case "column" -> {
@@ -64,7 +91,7 @@ final class FountainPattern {
                 for (int i = 0; i < n; i++) {
                     float a = base + i * 360F / n;
                     double x = cx - Mth.sin(a * Mth.DEG_TO_RAD) * r, z = cz + Mth.cos(a * Mth.DEG_TO_RAD) * r;
-                    jet(level, random, e, x, y, z, a, 90, 0.8F + 0.2F * ((i * 7) % n) / n, i, n, time, phase, periodTicks, size, n);
+                    jet(level, random, e, x, y, z, a, 90, 0.8F + 0.2F * ((i * 7) % n) / n, i, n, time, phase, periodTicks, b);
                 }
             }
             default -> { // ring_out, ring_in, spiral
@@ -73,20 +100,20 @@ final class FountainPattern {
                 for (int i = 0; i < n; i++) {
                     float a = base + i * 360F / n;
                     double x = cx - Mth.sin(a * Mth.DEG_TO_RAD) * r, z = cz + Mth.cos(a * Mth.DEG_TO_RAD) * r;
-                    jet(level, random, e, x, y, z, a + turn, e.angle(), 1F, i, n, time, phase, periodTicks, size, n);
+                    jet(level, random, e, x, y, z, a + turn, e.angle(), 1F, i, n, time, phase, periodTicks, b);
                 }
             }
         }
     }
 
-    /** One jet. Patterns with many jets fire half of them each tick (alternating), which still reads as continuous. */
+    /** One jet; with many jets only those whose turn it is fire this tick (see [Budget]). */
     private static void jet(Level level, RandomSource random, WaterEffectBlockEntity e, double x, double y, double z,
-            float yaw, float pitch, float share, int index, int count, long time, double phase, double periodTicks, float size, int jets) {
-        if (jets > 6 && ((index + time) & 1) != 0) return;
+            float yaw, float pitch, float share, int index, int count, long time, double phase, double periodTicks, Budget b) {
+        if (!b.fires(index, time)) return;
         float amp = amplitude(e.motion(), index, count, time, phase, periodTicks);
         if (amp < 0.1F) return;
         double speed = speedFor(e.height() * share * amp, pitch);
-        FountainEmitter.aimed(level, random, x, y, z, yaw, pitch, speed, e.power(), color(e, time, index, count), size);
+        FountainEmitter.aimed(level, random, x, y, z, yaw, pitch, speed, b.drops(), color(e, time, index, count), b.size());
     }
 
     /** 0..1 share of the full height for jet [index] of [count] at this moment. */
@@ -118,7 +145,7 @@ final class FountainPattern {
     }
 
     /** The musical routine (see WaterEffectBlock), sized by the settings: ring jets, radius, height and colour. */
-    private static void musical(Level level, RandomSource random, WaterEffectBlockEntity e, double cx, double y, double cz, long time) {
+    private static void musical(Level level, RandomSource random, WaterEffectBlockEntity e, double cx, double y, double cz, long time, Budget b) {
         int pattern = (int) ((time / 160) % 4);
         int ring = e.jets();
         double scale = Math.sqrt(e.height() / 4.5);
@@ -133,9 +160,10 @@ final class FountainPattern {
                 case 2 -> centre ? 0.6F : ((jet % 2 == 0) == ((time / 20) % 2 == 0) ? 1F : 0.2F);
                 default -> centre ? 0.5F + 0.5F * Mth.cos(time * 0.12F) : 0.5F + 0.5F * Mth.sin(time * 0.12F);
             };
-            if (amplitude < 0.15F) continue;
+            if (amplitude < 0.15F || !b.fires(jet, time)) continue;
             double speed = (0.25 + 0.45 * amplitude + (centre ? 0.08 : 0)) * scale;
-            FountainEmitter.aimed(level, random, x, y, z, 0, 90, speed, e.power(), color(e, time, jet, ring + 1), centre ? 0.21F : 0.18F);
+            float grow = b.size() / 0.18F;
+            FountainEmitter.aimed(level, random, x, y, z, 0, 90, speed, b.drops(), color(e, time, jet, ring + 1), (centre ? 0.21F : 0.18F) * grow);
         }
     }
 }

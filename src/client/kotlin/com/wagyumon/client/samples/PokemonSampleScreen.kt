@@ -147,7 +147,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         button("검색", 6, 48, (sidebar - 14) / 2) { rebuildWidgets() }
         button("새 샘플", sidebar / 2 + 1, 48, (sidebar - 14) / 2) { discardThen { chooseSpecies(false) } }
         val filtered = samples.filter { it.id.contains(query, true) || it.name.contains(query, true) }
-        val rows = ((height - 132) / 22).coerceAtLeast(1)
+        val rows = ((height - 156) / 22).coerceAtLeast(1)
         val pages = ((filtered.size + rows - 1) / rows).coerceAtLeast(1)
         listPage = listPage.coerceIn(0, pages - 1)
         filtered.drop(listPage * rows).take(rows).forEachIndexed { index, sample ->
@@ -159,6 +159,8 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         button(">", sidebar - 30, height - 55, 24) { listPage++; rebuildWidgets() }.active = !waiting && listPage < pages - 1
         labels += Triple("${listPage + 1}/$pages", 36, height - 49)
         button("서버 다시 읽기", 6, height - 29, sidebar - 12) { discardThen { request("list") } }
+        button("JSON 붙여넣기", 6, height - 79, sidebar - 12) { discardThen { importClipboard() } }
+            .setTooltip(Tooltip.create(Component.literal("클립보드의 샘플 JSON(또는 spec 객체)을 새 초안으로 불러옵니다. 저장해야 서버 파일이 생깁니다.")))
 
         val x = sidebar + 10
         val contentW = width - x - 10
@@ -192,6 +194,8 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             button("<", x, height - 92, 26) { page--; rebuildWidgets() }.active = !waiting && page > 0
             button(">", x + 30, height - 92, 26) { page++; rebuildWidgets() }.active = !waiting && page < fieldPages - 1
             labels += Triple("${page + 1}/$fieldPages", x + 62, height - 86)
+            button("JSON 복사", x + contentW - 134, height - 92, 65) { exportClipboard(document) }
+                .setTooltip(Tooltip.create(Component.literal("현재 초안을 JSON으로 클립보드에 복사합니다 (저장하지 않은 변경 포함).")))
             button("종 변경", x + contentW - 65, height - 92, 65) {
                 confirm("종을 바꾸면 포켓몬 스펙이 새 기본값으로 초기화됩니다. 계속할까요?") { chooseSpecies(true) }
             }
@@ -254,6 +258,37 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
                 text("테라 타입", "teraType", choices = EditorOptions.teraTypes())
             }
         }
+    }
+    private fun exportClipboard(document: JsonObject) {
+        val pretty = com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+        minecraft!!.keyboardHandler.clipboard = pretty.toJson(document)
+        status = "JSON을 클립보드에 복사했습니다."; rebuildWidgets()
+    }
+    /** Accepts a full sample document ({schemaVersion,id,name,spec}) or a bare spec object. Server re-validates on save. */
+    private fun importClipboard() {
+        try {
+            val text = minecraft!!.keyboardHandler.clipboard.trim()
+            require(text.isNotEmpty()) { "클립보드가 비어 있습니다." }
+            require(text.toByteArray(Charsets.UTF_8).size <= PokemonSampleStore.MAX_BYTES) { "JSON이 너무 깁니다 (최대 16 KB)." }
+            val root = com.google.gson.JsonParser.parseString(text)
+            require(root.isJsonObject) { "JSON 객체가 아닙니다." }
+            val obj = root.asJsonObject
+            val spec = (if (obj.has("spec")) obj["spec"].takeIf { it.isJsonObject }?.asJsonObject else obj)?.deepCopy()
+                ?: error("spec 객체가 없습니다.")
+            if (spec.has("originalTrainer")) spec.addProperty("originalTrainer", "")
+            PokemonSamples.checkShape(spec)
+            fun str(key: String) = obj[key]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
+            val id = str("id").takeIf { candidate -> runCatching { PokemonSampleStore.checkId(candidate) }.isSuccess && samples.none { it.id == candidate } }.orEmpty()
+            val name = str("name").trim().take(64).ifBlank { spec["species"].asString.substringAfter(':') }
+            draft = JsonObject().apply {
+                addProperty("schemaVersion", 1); addProperty("id", id); addProperty("name", name); add("spec", spec)
+            }
+            originalId = ""; revision = ""; baseline = ""; tab = 0; page = 0
+            status = if (id.isEmpty()) "JSON을 불러왔습니다. 새 ID를 정해 저장하세요." else "JSON을 불러왔습니다. 확인 후 저장하세요."
+        } catch (e: Exception) {
+            status = "불러오기 실패: ${e.message ?: "잘못된 JSON"}"
+        }
+        rebuildWidgets()
     }
     private fun chooseSpecies(replace: Boolean) {
         val choices = com.wagyumon.client.editor.EditorOptions.species()

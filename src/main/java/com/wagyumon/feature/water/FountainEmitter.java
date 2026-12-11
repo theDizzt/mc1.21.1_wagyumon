@@ -21,6 +21,17 @@ public final class FountainEmitter {
     }
 
     /**
+     * Share of the full drop budget for an emitter at this distance: all of it within 16 blocks, falling linearly
+     * to 30% at the 40-block emit range. Far jets are small on screen, so fewer drops look the same.
+     */
+    public static double distanceFactor(double x, double y, double z) {
+        Vec3 eye = camera.get();
+        if (eye == null) return 1.0;
+        double d = Math.sqrt(eye.distanceToSqr(x, y, z));
+        return d <= 16 ? 1.0 : Math.max(0.3, 1.0 - 0.7 * (d - 16) / 24);
+    }
+
+    /**
      * Where an effect starts: above the block in air, or at the water surface when submerged
      * (bounded scan of 12 blocks). NaN when the surface is too deep or covered.
      */

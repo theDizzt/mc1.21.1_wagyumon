@@ -21,8 +21,16 @@ internal object SpawnPopulation {
     private val emptySince = mutableMapOf<String, Int>()
     private val unloaded = mutableMapOf<UUID, Set<String>>()
     private val expiredUnloaded = mutableSetOf<UUID>()
+    /** id → region, rebuilt only when the region list is replaced (reload). */
+    @Volatile private var byId: Pair<List<com.wagyumon.feature.region.RegionDefinition>, Map<String, com.wagyumon.feature.region.RegionDefinition>> = emptyList<com.wagyumon.feature.region.RegionDefinition>() to emptyMap()
+    private fun region(id: String): com.wagyumon.feature.region.RegionDefinition? {
+        val all = RegionModule.allRegions()
+        var cached = byId
+        if (cached.first !== all) { cached = all to all.associateBy { it.id }; byId = cached }
+        return cached.second[id]
+    }
     private fun players(id: String): Int {
-        val region = RegionModule.allRegions().firstOrNull { it.id == id } ?: return 0
+        val region = region(id) ?: return 0
         return Wagyumon.server?.playerList?.players?.count { p -> p.isAlive && !p.isSpectator &&
             region.contains(p.level().dimension().location().toString(), p.x, p.y, p.z, p.boundingBox) } ?: 0
     }
@@ -35,7 +43,7 @@ internal object SpawnPopulation {
     }
     fun note(region: String, reason: String) { reasons[region] = reason }
     private fun members(id: String): List<PokemonEntity> {
-        val region = RegionModule.allRegions().firstOrNull { it.id == id } ?: return emptyList()
+        val region = region(id) ?: return emptyList()
         return loaded.values.filter { e -> SpawnPopulationAccess.wild(e) &&
             region.contains(e.level().dimension().location().toString(), e.x, e.y, e.z, e.boundingBox) }
     }
@@ -73,12 +81,14 @@ internal object SpawnPopulation {
                 if (!SpawnPopulationAccess.wild(entity)) expiredUnloaded.remove(uuid)
                 else if (SpawnPopulationAccess.removable(entity)) { expiredUnloaded.remove(uuid); entity.discard() }
             }
+            // Empty-region cleanup works in whole seconds: checking every tick only repeated the same player scan.
+            if (server.tickCount % 20 != 0) return@register
             val ids = RegionSpawnModule.managedRegionIds()
             emptySince.keys.retainAll(ids)
             for (id in ids) {
                 if (players(id) > 0) { emptySince.remove(id); continue }
                 val since = emptySince.getOrPut(id) { server.tickCount }
-                if (server.tickCount - since < 600 || server.tickCount % 20 != 0) continue
+                if (server.tickCount - since < 600) continue
                 val removable = members(id).filter(SpawnPopulationAccess::removable)
                 removable.forEach { it.discard() }
                 unloaded.forEach { (uuid, regions) -> if (id in regions) expiredUnloaded.add(uuid) }

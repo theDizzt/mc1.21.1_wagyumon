@@ -96,6 +96,34 @@ object BattleTheme {
         }
     }
 
+    /**
+     * [portraitPanel] 의 깎인 두 모서리(대각선 테두리 포함)를 깊이 버퍼에 가장 앞(z 9000)으로 찍는다. 색은 보이지 않을
+     * 만큼 옅게(알파 1/255, 알파 0 은 셰이더가 버려 깊이도 안 써짐). 그 뒤에 그리는 초상화 3D 모델은 깊이 테스트에 걸려
+     * 모서리 밖으로 나오지 않는다. 다 그린 뒤 [endPortraitMask] 로 깊이를 지워 다른 HUD 에 영향을 남기지 않는다.
+     */
+    fun portraitMask(g: GuiGraphics, x: Int, y: Int, size: Int, reversed: Boolean) {
+        val cut = (size * 0.15f).roundToInt().coerceAtLeast(2)
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate(0f, 0f, 9000f)
+        for (row in 0 until size) {
+            val a = (cut - row).coerceAtLeast(0)
+            val b = size - (row - (size - cut - 1)).coerceAtLeast(0)
+            val start = if (reversed) size - b else a
+            val end = if (reversed) size - a else b
+            if (start > 0) g.fill(x, y + row, x + start + 1, y + row + 1, 0x01000000)
+            if (end < size) g.fill(x + end - 1, y + row, x + size, y + row + 1, 0x01000000)
+        }
+        pose.popPose()
+        g.flush()
+    }
+
+    /** 초상화를 다 그린 뒤: 모서리 마스크를 남기지 않도록 깊이 버퍼를 비운다. */
+    fun endPortraitMask(g: GuiGraphics) {
+        g.flush()
+        RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX)
+    }
+
     /** 아군은 왼쪽 숫자 칸과 하단 경험치, 상대는 오른쪽 숫자 돌출부. */
     fun battleGauge(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, exp: Float?, reversed: Boolean, alpha: Float) {
         if (w < 8 || h < 5) return

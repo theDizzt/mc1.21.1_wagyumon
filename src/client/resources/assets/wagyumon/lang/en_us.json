@@ -18,7 +18,7 @@
   "item.wagyumon.pokemon_editor.help": "Right-click: edit your Pokémon · on a player/Pokémon: edit that player's Pokémon (operators only)",
   "item.wagyumon.trainer_editor": "Trainer Editor",
   "item.wagyumon.editor.help": "Admins only · Right-click to open a chat editing menu",
-  "item.wagyumon.map_editor.help": "Use on block: corner 1 · Sneak-use: corner 2",
+  "item.wagyumon.map_editor.help": "Use on block: corner 1 · Sneak-use: corner 2 · Use in air: region editor (habitat, town map)",
   "cobblemon.ui.pokedex.region.hoehwa_a": "Hoehwa Mainland",
   "cobblemon.ui.pokedex.region.hoehwa_b": "Hoehwa Secret Lands",
   "block.wagyumon.pole_sign": "Wild Zone Advertising Pole Sign",

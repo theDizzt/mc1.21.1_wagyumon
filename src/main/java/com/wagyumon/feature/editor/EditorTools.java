@@ -203,6 +203,8 @@ public final class EditorTools {
         }
         private void menu(ServerPlayer player) {
             if (kind == 0) {
+                // Region edit form (name, town-map display, fly, habitat); the chat menu is only a fallback.
+                if (MapForms.openRegion(player)) return;
                 title(player, "맵 영역: 블록 우클릭=지점1, 웅크려 우클릭=지점2");
                 option(player, "영역 생성: ID와 이름 입력", "/wm region edit create ");
                 option(player, "범위 교체: ID 입력", "/wm region edit bounds ");
@@ -225,10 +227,8 @@ public final class EditorTools {
             }
         }
         private void block(ServerPlayer player, BlockPos pos) {
-            if (kind == 0) {
-                RegionEditor.INSTANCE.select(player, pos, player.isShiftKeyDown());
-                menu(player);
-            } else menu(player);
+            if (kind == 0) RegionEditor.INSTANCE.select(player, pos, player.isShiftKeyDown()); //허공 우클릭 = 편집 화면
+            else menu(player);
         }
     }
     private EditorTools() {}

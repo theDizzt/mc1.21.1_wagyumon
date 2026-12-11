@@ -248,7 +248,7 @@ object QuestModule : WagyumonModule {
         for (player in server.playerList.players) {
             if (player.gameMode.gameModeForPlayer == GameType.CREATIVE || player.isSpectator || !player.isAlive) continue
             val dimension = player.level().dimension().location().toString()
-            val lock = RegionModule.regionsAt(dimension, player.x, player.y, player.z).firstNotNullOfOrNull { regionLock(player, it.id) }
+            val lock = RegionModule.firstAt(dimension, player.x, player.y, player.z) { regionLock(player, it.id) }
             if (lock == null) {
                 if (player.onGround()) lastSafe[player.uuid] = Safe(player.level().dimension(), player.position(), player.yRot, player.xRot)
                 continue

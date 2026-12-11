@@ -217,10 +217,16 @@ object SignBoardLibrary : WagyumonModule {
         require(value.matches(Regex("#[a-fA-F0-9]{6}"))) { "색상은 #RRGGBB 형식" }
         return value.substring(1).toInt(16) or (0xFF shl 24)
     }
+    private const val MAX_DENSITY = 64f
+    private const val MAX_SIDE = 512f
+    /** Unmerged pixel edges of the silhouette; the client merges runs, so its mesh is smaller than this. */
+    private const val MAX_EDGES = 32768
+
     private fun rasterize(s: Spec, id: String = s.id, rotate: Boolean = false): SignDesign {
         require(s.id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) { "ID는 문자/숫자/_/- 1~64자" }
         require(s.width in 0.25f..8f && s.height in 0.25f..8f && s.depth in 0.01f..0.5f) { "크기 0.25~8, 두께 0.01~0.5 블록" }
-        val density = min(32f, 128f / max(s.width, s.height))
+        // Pixels per block: up to 64, longest side up to 512 px (was 32 / 128, which made letters blocky).
+        val density = min(MAX_DENSITY, MAX_SIDE / max(s.width, s.height))
         val width = max(1, (s.width * density).roundToInt()); val height = max(1, (s.height * density).roundToInt())
         val raster = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
         try {
@@ -281,7 +287,7 @@ object SignBoardLibrary : WagyumonModule {
                 if (!solid(x-1,y)) edges++; if (!solid(x+1,y)) edges++
                 if (!solid(x,y-1)) edges++; if (!solid(x,y+1)) edges++
             }
-            require(edges <= 8192) { "이미지 윤곽이 너무 복잡합니다. 투명한 점을 줄이거나 단순한 그림을 사용하세요." }
+            require(edges <= MAX_EDGES) { "이미지 윤곽이 너무 복잡합니다. 투명한 점을 줄이거나 단순한 그림을 사용하세요." }
             val png = ByteArrayOutputStream().use { output -> check(ImageIO.write(raster, "PNG", output)); output.toByteArray() }
             require(png.size <= MAX_SIGN_BYTES)
             return SignDesign(id, s.width, s.height, s.depth, s.board, color(s.boardColor), s.emissive, png)

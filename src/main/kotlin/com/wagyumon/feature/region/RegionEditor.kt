@@ -108,7 +108,27 @@ object RegionEditor {
         )
     }
 
-    private fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int {
+    /** Chat-command wrapper around [write]: reports the outcome to [source]. */
+    private fun save(source: CommandSourceStack, edit: (JsonObject) -> Unit): Int = try {
+        val enabled = write(source.textName, edit)
+        Messages.success(source, "영역을 저장하고 반영했습니다. region.json.bak에 이전 설정을 보관했습니다." +
+            if (!enabled) " 영역 시스템은 꺼져 있습니다(region.json enabled=false)." else "")
+        1
+    } catch (e: Exception) {
+        Messages.error(source, "영역 편집 실패: ${e.message}")
+        0
+    }
+
+    /** Corners picked with the map tool, as a region shape (for the region edit form). */
+    internal fun selectedShape(player: net.minecraft.server.level.ServerPlayer): Pair<String, RegionShape> =
+        selection(player.createCommandSourceStack())
+
+    /**
+     * Edits region.json in place (fresh JSON, other features' fields kept), validates, swaps the file atomically,
+     * keeps region.json.bak and reloads. Throws with a user-facing message; the old file is restored on failure.
+     * Returns whether the region system is enabled.
+     */
+    internal fun write(actor: String, edit: (JsonObject) -> Unit): Boolean {
         val path = RegionConfigFile.path
         var original: ByteArray? = null
         var replaced = false
@@ -131,10 +151,8 @@ object RegionEditor {
             Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             replaced = true
             check(RegionModule.reloadDefinitions()) { "적용에 실패했습니다. 서버 로그를 확인하세요." }
-            Wagyumon.LOGGER.info("[영역 편집] {} 이(가) 영역 설정을 저장했습니다.", source.textName)
-            Messages.success(source, "영역을 저장하고 반영했습니다. region.json.bak에 이전 설정을 보관했습니다." +
-                if (!next.enabled) " 영역 시스템은 꺼져 있습니다(region.json enabled=false)." else "")
-            return 1
+            Wagyumon.LOGGER.info("[영역 편집] {} 이(가) 영역 설정을 저장했습니다.", actor)
+            return next.enabled
         } catch (e: Exception) {
             if (replaced && original != null) {
                 try {
@@ -142,11 +160,10 @@ object RegionEditor {
                     RegionModule.reloadDefinitions()
                 } catch (restore: Exception) {
                     Wagyumon.LOGGER.error("[영역 편집] 이전 파일 복구 실패. region.json.bak 확인 필요", restore)
-                    Messages.error(source, "이전 파일 복구 실패: region.json.bak을 확인하세요.")
+                    throw IllegalStateException("${e.message} (이전 파일 복구 실패: region.json.bak을 확인하세요)", e)
                 }
             }
-            Messages.error(source, "영역 편집 실패: ${e.message}")
-            return 0
+            throw e
         } finally {
             temporary?.let { runCatching { Files.deleteIfExists(it) } }
         }

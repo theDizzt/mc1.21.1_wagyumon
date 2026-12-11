@@ -124,7 +124,7 @@ object RegionWeatherModule : WagyumonModule {
         if (!snapshot.enabled) return null
         val weather = current
         if (weather.isEmpty()) return null
-        return RegionModule.regionsAt(dimension, x, y, z).firstNotNullOfOrNull { weather[it.id] }
+        return RegionModule.firstAt(dimension, x, y, z) { weather[it.id] }
     }
 
     @JvmStatic
