@@ -30,10 +30,14 @@ import net.minecraft.world.item.TooltipFlag;
 import java.util.List;
 import net.minecraft.world.level.Level;
 
-/** Trainer tools open a dedicated screen; other tools suggest editable commands. */
+/**
+ * Map, trainer and Pokémon editor tools. Editable blocks (pole signs, sign boards, statues, gate displays, fountain
+ * nozzles) have no tool: an OP in creative mode right-clicks the block itself to open its edit form.
+ */
 public final class EditorTools {
-    private static final String[] IDS = {"map_editor", "trainer_editor", "pole_sign_editor", "sign_board_editor", "pokemon_editor"};
-    private static final int POKEMON = 4;
+    /** Tool kind = index. */
+    private static final String[] IDS = {"map_editor", "trainer_editor", "pokemon_editor"};
+    private static final int POKEMON = 2;
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("wagyumon", path); }
 
     public static void register() {
@@ -70,14 +74,21 @@ public final class EditorTools {
         });
     }
 
+    /**
+     * Old fixed-shape nozzles: still registered so placed ones keep working, but the one fountain_nozzle now does every
+     * shape (creative right-click opens its settings), so they are no longer offered.
+     */
+    private static final java.util.Set<String> HIDDEN = java.util.Set.of("fountain_arc", "fountain_multi", "fountain_musical");
+
     public static void registerTab() {
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main"), FabricItemGroup.builder()
                 .title(Component.translatable("itemGroup.wagyumon"))
                 .icon(() -> new ItemStack(BuiltInRegistries.ITEM.get(id("map_editor"))))
                 .displayItems((parameters, output) -> {
                     BuiltInRegistries.ITEM.forEach(item -> {
-                        if (BuiltInRegistries.ITEM.getKey(item).getNamespace().equals("wagyumon")
-                                && !BuiltInRegistries.ITEM.getKey(item).getPath().equals("technical_machine")) output.accept(item);
+                        ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
+                        if (key.getNamespace().equals("wagyumon") && !key.getPath().equals("technical_machine")
+                                && !HIDDEN.contains(key.getPath())) output.accept(item);
                     });
                     com.wagyumon.feature.tm.TechnicalMachines.creativeStacks().forEach(output::accept);
                 }).build());
@@ -102,7 +113,9 @@ public final class EditorTools {
     }
     private static boolean editable(net.minecraft.world.level.block.state.BlockState state) {
         return state.is(PoleSigns.BLOCK) || state.is(SignBoards.BLOCK) || state.getBlock() instanceof StatueBlock
-                || state.is(com.wagyumon.feature.gatedisplay.GateDisplays.BLOCK);
+                || state.is(com.wagyumon.feature.gatedisplay.GateDisplays.BLOCK)
+                || (state.getBlock() instanceof com.wagyumon.feature.water.WaterEffectBlock nozzle
+                    && nozzle.kind() != com.wagyumon.feature.water.WaterEffectBlock.Kind.MIST);
     }
     /**
      * Edit GUI for a pole sign, sign board or statue at pos; the chat-click menu remains only as a
@@ -209,19 +222,12 @@ public final class EditorTools {
                 com.wagyumon.feature.trainer.TrainerEditorUi.open(player, "");
             } else if (kind == POKEMON) {
                 openPokemonEditor(player, player);
-            } else {
-                title(player, kind == 2 ? "폴사인 블록의 어느 부분이든 우클릭하세요" : "입체 간판 블록을 우클릭하세요");
-                if (kind == 3) option(player, "디자인 목록", "/wm signboard list");
             }
         }
         private void block(ServerPlayer player, BlockPos pos) {
-            var level = player.serverLevel();
             if (kind == 0) {
                 RegionEditor.INSTANCE.select(player, pos, player.isShiftKeyDown());
                 menu(player);
-            } else if ((kind == 2 && level.getBlockState(pos).is(PoleSigns.BLOCK))
-                    || (kind == 3 && level.getBlockEntity(pos) instanceof SignBoardEntity)) {
-                openBlockMenu(player, pos);
             } else menu(player);
         }
     }

@@ -22,7 +22,8 @@ import java.util.UUID
  * - 부적금화: 지닌 포켓몬이 배틀에서 상대와 마주쳤으면(나왔으면) 그 배틀의 상금·고양이돈받기 금액 2배.
  */
 object BattleMoney {
-    val AMULET_COIN_ID = Wagyumon.id("amulet_coin")
+    /** Cobblemon 의 부적금화에 효과를 붙인다 (와규몬 전용 아이템은 따로 없다). */
+    val AMULET_COIN_ID: net.minecraft.resources.ResourceLocation = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("cobblemon", "amulet_coin")
     const val PAY_DAY_PER_LEVEL = 5L
 
     /** battleId → (player → 주운 금액) */

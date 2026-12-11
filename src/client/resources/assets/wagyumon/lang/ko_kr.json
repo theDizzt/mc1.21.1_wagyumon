@@ -1,5 +1,5 @@
 {
-  "block.wagyumon.fountain_nozzle": "분수대 노즐 (수직)",
+  "block.wagyumon.fountain_nozzle": "분수대 노즐",
   "block.wagyumon.waterfall_mist": "폭포 물보라 효과 블록",
   "key.categories.wagyumon": "와규몬",
   "key.wagyumon.town_map": "타운맵 열기",
@@ -16,11 +16,7 @@
   "item.wagyumon.map_editor": "맵 편집 도구",
   "item.wagyumon.pokemon_editor": "포켓몬 편집 도구",
   "item.wagyumon.pokemon_editor.help": "우클릭: 내 포켓몬 편집 · 플레이어/포켓몬 우클릭: 그 플레이어의 포켓몬 편집 (관리자 전용)",
-  "item.wagyumon.amulet_coin": "부적금화",
-  "item.wagyumon.amulet_coin.help": "포켓몬에게 지니게 하면 배틀에 나왔을 때 그 배틀의 상금·고양이돈받기 포켓달러가 2배",
   "item.wagyumon.trainer_editor": "트레이너 편집 도구",
-  "item.wagyumon.pole_sign_editor": "폴사인 편집 도구",
-  "item.wagyumon.sign_board_editor": "간판 편집 도구",
   "item.wagyumon.editor.help": "관리자 전용 · 우클릭 후 채팅 메뉴에서 편집",
   "item.wagyumon.map_editor.help": "블록 우클릭: 지점 1 · 웅크려 우클릭: 지점 2",
   "cobblemon.ui.pokedex.region.hoehwa_a": "회화 본토 도감",

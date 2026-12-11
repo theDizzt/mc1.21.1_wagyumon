@@ -35,7 +35,9 @@ public final class WaterEffectParticles {
             super(level, x, y, z);
             this.mist = jet == null;
             xd = dx; yd = dy; zd = dz;
-            lifetime = mist ? 35 + random.nextInt(20) : 40 + random.nextInt(8);
+            // A jet droplet lives long enough to rise and fall back (tall configured fountains), it is removed on landing anyway.
+            int flight = dy > 0 ? (int) (2 * dy / 0.032) + 20 : 0;
+            lifetime = mist ? 35 + random.nextInt(20) : Math.min(240, Math.max(40, flight)) + random.nextInt(8);
             gravity = mist ? -0.015F : 0.8F;
             friction = mist ? 0.97F : 0.99F;
             if (mist) {

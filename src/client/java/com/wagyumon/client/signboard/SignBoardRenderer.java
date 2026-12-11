@@ -24,9 +24,11 @@ public final class SignBoardRenderer implements BlockEntityRenderer<SignBoardEnt
         pose.mulPose(Axis.YP.rotationDegrees(-entity.getBlockState().getValue(SignBoardBlock.FACING).toYRot()));
         float w = d.getWidth(), h = d.getHeight(), front = d.getDepth()/2, back = -front;
         int illumination = d.getEmissive() ? LightTexture.FULL_BRIGHT : light;
-        if (d.getBoard()) {
+        // The block can override the design's backing board (on/off) and its colour.
+        boolean board = switch (entity.board()) { case "on" -> true; case "off" -> false; default -> d.getBoard(); };
+        if (board) {
             VertexConsumer solid = buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
-            int color = d.getBoardColor();
+            int color = entity.boardColor() >= 0 ? 0xFF000000 | entity.boardColor() : d.getBoardColor();
             float z0 = back - 0.06f, z1 = back - 0.001f;
             quad(solid, pose, -w/2,0,z1, w/2,0,z1, w/2,h,z1, -w/2,h,z1, 0,0,1,color,light);
             quad(solid, pose, w/2,0,z0, -w/2,0,z0, -w/2,h,z0, w/2,h,z0, 0,0,-1,color,light);

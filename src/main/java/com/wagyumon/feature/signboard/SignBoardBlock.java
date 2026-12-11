@@ -13,7 +13,10 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.shapes.*;
 
-/** A small mounting block anchors a configurable display above it, like a display entity. */
+/**
+ * An invisible anchor for a configurable display drawn from its bottom centre, like a display entity. The block has
+ * no model of its own (nothing sticks out under the sign); its outline is a thin plate along the sign's face.
+ */
 public final class SignBoardBlock extends BaseEntityBlock {
     public static final MapCodec<SignBoardBlock> CODEC = simpleCodec(SignBoardBlock::new);
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
@@ -29,7 +32,8 @@ public final class SignBoardBlock extends BaseEntityBlock {
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new SignBoardEntity(pos, state); }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return Block.box(5, 0, 5, 11, 4, 11);
+        Direction facing = state.getValue(FACING);
+        return facing.getAxis() == Direction.Axis.Z ? Block.box(0, 0, 6, 16, 16, 10) : Block.box(6, 0, 0, 10, 16, 16);
     }
     @Override protected BlockState rotate(BlockState state, Rotation rotation) { return state.setValue(FACING, rotation.rotate(state.getValue(FACING))); }
     @Override protected BlockState mirror(BlockState state, Mirror mirror) { return rotate(state, mirror.getRotation(state.getValue(FACING))); }

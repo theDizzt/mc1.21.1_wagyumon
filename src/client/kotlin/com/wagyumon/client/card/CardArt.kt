@@ -223,8 +223,6 @@ object CardArt {
         if (f.signature != null) f.signature.draw(g, sx, sy, 96, 36, ink, shadow = isLight(ink))
         else if (f.signatureHint) g.drawString(font, "서명 없음", sx + 48 - font.width("서명 없음") / 2, sy + 14, 0xCCFFFFFF.toInt(), true)
 
-        if (f.role != com.wagyumon.feature.card.CardRole.NONE) roleEmblem(g, font, f.role, 18, 31)
-
         val number = if (f.jersey >= 0) f.jersey.toString() else "--"
         pose.pushPose()
         pose.translate(PAD.toFloat(), H - PAD - 24f, 0f)
@@ -234,6 +232,14 @@ object CardArt {
         pose.popPose()
         val name = font.plainSubstrByWidth(f.name, 68)
         g.drawString(font, bold(name), W - PAD - font.width(bold(name)), H - PAD - 8, -1, true)
+        // 개발자/기여자: 이름 위 오른쪽 끝에 작은 아이콘
+        if (f.role != com.wagyumon.feature.card.CardRole.NONE) {
+            pose.pushPose()
+            pose.translate(W - PAD - 6f, H - PAD - 16f, 0f)
+            pose.scale(0.5f, 0.5f, 1f)
+            roleEmblem(g, font, f.role, 0, 0)
+            pose.popPose()
+        }
         pose.popPose()
     }
 
@@ -267,10 +273,10 @@ object CardArt {
     }
 
     /**
-     * 개발자/기여자 심볼: 왼쪽 위 원형 엠블럼 + 칭호 글자.
+     * 개발자/기여자 심볼: 원형 엠블럼 (반지름 11, [title] 이면 오른쪽에 칭호 글자).
      * 개발자 = 금색 테두리에 "</>", 기여자 = 민트색 테두리에 반짝이 별.
      */
-    fun roleEmblem(g: GuiGraphics, font: Font, role: Int, cx: Int, cy: Int) {
+    fun roleEmblem(g: GuiGraphics, font: Font, role: Int, cx: Int, cy: Int, title: Boolean = false) {
         val developer = role == com.wagyumon.feature.card.CardRole.DEVELOPER
         val ring = if (developer) c(0xFFFFD54A) else c(0xFF7FE3C9)
         val inner = if (developer) c(0xFF2B2140) else c(0xFF1F3B4D)
@@ -294,8 +300,7 @@ object CardArt {
             }
             g.fill(cx, cy, cx + 1, cy + 1, -1)
         }
-        val title = bold(if (developer) "DEVELOPER" else "CONTRIBUTOR")
-        g.drawString(font, title, cx + 14, cy - 4, ring, true)
+        if (title) g.drawString(font, bold(if (developer) "DEVELOPER" else "CONTRIBUTOR"), cx + 14, cy - 4, ring, true)
     }
 
     /** 플레이어 3D 모델. ([x],[feet]) = 발 위치, [scale] = 블록당 픽셀. [color] ≠ -1 이면 그 색으로 물들인다(실루엣, 손 아이템 없음). */

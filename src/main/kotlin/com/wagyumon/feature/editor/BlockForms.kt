@@ -13,6 +13,7 @@ import com.wagyumon.feature.signboard.SignBoardEntity
 import com.wagyumon.feature.signboard.SignBoardLibrary
 import com.wagyumon.feature.statue.StatueBlock
 import com.wagyumon.feature.statue.StatueBlockEntity
+import com.wagyumon.feature.water.WaterEffectBlockEntity
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
@@ -130,7 +131,11 @@ object BlockForms {
                     FormField("design", "디자인 (고르면 아래 설정을 불러옴)", "choice", entity.design(), designs, refresh = true),
                     FormField("orientation", "방향", "choice", entity.orientation(), listOf(
                         listOf("auto", "디자인 그대로"), listOf("horizontal", "가로형"), listOf("vertical", "세로형"))),
-                    FormField("", "디자인 설정 · 같은 디자인을 쓰는 모든 간판에 적용", "header", ""),
+                    FormField("blockBoard", "배경판 (이 간판만)", "choice", entity.board(), listOf(
+                        listOf("design", "디자인 설정 따름"), listOf("on", "켜기"), listOf("off", "끄기"))),
+                    FormField("blockBoardColor", "배경판 색 (이 간판만, 비우면 디자인 색)", "text",
+                        if (entity.boardColor() < 0) "" else String.format("#%06X", entity.boardColor()), hint = "#RRGGBB", maxLength = 7),
+                    FormField("", "디자인 설정 · 같은 디자인을 쓰는 모든 간판에 적용 (글자 색·폰트 포함)", "header", ""),
                     FormField("id", "디자인 ID (바꾸면 새 디자인으로 저장)", "text", spec.id, hint = "영문/한글/숫자/_/-", maxLength = 64),
                     FormField("text", "문구 (줄바꿈은 \\n)", "text", spec.text.replace("\n", "\\n"), hint = "예: 와규\\n마트", maxLength = 600),
                     FormField("font", "폰트", "choice", spec.font, files(SignBoardLibrary.fonts(), spec.font)),
@@ -146,6 +151,26 @@ object BlockForms {
                     FormField("boardColor", "배경판 색", "text", spec.boardColor, hint = "#RRGGBB", maxLength = 7),
                     FormField("image", "이미지 (고르면 문구 대신 표시)", "choice", spec.image, files(SignBoardLibrary.images(), spec.image, "없음 (문구 사용)")),
                     FormField("keyColor", "투명하게 뺄 색 (비우면 없음)", "text", spec.keyColor, hint = "#RRGGBB", maxLength = 7),
+                ))
+            }
+            is WaterEffectBlockEntity -> {
+                val e = entity
+                fun n(v: Float) = if (v % 1f == 0f) v.toInt().toString() else "%.2f".format(Locale.ROOT, v).trimEnd('0').trimEnd('.')
+                form("fountain", "분수대 노즐 설정", listOf(
+                    FormField("", "모양", "header", ""),
+                    FormField("pattern", "형태", "choice", e.pattern(), FOUNTAIN_PATTERNS),
+                    FormField("motion", "분사 방법", "choice", e.motion(), FOUNTAIN_MOTIONS),
+                    FormField("period", "분사 주기 (초, ${n(WaterEffectBlockEntity.MIN_PERIOD)}~${n(WaterEffectBlockEntity.MAX_PERIOD)}) · 맥박·물결·번갈아·회전·점프·간헐천", "number", n(e.period())),
+                    FormField("", "물줄기", "header", ""),
+                    FormField("height", "높이 (블록, ${n(WaterEffectBlockEntity.MIN_HEIGHT)}~${n(WaterEffectBlockEntity.MAX_HEIGHT)})", "number", n(e.height())),
+                    FormField("angle", "각도 (${n(WaterEffectBlockEntity.MIN_ANGLE)}~90, 90 = 바로 위 · 낮을수록 멀리 날아감)", "number", n(e.angle())),
+                    FormField("yaw", "방향 (도, 설치한 방향 기준 시계 방향)", "number", n(e.yaw())),
+                    FormField("power", "세기 · 물 양 (${WaterEffectBlockEntity.MIN_POWER}~${WaterEffectBlockEntity.MAX_POWER})", "number", e.power().toString()),
+                    FormField("jets", "갈래 수 (${WaterEffectBlockEntity.MIN_JETS}~${WaterEffectBlockEntity.MAX_JETS}, 한 줄기 형태는 무시)", "number", e.jets().toString()),
+                    FormField("radius", "둘레 반지름 (블록, 0~${n(WaterEffectBlockEntity.MAX_RADIUS)}) · 원형·나선·기둥·음악·안개", "number", n(e.radius())),
+                    FormField("", "색", "header", ""),
+                    FormField("color", "물 색", "text", String.format("#%06X", e.color()), hint = "#RRGGBB (기본 #A8DCFF)", maxLength = 7),
+                    FormField("rainbow", "무지개 색 (켜면 물 색 대신 바뀌는 색)", "toggle", e.rainbow().toString()),
                 ))
             }
             is StatueBlockEntity -> {
@@ -178,6 +203,17 @@ object BlockForms {
             else -> null
         }
     }
+
+    private val FOUNTAIN_PATTERNS = listOf(
+        listOf("single", "한 줄기"), listOf("multi", "가운데 + 여러 갈래"), listOf("ring_out", "원형 (바깥으로)"),
+        listOf("ring_in", "원형 (안쪽으로 · 왕관)"), listOf("fan", "부채꼴"), listOf("dome", "돔 (사방으로 흩뿌림)"),
+        listOf("column", "기둥 (굵은 물기둥)"), listOf("spiral", "나선 (소용돌이)"), listOf("musical", "음악 분수 (자동 연출)"),
+        listOf("mist", "안개"),
+    )
+    private val FOUNTAIN_MOTIONS = listOf(
+        listOf("steady", "계속 분사"), listOf("pulse", "맥박 (다 같이 오르내림)"), listOf("wave", "물결 (차례로 오르내림)"),
+        listOf("alternate", "번갈아"), listOf("rotate", "회전"), listOf("jump", "점프 (끊어서 쏘기)"), listOf("geyser", "간헐천 (가끔 크게 분출)"),
+    )
 
     /** Sign design settings from the form, with the quick checks; the full check is rendering it. */
     private fun signSpec(v: Map<String, String>): SignBoardLibrary.Spec {
@@ -288,7 +324,19 @@ object BlockForms {
                 val design = text("design"); val orientation = text("orientation")
                 if (design != entity.design() && design !in SignBoardLibrary.designIds()) throw Invalid("없는 디자인입니다: $design")
                 if (orientation !in SignBoardEntity.ORIENTATIONS) throw Invalid("방향을 고르세요.")
+                // Older clients do not send the per-block board fields; keep the current values then.
+                val blockBoard = v["blockBoard"]?.trim() ?: entity.board()
+                if (blockBoard !in SignBoardEntity.BOARD_MODES) throw Invalid("배경판 설정을 고르세요.")
+                val blockBoardColor = v["blockBoardColor"]?.trim()?.let { raw ->
+                    val c = (if (raw.isNotEmpty() && !raw.startsWith("#")) "#$raw" else raw).uppercase(Locale.ROOT)
+                    when {
+                        c.isEmpty() -> -1
+                        c.matches(Regex("#[0-9A-F]{6}")) -> c.substring(1).toInt(16)
+                        else -> throw Invalid("배경판 색: #RRGGBB 형식으로 입력하거나 비우세요.")
+                    }
+                } ?: entity.boardColor()
                 entity.setOrientation(orientation)
+                entity.setBoard(blockBoard, blockBoardColor)
                 if (design != entity.design()) {
                     // A different design was picked: switch to it and show its settings, ignoring the old ones.
                     entity.setDesign(design)
@@ -317,6 +365,25 @@ object BlockForms {
                     }
                 }
                 null
+            }
+            is WaterEffectBlockEntity -> {
+                if (r.kind != "fountain") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
+                val pattern = text("pattern"); val motion = text("motion")
+                if (pattern !in WaterEffectBlockEntity.PATTERNS) throw Invalid("형태를 고르세요.")
+                if (motion !in WaterEffectBlockEntity.MOTIONS) throw Invalid("분사 방법을 고르세요.")
+                fun int(key: String, label: String, min: Int, max: Int) =
+                    text(key).toIntOrNull()?.takeIf { it in min..max } ?: throw Invalid("$label: ${min}~${max} 사이 정수를 입력하세요.")
+                val height = number("height", "높이", WaterEffectBlockEntity.MIN_HEIGHT, WaterEffectBlockEntity.MAX_HEIGHT)
+                val angle = number("angle", "각도", WaterEffectBlockEntity.MIN_ANGLE, WaterEffectBlockEntity.MAX_ANGLE)
+                val yaw = number("yaw", "방향", -360f, 360f)
+                val power = int("power", "세기", WaterEffectBlockEntity.MIN_POWER, WaterEffectBlockEntity.MAX_POWER)
+                val jets = int("jets", "갈래 수", WaterEffectBlockEntity.MIN_JETS, WaterEffectBlockEntity.MAX_JETS)
+                val radius = number("radius", "둘레 반지름", 0f, WaterEffectBlockEntity.MAX_RADIUS)
+                val period = number("period", "분사 주기", WaterEffectBlockEntity.MIN_PERIOD, WaterEffectBlockEntity.MAX_PERIOD)
+                val color = text("color").let { if (it.isNotEmpty() && !it.startsWith("#")) "#$it" else it }.uppercase(Locale.ROOT)
+                if (!color.matches(Regex("#[0-9A-F]{6}"))) throw Invalid("물 색: #RRGGBB 형식으로 입력하세요. 예: #A8DCFF")
+                entity.apply(pattern, motion, height, angle, yaw, jets, radius, power, color.substring(1).toInt(16), bool("rainbow"), period)
+                "분수대 노즐을 저장했습니다."
             }
             is StatueBlockEntity -> {
                 if (r.kind != "statue") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")

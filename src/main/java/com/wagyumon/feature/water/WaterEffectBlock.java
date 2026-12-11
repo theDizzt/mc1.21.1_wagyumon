@@ -127,6 +127,11 @@ public final class WaterEffectBlock extends BaseEntityBlock implements SimpleWat
         if (Double.isNaN(y)) return;
         RandomSource random = level.getRandom();
         double cx = pos.getX() + 0.5, cz = pos.getZ() + 0.5;
+        // Edited in the block form: shape, motion, height, angle, ... from the saved settings.
+        if (entity.configured()) {
+            FountainPattern.emit(level, random, entity, cx, y, cz, state.getValue(FACING).toYRot());
+            return;
+        }
         int water = JetParticleOptions.WATER;
         switch (kind) {
             case MIST -> {

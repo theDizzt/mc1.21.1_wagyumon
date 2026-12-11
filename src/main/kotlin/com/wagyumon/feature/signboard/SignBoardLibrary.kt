@@ -55,7 +55,11 @@ object SignBoardLibrary : WagyumonModule {
         // Same file as the client pole-number font: shipped once, under assets/ (also present in the jar on dedicated servers).
         "GFCRedSpirit-Black.ttf" to "/assets/wagyumon/font/gfc_red_spirit_black.ttf",
         "HakgyoansimEdgeTTF.ttf" to "/data/wagyumon/sign_fonts/edge.ttf", "kodia.ttf" to "/data/wagyumon/sign_fonts/kodia.ttf",
-        "NeoDunggeunmoPro-Regular.ttf" to "/data/wagyumon/sign_fonts/neodunggeunmo.ttf", "SUITE-Variable.ttf" to "/data/wagyumon/sign_fonts/suite.ttf")
+        "NeoDunggeunmoPro-Regular.ttf" to "/data/wagyumon/sign_fonts/neodunggeunmo.ttf", "SUITE-Variable.ttf" to "/data/wagyumon/sign_fonts/suite.ttf",
+        // UI fonts already in the jar (assets/), offered for signs too: K League Dynamic, Wagyumon Sans (full Hangul).
+        "KLeague-Dynamic.ttf" to "/assets/wagyumon/font/kleague_dynamic.ttf",
+        "WagyumonSans-Bold.ttf" to "/assets/wagyumon/font/wagyumon_sans_bold.ttf",
+        "WagyumonSans-Regular.ttf" to "/assets/wagyumon/font/wagyumon_sans_regular.ttf")
 
     override fun onInitialize() {
         SignBoards.register()

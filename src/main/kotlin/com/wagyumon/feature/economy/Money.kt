@@ -19,16 +19,7 @@ import java.util.UUID
  * 트레이너·이벤트·상점·퀘스트 등 모든 지급·차감은 이 객체만 거친다 (서버 스레드에서 호출).
  */
 object Money {
-    /** 부적금화: 지닌 포켓몬이 배틀에 나오면 그 배틀의 포켓달러 2배 (BattleMoney). */
-    val AMULET_COIN: net.minecraft.world.item.Item = object : net.minecraft.world.item.Item(net.minecraft.world.item.Item.Properties()) {
-        override fun appendHoverText(stack: net.minecraft.world.item.ItemStack, context: net.minecraft.world.item.Item.TooltipContext,
-                                     lines: MutableList<Component>, flag: net.minecraft.world.item.TooltipFlag) {
-            lines.add(Component.translatable("item.wagyumon.amulet_coin.help").withStyle(ChatFormatting.GRAY))
-        }
-    }
-
     fun register() {
-        net.minecraft.core.Registry.register(net.minecraft.core.registries.BuiltInRegistries.ITEM, BattleMoney.AMULET_COIN_ID, AMULET_COIN)
         com.wagyumon.core.network.WagyumonNetwork.s2c(MoneySyncPayload.TYPE, MoneySyncPayload.CODEC)
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> sync(handler.player) }
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register { BattleMoney.clear() }

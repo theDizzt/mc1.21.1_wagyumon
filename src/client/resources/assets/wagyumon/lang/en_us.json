@@ -1,5 +1,5 @@
 {
-  "block.wagyumon.fountain_nozzle": "Fountain Nozzle (Vertical)",
+  "block.wagyumon.fountain_nozzle": "Fountain Nozzle",
   "block.wagyumon.waterfall_mist": "Waterfall Mist Emitter",
   "key.categories.wagyumon": "Wagyumon",
   "key.wagyumon.town_map": "Open Town Map",
@@ -16,11 +16,7 @@
   "item.wagyumon.map_editor": "Map Editor",
   "item.wagyumon.pokemon_editor": "Pokémon Editor",
   "item.wagyumon.pokemon_editor.help": "Right-click: edit your Pokémon · on a player/Pokémon: edit that player's Pokémon (operators only)",
-  "item.wagyumon.amulet_coin": "Amulet Coin",
-  "item.wagyumon.amulet_coin.help": "When the holder takes part in a battle, prize money and Pay Day pickups are doubled",
   "item.wagyumon.trainer_editor": "Trainer Editor",
-  "item.wagyumon.pole_sign_editor": "Pole Sign Editor",
-  "item.wagyumon.sign_board_editor": "Sign Board Editor",
   "item.wagyumon.editor.help": "Admins only · Right-click to open a chat editing menu",
   "item.wagyumon.map_editor.help": "Use on block: corner 1 · Sneak-use: corner 2",
   "cobblemon.ui.pokedex.region.hoehwa_a": "Hoehwa Mainland",
