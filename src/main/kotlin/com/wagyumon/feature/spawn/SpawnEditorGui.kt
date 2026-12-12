@@ -117,12 +117,21 @@ object SpawnEditorGui {
                                     require(p["habitat"].asString in RegionSpawnFormat.HABITATS)
                                     require(p["bucket"].asString in listOf("common", "uncommon", "rare", "ultra-rare", "boss"))
                                     val entry = if (slot < entries.size()) entries[slot].asJsonObject else JsonObject()
+                                    val autoBefore = RegionSpawnFormat.autoHabitat(entry["pokemon"]?.asString ?: "")
+                                    // Keep following the region's stage levels when the shown automatic value was not changed.
+                                    val levels = RegionSpawnFormat.stageLevels(table.get("levels"), region)
+                                    val shown = setOfNotNull(RegionSpawnFormat.autoLevel(levels, entry["pokemon"]?.asString ?: ""),
+                                        RegionSpawnFormat.autoLevel(levels, pokemon)).map { RegionSpawnFormat.levelRange(it) }
+                                    val automatic = levels.isNotEmpty() && !entry.has("level") && (min to max) in shown
                                     entry.addProperty("pokemon", pokemon)
-                                    entry.addProperty("level", "$min-$max")
+                                    if (automatic) entry.remove("level") else entry.addProperty("level", "$min-$max")
                                     entry.addProperty("weight", weight)
                                     entry.addProperty("bucket", p["bucket"].asString)
+                                    // Automatic habitat (none written): keep it automatic when the shown value was not changed.
+                                    val autoHabitat = !entry.has("habitat") && !entry.has("spawnablePositionType") &&
+                                        p["habitat"].asString in setOf(autoBefore, RegionSpawnFormat.autoHabitat(pokemon))
                                     // Preserve explicit position types when the habitat has not changed.
-                                    if (habitat(entry) != p["habitat"].asString || !entry.has("spawnablePositionType")) {
+                                    if (!autoHabitat && (habitat(entry) != p["habitat"].asString || !entry.has("spawnablePositionType"))) {
                                         entry.remove("spawnablePositionType")
                                         entry.addProperty("habitat", p["habitat"].asString)
                                     }
@@ -142,7 +151,8 @@ object SpawnEditorGui {
         }
     }
     private fun habitat(entry: JsonObject): String = entry["habitat"]?.asString
-        ?: RegionSpawnFormat.HABITATS.entries.firstOrNull { it.value == entry["spawnablePositionType"]?.asString }?.key ?: "land"
+        ?: RegionSpawnFormat.HABITATS.entries.firstOrNull { it.value == entry["spawnablePositionType"]?.asString }?.key
+        ?: RegionSpawnFormat.autoHabitat(entry["pokemon"]?.asString ?: "")
 
     fun open(player: ServerPlayer, requested: String = "", requestedSlot: Int = 0, message: String = "") {
         require(Permissions.isAdmin(player.createCommandSourceStack()))
@@ -182,7 +192,8 @@ object SpawnEditorGui {
             })
             addProperty("replace", table?.get("replaceDefault")?.asBoolean ?: (table != null))
             addProperty("pokemon", entry["pokemon"]?.asString ?: "")
-            addProperty("level", entry["level"]?.asString ?: "5-10")
+            val levels = runCatching { RegionSpawnFormat.stageLevels(table?.get("levels"), region) }.getOrDefault(emptyList())
+            addProperty("level", entry["level"]?.asString ?: RegionSpawnFormat.autoLevel(levels, entry["pokemon"]?.asString ?: "") ?: "5-10")
             addProperty("weight", entry["weight"]?.asDouble ?: 10.0)
             addProperty("habitat", habitat(entry)); addProperty("bucket", entry["bucket"]?.asString ?: "common")
         }

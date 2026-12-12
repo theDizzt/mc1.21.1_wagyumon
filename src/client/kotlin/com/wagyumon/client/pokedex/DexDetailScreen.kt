@@ -641,7 +641,12 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
                     g.drawString(font, DexDraw.bold(level), tx, y + 1, 0xFF30343B.toInt(), false)
                     tx += font.width(DexDraw.bold(level)) + 8
                 }
-                val (rarityName, rarityColor) = RARITY[e.bucket] ?: (e.bucket to 0xFF8A9099.toInt())
+                // 서버가 "등급:확률%" 로 보낸다 (예전 서버는 등급만).
+                val bucket = e.bucket.substringBefore(':')
+                val percent = e.bucket.substringAfter(':', "").toDoubleOrNull()
+                val (rarityLabel, rarityColor) = RARITY[bucket] ?: (bucket to 0xFF8A9099.toInt())
+                val rarityName = if (percent == null) rarityLabel
+                    else "$rarityLabel ${if (percent >= 10) "%.0f".format(percent) else "%.1f".format(percent)}%"
                 val rarityW = font.width(DexDraw.bold(rarityName)) + 12
                 val conditions = buildList {
                     if (e.form.isNotBlank()) add(e.form)

@@ -8,6 +8,8 @@
     "TrainerModelRenderMixin",
     "ScreenOpenAnimationMixin",
     "MsdStatChangeMixin",
+    "SelectionListInvoker",
+    "WidgetClickSoundMixin",
     "EntityRendererNameTagInvoker",
     "CreativeExperienceBarMixin",
     "BakedGlyphMixin",
@@ -47,6 +49,7 @@
     "SelectionListBattleLogMixin",
     "StarterNumberMixin",
     "StatWidgetEvPointsMixin",
+    "StatWidgetLabelsMixin",
     "StyleBoldFontMixin",
     "SummaryInfoNumberMixin",
     "TrueTypeOversampleMixin"

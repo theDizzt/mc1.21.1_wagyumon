@@ -45,7 +45,8 @@ object RegionSpawnFormat {
         require(kotlin.math.abs(chances.values.sum() - 100.0) < 0.000001) { "등급 확률의 합계는 100%여야 합니다." }
         return chances
     }
-    data class Parsed(val enabled: Boolean, val tables: List<Table>, val blockDefaultSpawns: Boolean = true)
+    data class Parsed(val enabled: Boolean, val tables: List<Table>, val blockDefaultSpawns: Boolean = true,
+                      val excludedGround: List<String> = emptyList())
 
     /** 파일 전체를 검사한다. 잘못된 곳이 있으면 위치를 담은 [IllegalArgumentException]. */
     fun parse(root: JsonObject): Parsed {
@@ -56,7 +57,17 @@ object RegionSpawnFormat {
             require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) { "blockDefaultSpawns 는 true/false여야 합니다" }
             it.asBoolean
         } ?: true
-        val regions = root.get("regions") ?: return Parsed(enabled, emptyList(), block)
+        // Extra blocks land Pokémon must not stand on (block id or #tag), on top of the built-in leaves/walls/fences.
+        val excluded = root.get("excludedGround")?.let { value ->
+            require(value.isJsonArray) { "excludedGround 는 [\"minecraft:stone_bricks\", \"#minecraft:walls\"] 형식의 배열이어야 합니다" }
+            value.asJsonArray.mapIndexed { i, e ->
+                val id = e.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
+                require(net.minecraft.resources.ResourceLocation.tryParse(id.removePrefix("#")) != null && id.removePrefix("#").isNotEmpty()) {
+                    "excludedGround[$i]: 블록 id 또는 #태그가 아닙니다 ('$id')" }
+                id
+            }
+        } ?: emptyList()
+        val regions = root.get("regions") ?: return Parsed(enabled, emptyList(), block, excluded)
         require(regions.isJsonObject) { "regions 는 { \"영역id\": {...} } 객체여야 합니다" }
         var total = 0
         val tables = regions.asJsonObject.entrySet().map { (regionId, value) ->
@@ -68,10 +79,11 @@ object RegionSpawnFormat {
             require(airMin <= airMax) { "$regionId: 공중 최소 높이는 최대 높이 이하여야 합니다" }
             val spawns = table.get("spawns") ?: JsonArray()
             require(spawns.isJsonArray) { "$regionId.spawns 는 배열이어야 합니다" }
+            val levels = stageLevels(table.get("levels"), regionId)
             val converted = spawns.asJsonArray.mapIndexed { index, element ->
                 require(element.isJsonObject) { "$regionId.spawns[$index]: 객체여야 합니다" }
-                val entry = element.asJsonObject
-                Entry(toCobblemon(regionId, index, entry), weatherOf("$regionId.spawns[$index]", entry), entry.get("habitat")?.asString?.lowercase() == "air")
+                val entry = withAutoHabitat(element.asJsonObject)
+                Entry(toCobblemon(regionId, index, entry, levels), weatherOf("$regionId.spawns[$index]", entry), entry.get("habitat")?.asString?.lowercase() == "air")
             }
             total += converted.size
             val chances = bucketChances(table.get("bucketChances"))
@@ -85,8 +97,64 @@ object RegionSpawnFormat {
         require(tables.flatMap { t -> t.spawns.map { it.json.get("id").asString } }.let { it.size == it.toSet().size }) {
             "같은 스폰 id 가 여러 번 쓰였습니다"
         }
-        return Parsed(enabled, tables, block)
+        return Parsed(enabled, tables, block, excluded)
     }
+
+    /**
+     * 영역 `levels`: 진화 단계별 레벨 범위. `"11-16"`(모두 같은 범위) 또는 `"11-16 / 14-19"`(미진화체 / 1차 진화체).
+     * 문자열 대신 `["11-16", "14-19"]` 배열도 됩니다. 없으면 빈 목록(항목마다 `level` 필수 아님 — Cobblemon 기본).
+     */
+    fun stageLevels(value: com.google.gson.JsonElement?, where: String): List<Pair<Int, Int>> {
+        if (value == null || value.isJsonNull) return emptyList()
+        val parts = if (value.isJsonArray) value.asJsonArray.map { it.asString } else value.asString.split('/')
+        val ranges = parts.map { it.trim() }.filter { it.isNotEmpty() }.map { text ->
+            require(Regex("\\d{1,3}(-\\d{1,3})?").matches(text)) { "$where.levels: \"11-16\" 또는 \"11-16 / 14-19\" 형식이어야 합니다 ('$text')" }
+            levelRange(text).also { (min, max) -> require(min in 1..100 && max in min..100) { "$where.levels: 1~100, 최소 ≤ 최대 ('$text')" } }
+        }
+        require(ranges.size in 1..2) { "$where.levels: 범위는 1~2개(미진화체 / 1차 진화체)입니다" }
+        return ranges
+    }
+
+    /**
+     * `level` 이 없는 항목의 레벨: 범위가 하나면 그 범위. 둘이면 미진화체(진화 전 단계가 없고 진화함) = 첫 범위,
+     * 진화체 = 둘째 범위(2차 진화체 범위는 따로 없어 둘째 범위), 진화하지 않는 포켓몬 = 첫 범위 최소 ~ 둘째 범위 최대.
+     * 종을 찾지 못하면(테스트·잘못된 이름) 전체 범위.
+     */
+    fun autoLevel(levels: List<Pair<Int, Int>>, pokemon: String): String? {
+        if (levels.isEmpty()) return null
+        val first = levels.first(); val last = levels.last()
+        fun text(min: Int, max: Int) = if (min == max) "$min" else "$min-$max"
+        if (levels.size == 1) return text(first.first, first.second)
+        val whole = text(minOf(first.first, last.first), maxOf(first.second, last.second))
+        val name = pokemon.trim().split(Regex("\\s+")).firstOrNull()?.substringAfter(':')?.lowercase() ?: return whole
+        val species = runCatching { com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByName(name) }.getOrNull() ?: return whole
+        val evolved = species.preEvolution != null
+        return when {
+            evolved -> text(last.first, last.second)
+            species.evolutions.isEmpty() -> whole
+            else -> text(first.first, first.second)
+        }
+    }
+
+    /**
+     * `habitat`·`spawnablePositionType` 이 둘 다 없는 항목의 서식지를 Cobblemon 종 행동 데이터로 정한다:
+     * 날 수 있으면(`fly.canFly`) air, 땅을 피하고 헤엄치면(`walk.avoidsLand` + `swim.canSwimInWater`) water, 그 밖은 land.
+     * 물·땅을 오가는 포켓몬(우파·연꽃몬 등)은 land. 종을 찾지 못하면 land.
+     */
+    fun autoHabitat(pokemon: String): String {
+        val name = pokemon.trim().split(Regex("\\s+")).firstOrNull()?.substringAfter(':')?.lowercase() ?: return "land"
+        val moving = runCatching { com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByName(name)?.behaviour?.moving }.getOrNull() ?: return "land"
+        return when {
+            moving.fly.canFly -> "air"
+            moving.walk.avoidsLand && moving.swim.canSwimInWater -> "water"
+            else -> "land"
+        }
+    }
+
+    /** [entry] 그대로, 또는 서식지가 비어 있으면 [autoHabitat] 을 채운 사본. */
+    fun withAutoHabitat(entry: JsonObject): JsonObject =
+        if (entry.has("habitat") || entry.has("spawnablePositionType")) entry
+        else entry.deepCopy().also { it.addProperty("habitat", autoHabitat(it.get("pokemon")?.takeIf { p -> p.isJsonPrimitive }?.asString ?: "")) }
 
     /** "5" → 5..5, "3-7" → 3..7 (형식은 호출 전에 검사). */
     fun levelRange(value: String): Pair<Int, Int> {
@@ -106,12 +174,14 @@ object RegionSpawnFormat {
     }
 
     /** 한 항목을 Cobblemon 스폰 항목 JSON 으로 바꾼다. 원본은 건드리지 않는다. */
-    fun toCobblemon(regionId: String, index: Int, entry: JsonObject): JsonObject {
+    fun toCobblemon(regionId: String, index: Int, entry: JsonObject, levels: List<Pair<Int, Int>> = emptyList()): JsonObject {
         val where = "$regionId.spawns[$index]"
         val out = entry.deepCopy()
         out.remove("weather")
         val pokemon = out.get("pokemon")
         require(pokemon != null && pokemon.isJsonPrimitive && pokemon.asString.isNotBlank()) { "$where: pokemon 이 비어 있습니다" }
+        // No explicit level: take the region's range for this species' evolution stage.
+        if (!out.has("level")) autoLevel(levels, pokemon.asString)?.let { out.addProperty("level", it) }
 
         val habitat = out.remove("habitat")?.asString?.lowercase()
         val explicitType = out.get("spawnablePositionType")?.asString

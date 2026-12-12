@@ -2,6 +2,7 @@ package com.wagyumon.client.evpoints
 
 import com.cobblemon.mod.common.pokemon.Pokemon
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.client.summary.StatLabels
 import com.wagyumon.feature.evpoints.EvPointAction
 import com.wagyumon.feature.evpoints.EvPointActionPayload
 import com.wagyumon.feature.evpoints.EvPointRequestPayload
@@ -31,11 +32,13 @@ object EvPointsClient {
     private val LABELS = listOf(67.0 to 10.5, 122.0 to 42.5, 122.0 to 93.5, 12.0 to 42.5, 12.0 to 93.5, 67.0 to 124.5)
     /** 줄 정렬: 0 가운데, -1 왼쪽, 1 오른쪽 (가장자리 능력치는 위젯 밖으로 넘치지 않게). */
     private val ALIGN = listOf(0, 1, 1, -1, -1, 0)
-    private const val WIDGET_WIDTH = 134
-    private const val SCALE = 0.5f
-    private const val BUTTON = 5.0
-    private const val VALUE_OFFSET = 5.5
-    private const val LINE_OFFSET = 11.0
+    private const val WIDGET_WIDTH = StatLabels.WIDGET_WIDTH
+    private const val SCALE = StatLabels.SCALE
+    private const val BUTTON = 6.0
+    private const val BUTTON_HEIGHT = 7.0
+    /** 값 글자 중심에서 버튼 안쪽 가장자리까지 (세 자리 값 반폭 6.75 보다 조금 넓게). */
+    private const val BUTTON_GAP = 7.5
+    private const val TEXT_HEIGHT = 9 * SCALE
 
     private const val POINT_COLOR = 0xFFE27A
     private const val STAT_COLOR = 0x9BD8FF
@@ -69,14 +72,19 @@ object EvPointsClient {
         fun has(x: Double, y: Double) = x >= x0 && x < x1 && y >= y0 && y < y1
     }
 
+    private fun buttonTop(y: Int, i: Int) = y + StatLabels.rowY(LABELS[i].second, true, 1) - 0.5
+
+    /** 가장자리 능력치의 버튼은 위젯 안으로 밀어 넣는다. */
     private fun minus(x: Int, y: Int, i: Int): Box {
-        val (cx, cy) = LABELS[i]
-        return Box(x + cx - 12, y + cy + VALUE_OFFSET - 0.5, x + cx - 12 + BUTTON, y + cy + VALUE_OFFSET - 0.5 + BUTTON)
+        val left = (LABELS[i].first - BUTTON_GAP - BUTTON).coerceAtLeast(0.0)
+        val top = buttonTop(y, i)
+        return Box(x + left, top, x + left + BUTTON, top + BUTTON_HEIGHT)
     }
 
     private fun plus(x: Int, y: Int, i: Int): Box {
-        val (cx, cy) = LABELS[i]
-        return Box(x + cx + 7, y + cy + VALUE_OFFSET - 0.5, x + cx + 7 + BUTTON, y + cy + VALUE_OFFSET - 0.5 + BUTTON)
+        val left = (LABELS[i].first + BUTTON_GAP).coerceAtMost(WIDGET_WIDTH - BUTTON)
+        val top = buttonTop(y, i)
+        return Box(x + left, top, x + left + BUTTON, top + BUTTON_HEIGHT)
     }
 
     private fun lineText(points: IntArray?, pokemon: Pokemon, i: Int): Component {
@@ -94,7 +102,8 @@ object EvPointsClient {
             1 -> x + WIDGET_WIDTH - 1.0 - w
             else -> x + cx - w / 2
         }
-        return Box(left, y + cy + LINE_OFFSET, left + w, y + cy + LINE_OFFSET + 4.5)
+        val top = y + StatLabels.rowY(cy, true, 2)
+        return Box(left, top, left + w, top + TEXT_HEIGHT)
     }
 
     fun render(graphics: GuiGraphics, pokemon: Pokemon, x: Int, y: Int, mouseX: Int, mouseY: Int) {
@@ -134,14 +143,15 @@ object EvPointsClient {
             )
         }
 
+        // 위쪽 한 줄: 평소엔 합계, 알림·전환 중에는 그 안내 (글자가 커져 두 줄은 체력 라벨과 겹친다).
         val total = EvPoints.STATS.sumOf { pokemon.evs.getOrDefault(it) }
-        text(graphics, Component.literal("합계 $total/${EvPoints.MAX_TOTAL}"), x + 1.0, y + 1.0, 0xFFFFFF)
         val status = when {
             now < messageUntil -> message
             source >= 0 -> "${EvPoints.NAMES[source]} 포인트 전환: 받을 능력치의 P 를 클릭"
             else -> ""
         }
-        if (status.isNotEmpty()) text(graphics, Component.literal(status), x + 1.0, y + 6.0, if (now < messageUntil) 0xFF8080 else POINT_COLOR)
+        if (status.isNotEmpty()) text(graphics, Component.literal(status), x + 1.0, y + 0.5, if (now < messageUntil) 0xFF8080 else POINT_COLOR)
+        else text(graphics, Component.literal("합계 $total/${EvPoints.MAX_TOTAL}"), x + 1.0, y + 0.5, 0xFFFFFF)
         tooltip?.let { graphics.renderTooltip(font, it, mouseX, mouseY) }
     }
 

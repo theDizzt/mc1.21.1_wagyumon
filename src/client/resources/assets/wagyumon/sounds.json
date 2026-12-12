@@ -1,0 +1,8 @@
+{
+  "ui.click": { "sounds": [ "wagyumon:ui/click" ] },
+  "ui.cursor": { "sounds": [ "wagyumon:ui/cursor" ] },
+  "ui.back": { "sounds": [ "wagyumon:ui/back" ] },
+  "ui.open": { "sounds": [ "wagyumon:ui/open" ] },
+  "ui.close": { "sounds": [ "wagyumon:ui/close" ] },
+  "ui.tab": { "sounds": [ "wagyumon:ui/tab" ] }
+}

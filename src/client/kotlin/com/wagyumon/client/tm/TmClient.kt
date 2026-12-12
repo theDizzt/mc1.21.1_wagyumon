@@ -24,6 +24,7 @@ object TmClient {
             spriteTypes.indexOf(TechnicalMachines.spriteType(stack)).coerceAtLeast(0) / 32f
         }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> TechnicalMachines.clientEntries = null }
+        TmSummary.register()
         WagyumonClientNetwork.receive(TmViewPayload.TYPE) { packet, client ->
             if (client.player == null || client.level == null) return@receive
             val view = TmCatalog.gson.fromJson(packet.json, TmView::class.java)
@@ -42,6 +43,7 @@ object TmClient {
                     if (current is TmEditorScreen) current.accept(view) else client.setScreen(TmEditorScreen(view))
                 }
                 "use" -> client.setScreen(TmUseScreen(view))
+                "owned", "summary_learned" -> TmSummary.accept(view)
                 "learned" -> {
                     (client.screen as? TmUseScreen)?.result(view)
                     client.player?.displayClientMessage(Component.literal(view.message), false)

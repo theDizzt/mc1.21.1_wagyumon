@@ -47,13 +47,13 @@ object TmCase {
         ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> sessions.remove(handler.player.uuid) }
         ServerLifecycleEvents.SERVER_STOPPED.register { sessions.clear() }
     }
-    private val slots = (0 until 36).toList() + 40 // Main inventory + offhand, never armor.
-    private fun canonical(stack: ItemStack): Boolean {
+    internal val slots = (0 until 36).toList() + 40 // Main inventory + offhand, never armor.
+    internal fun canonical(stack: ItemStack): Boolean {
         if (stack.isEmpty || !stack.`is`(TechnicalMachines.ITEM)) return false
         val n = TechnicalMachines.number(stack)
         return n in 1..9999 && ItemStack.isSameItemSameComponents(stack, TechnicalMachines.stack(n))
     }
-    private fun inventoryCounts(player: ServerPlayer): Map<Int, Int> = buildMap {
+    internal fun inventoryCounts(player: ServerPlayer): Map<Int, Int> = buildMap {
         slots.forEach { slot ->
             val stack = player.inventory.getItem(slot)
             if (canonical(stack)) {

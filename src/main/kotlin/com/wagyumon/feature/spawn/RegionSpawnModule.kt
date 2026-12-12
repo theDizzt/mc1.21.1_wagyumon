@@ -44,7 +44,47 @@ object RegionSpawnModule : WagyumonModule {
     private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int,
                         /** Cobblemon JSON of each detail (same order), for the admin view: level, timeRange. */
                         val raw: List<JsonObject> = emptyList())
-    private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true)
+    private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true,
+                           val excludedGround: GroundFilter = GroundFilter.DEFAULT)
+
+    /**
+     * Ground that land Pokémon must not spawn on: leaves (tree tops), walls/fences/gates (taller than a block, so
+     * Cobblemon still counts their top as floor), barriers, plus `excludedGround` from region_spawns.json.
+     * Any block whose collision reaches above a full block is excluded too, which covers modded walls.
+     */
+    internal class GroundFilter(val blocks: Set<net.minecraft.world.level.block.Block>,
+                                val tags: List<net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block>>) {
+        fun excludes(position: SpawnablePosition): Boolean {
+            val floored = position as? com.cobblemon.mod.common.api.spawning.position.FlooredSpawnablePosition ?: return false
+            if (position !is com.cobblemon.mod.common.api.spawning.position.GroundedSpawnablePosition) return false
+            val state = floored.baseBlock
+            if (state.block in blocks || tags.any { state.`is`(it) }) return true
+            val below = position.position.below()
+            val shape = state.getCollisionShape(position.world, below)
+            return !shape.isEmpty && shape.max(net.minecraft.core.Direction.Axis.Y) > 1.0
+        }
+        companion object {
+            private val BASE_TAGS = listOf(net.minecraft.tags.BlockTags.LEAVES, net.minecraft.tags.BlockTags.WALLS,
+                net.minecraft.tags.BlockTags.FENCES, net.minecraft.tags.BlockTags.FENCE_GATES)
+            val DEFAULT = GroundFilter(setOf(net.minecraft.world.level.block.Blocks.BARRIER), BASE_TAGS)
+            fun of(ids: List<String>): GroundFilter {
+                val blocks = DEFAULT.blocks.toMutableSet()
+                val tags = BASE_TAGS.toMutableList()
+                ids.forEachIndexed { i, id ->
+                    if (id.startsWith("#")) {
+                        tags += net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK,
+                            net.minecraft.resources.ResourceLocation.parse(id.substring(1)))
+                    } else {
+                        val key = net.minecraft.resources.ResourceLocation.parse(id)
+                        val block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(key).orElse(null)
+                        requireNotNull(block) { "excludedGround[$i]: 없는 블록 '$id'" }
+                        blocks += block
+                    }
+                }
+                return GroundFilter(blocks, tags)
+            }
+        }
+    }
 
     @Volatile private var snapshot = Snapshot(false, emptyMap(), emptySet())
     /** Regions that own a table, cached per region-list instance (the list is replaced on every region reload). */
@@ -134,6 +174,9 @@ object RegionSpawnModule : WagyumonModule {
             val details = pool.gson.fromJson(set, SpawnSet::class.java).spawns
             details.forEachIndexed { index, detail ->
                 require(detail.isValid()) { "${raw.regionId}.spawns[$index] (${detail.id}): 존재하지 않는 포켓몬이거나 잘못된 항목입니다" }
+                // Without a level Cobblemon derives one from nearby parties and can build an empty range (crash 2026-12-12).
+                require((detail as? PokemonSpawnDetail)?.levelRange != null) {
+                    "${raw.regionId}.spawns[$index] (${detail.id}): 레벨이 없습니다 — 항목 level 또는 영역 levels 를 지정하세요" }
                 detail.onServerLoad(server)
             }
             ours += details
@@ -143,7 +186,8 @@ object RegionSpawnModule : WagyumonModule {
             raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds,
                 raw.spawns.map { it.json })
         }
-        return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns)
+        return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns,
+            GroundFilter.of(parsed.excludedGround))
     }
 
     // ------------------------------------------------------------------ 겹친 영역의 적용 순서
@@ -252,6 +296,7 @@ object RegionSpawnModule : WagyumonModule {
                 (table.bucketChances != null || it.bucket == bucket) &&
                     it.spawnablePositionType.clazz.isInstance(spawnablePosition) &&
                     (table.weather[it]?.contains(weather) ?: true) &&
+                    groundOk(table, it, spawnablePosition) &&
                     it.isSatisfiedBy(spawnablePosition)
             }
             if (candidates.isEmpty()) SpawnPopulation.note(table.regionId, "$bucket 후보 없음 (서식지·시간·날씨·목록 확인)")
@@ -261,6 +306,9 @@ object RegionSpawnModule : WagyumonModule {
         override fun affectSpawnable(detail: SpawnDetail, spawnablePosition: SpawnablePosition): Boolean {
             val current = snapshot
             if (!current.enabled || detail.type !in SpawnDetail.pokemonTypes) return true
+            // Land Pokémon on leaves or walls: refuse the spot (air spawns only start there and fly up, so keep them).
+            if (current.excludedGround.excludes(spawnablePosition) &&
+                tableAt(spawnablePosition)?.air?.contains(detail) != true) return false
             // Only our validated regional injections survive the global natural-spawn filter.
             // This influence belongs to PlayerSpawner, not summons, NPC parties or fishing.
             if (detail in current.ours) return tableAt(spawnablePosition)?.details?.contains(detail) == true
@@ -268,6 +316,10 @@ object RegionSpawnModule : WagyumonModule {
             return tableAt(spawnablePosition)?.replaceDefault != true
         }
     }
+
+    /** False for a land entry on excluded ground (leaves, walls…); air entries just start there and fly up. */
+    private fun groundOk(table: Table, detail: SpawnDetail, position: SpawnablePosition): Boolean =
+        detail in table.air || !snapshot.excludedGround.excludes(position)
 
     // Native selection first chooses a position. Re-roll only our configured regional entries there,
     // so a player standing across a region boundary cannot lend their region's odds to this position.
@@ -283,7 +335,7 @@ object RegionSpawnModule : WagyumonModule {
         val weather = currentWeather(position)
         val eligible = table.details.filter {
             it.bucket == bucket && it.spawnablePositionType.clazz.isInstance(position) &&
-                (table.weather[it]?.contains(weather) ?: true) && it.isSatisfiedBy(position) &&
+                (table.weather[it]?.contains(weather) ?: true) && groundOk(table, it, position) && it.isSatisfiedBy(position) &&
                 position.preFilter(it) && position.postFilter(it)
         }.map { it to position.getWeight(it).toDouble() }.filter { it.second.isFinite() && it.second > 0.0 }
         if (eligible.isEmpty()) { SpawnPopulation.note(table.regionId, "$bucket 등급의 서식지·시간·날씨·가중치 후보 없음"); return null }

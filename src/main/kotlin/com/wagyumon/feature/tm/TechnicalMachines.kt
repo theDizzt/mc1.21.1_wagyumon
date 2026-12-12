@@ -7,6 +7,7 @@ import com.cobblemon.mod.common.pokemon.Pokemon
 import com.wagyumon.Wagyumon
 import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.command.Permissions
+import com.wagyumon.core.data.UserDatabase
 import com.wagyumon.core.network.WagyumonNetwork
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
@@ -81,6 +82,8 @@ object TechnicalMachines {
                 val request = TmCatalog.gson.fromJson(packet.json, TmRequest::class.java)
                 if (request.action.startsWith("case_")) TmCase.handle(player, request)
                 else if (request.action == "learn") learn(player, request)
+                else if (request.action == "owned") sendOwned(player)
+                else if (request.action == "summary_learn") summaryLearn(player, request)
                 else if (admin(player)) handleAdmin(player, request)
             } catch (e: Exception) {
                 player.sendSystemMessage(Component.literal("기술머신 처리 실패: ${e.message}"))
@@ -170,6 +173,57 @@ object TechnicalMachines {
             sessions.remove(player.uuid)
             send(player, TmView("learned", token = r.token, message = "${p.getDisplayName().string}: ${d.name} 습득! 기술이 4개라면 기술 변경 화면에서 선택하세요."))
         } catch (e: Exception) { send(player, TmView("learned", token = r.token, message = e.message ?: "습득 실패", success = false)) }
+    }
+
+    private fun sendOwned(player: ServerPlayer, mode: String = "owned", message: String = "", success: Boolean = true) =
+        send(player, TmView(mode, message = message, success = success,
+            caseCounts = UserDatabase.tmCaseCounts(player.uuid), inventoryCounts = TmCase.inventoryCounts(player)))
+
+    /**
+     * Learn from the Pokémon summary's move swap list: uses one owned CD of that move, from the inventory first,
+     * then the personal case. [TmRequest.replace] names the move to swap out (it goes to the bench, so it can be
+     * relearned later); blank adds to a free slot, else to the bench.
+     */
+    private fun summaryLearn(player: ServerPlayer, r: TmRequest) {
+        try {
+            val d = requireNotNull(TmCatalog.entries.firstOrNull { it.number == r.number }) { "미등록 기술머신입니다." }
+            val p = requireNotNull(CobblemonBridge.party(player)[UUID.fromString(r.pokemon)]) { "현재 파티의 포켓몬만 배울 수 있습니다." }
+            val reason = reason(player, p, d)
+            require(reason.isEmpty()) { reason }
+            val slot = TmCase.slots.firstOrNull { val s = player.inventory.getItem(it); TmCase.canonical(s) && number(s) == d.number }
+            val inCase = (UserDatabase.tmCaseCounts(player.uuid)[d.number] ?: 0) > 0
+            require(slot != null || inCase) { "${d.label()}을(를) 가지고 있지 않습니다." }
+            val undo = teach(p, d)
+            try {
+                if (r.replace.isNotBlank()) swapIn(p, d.move, r.replace)
+                if (slot != null) {
+                    player.inventory.getItem(slot).shrink(1)
+                    player.inventory.setChanged(); player.inventoryMenu.broadcastChanges()
+                } else UserDatabase.transaction {
+                    val counts = UserDatabase.tmCaseCounts(player.uuid).toMutableMap()
+                    val count = counts[d.number] ?: 0
+                    require(count > 0) { "보관한 CD가 없습니다." }
+                    if (count == 1) counts.remove(d.number) else counts[d.number] = count - 1
+                    UserDatabase.saveTmCase(player.uuid, counts)
+                }
+            } catch (e: Exception) { undo(); throw e }
+            Wagyumon.LOGGER.info("[기술머신] {} taught {} to {} from the summary ({})", player.gameProfile.name, d.move,
+                p.species.name, if (slot != null) "inventory" else "case")
+            sendOwned(player, "summary_learned", "${p.getDisplayName().string}: ${d.name} 습득! (${d.label().substringBefore(':')} 1개 사용" +
+                (if (slot != null) "" else " · 케이스") + ")")
+        } catch (e: Exception) { sendOwned(player, "summary_learned", e.message ?: "습득 실패", false) }
+    }
+
+    /** Puts [move] (just taught, so in the moveset or on the bench) in [replace]'s slot and benches the old move. */
+    private fun swapIn(p: Pokemon, move: String, replace: String) {
+        if (p.moveSet.getMoves().any { it.name == move }) return // Taught straight into a free slot.
+        val index = p.moveSet.getMovesWithNulls().indexOfFirst { it?.name == replace }
+        require(index >= 0) { "바꿀 기술을 찾지 못했습니다. 다시 열어 주세요." }
+        val old = requireNotNull(p.moveSet.get(index))
+        val template = requireNotNull(Moves.getByName(move))
+        p.benchedMoves.remove(template)
+        p.benchedMoves.add(BenchedMove(old.template, old.raisedPpStages))
+        p.moveSet.setMove(index, template.create())
     }
 
     /** Returns a rollback action for callers that persist a case debit in the same operation. */
