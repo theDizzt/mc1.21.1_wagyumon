@@ -321,7 +321,16 @@ object QuestModule : WagyumonModule {
                     locked = activeNow && !QuestRules.unlocked(q, i, record)) },
                 rewardText(q), data.stats[completionsKey(q.id)] ?: 0L)
         }.sortedWith(compareBy({ it.state == "done" }, { !it.main }))
-        return WagyumonNetwork.send(player, QuestLogPayload(QuestConfig.gson.toJson(QuestLogView(entries))))
+        // [19] Dialogue history, newest first.
+        val dialogues = data.dialogueLog.asReversed().map { r ->
+            QuestDialogueEntry(r.trainer, r.name, r.lines, r.first, r.last, r.count, r.quests)
+        }
+        return WagyumonNetwork.send(player, QuestLogPayload(QuestConfig.gson.toJson(QuestLogView(entries, dialogues))))
+    }
+    /** [19] Quests in progress whose giver or reporter is NPC [trainerId] (a dialogue read now belongs to them). */
+    fun relatedQuests(player: ServerPlayer, trainerId: String): List<String> {
+        val record = record(player)
+        return quests.values.filter { record.active(it.id) && (it.giver == trainerId || it.reporter == trainerId) }.map { it.id }
     }
 
     private fun rewardText(q: QuestDefinition) = buildList {

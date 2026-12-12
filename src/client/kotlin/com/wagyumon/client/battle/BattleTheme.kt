@@ -124,6 +124,9 @@ object BattleTheme {
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX)
     }
 
+    private const val EXP_NEON_START = 0x3DFFF0
+    private const val EXP_NEON_END = 0x3D8BFF
+
     /** 아군은 왼쪽 숫자 칸과 하단 경험치, 상대는 오른쪽 숫자 돌출부. */
     fun battleGauge(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, exp: Float?, reversed: Boolean, alpha: Float) {
         if (w < 8 || h < 5) return
@@ -152,8 +155,17 @@ object BattleTheme {
                 if (border) { color = 0x243A60; opacity = 1f }
                 else if (experience) {
                     val progress = exp?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-                    color = if (col - knee <= ((w - knee - 1) * progress).roundToInt()) 0x79C9F5 else 0x6487A1
-                    opacity = 0.55f
+                    val span = (w - knee - 1).coerceAtLeast(1)
+                    if (col - knee <= (span * progress).roundToInt()) {
+                        // Fluorescent gradient: neon cyan → electric blue along the bar, brighter top row.
+                        val along = ((col - knee) / span.toFloat()).coerceIn(0f, 1f)
+                        val base = mix(EXP_NEON_START, EXP_NEON_END, along)
+                        color = if (row == split + 1) mix(base, 0xFFFFFF, 0.45f) else base
+                        opacity = 1f
+                    } else {
+                        color = 0x1B2C40 // dark empty track so the neon part stands out
+                        opacity = 0.8f
+                    }
                 } else {
                     color = if (col <= filled) mix(0xE1FADE, tint, row / (h - 1f)) else 0x60736D
                     opacity = 1f // 체력 부분은 불투명

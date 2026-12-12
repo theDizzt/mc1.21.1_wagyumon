@@ -184,6 +184,8 @@ object PlayerDataStore {
         if ((lastKnownName as Any?) == null) lastKnownName = ""
         if ((stats as Any?) == null) stats = linkedMapOf()
         if ((flags as Any?) == null) flags = linkedMapOf()
+        if ((dialogueLog as Any?) == null) dialogueLog = mutableListOf()
+        dialogueLog.removeIf { (it as Any?) == null || (it.lines as Any?) == null }
         stats.entries.removeIf { (it.value as Any?) == null }
         flags.entries.removeIf { (it.value as Any?) == null }
     }

@@ -94,21 +94,90 @@ public final class GateDisplayRenderer implements BlockEntityRenderer<GateDispla
     }
 
     /** Last frame per display leader: every panel of a display (and every render frame until the text moves a dot) shares it. */
-    private record CachedFrame(GateDisplayLayout layout, String text, String scroll, long moved, Frame frame) {}
+    private record CachedFrame(GateDisplayLayout layout, String key, int slide, long moved, Frame frame) {}
     private static final Map<GateDisplayEntity, CachedFrame> FRAMES = new java.util.WeakHashMap<>();
 
+    /** Slides of a display with information on: its own text (if any), then the server's information slides. */
+    private record Schedule(GateDisplayLayout layout, String key, List<String> slides, long[] ends) {
+        long total() { return ends.length == 0 ? 0 : ends[ends.length - 1]; }
+    }
+    private static final Map<GateDisplayEntity, Schedule> SCHEDULES = new java.util.WeakHashMap<>();
+
+    private static String key(GateDisplayEntity s) {
+        return s.text() + '\u0000' + s.scroll() + '\u0000' + s.speed() + '\u0000' + s.info() + '\u0000' + s.interval() + '\u0000' + s.live();
+    }
+
     private static Frame cachedFrame(GateDisplayEntity settings, GateDisplayLayout layout, double ticks) {
+        String key = key(settings);
+        String text = settings.text();
+        int slide = 0;
         long moved = (long) Math.floor(ticks / 20.0 * settings.speed());
+        boolean once = false;
+        if (!settings.info().isEmpty()) {
+            Schedule schedule = schedule(settings, layout, key);
+            if (schedule.slides().isEmpty()) return new Frame(List.of());
+            // Same world-time clock on every client: which slide is up, and how long it has been shown.
+            long t = Math.floorMod((long) Math.floor(ticks), schedule.total());
+            while (slide < schedule.ends().length - 1 && t >= schedule.ends()[slide]) slide++;
+            long start = slide == 0 ? 0 : schedule.ends()[slide - 1];
+            double elapsed = Math.floorMod((long) Math.floor(ticks), schedule.total()) - start + (ticks - Math.floor(ticks));
+            moved = (long) Math.floor(elapsed / 20.0 * settings.speed());
+            text = schedule.slides().get(slide);
+            once = true;
+        }
         CachedFrame last = FRAMES.get(settings);
-        if (last != null && last.layout() == layout && last.moved() == moved
-                && last.text().equals(settings.text()) && last.scroll().equals(settings.scroll())) return last.frame();
-        Frame frame = frame(settings, layout, ticks);
-        FRAMES.put(settings, new CachedFrame(layout, settings.text(), settings.scroll(), moved, frame));
+        if (last != null && last.layout() == layout && last.moved() == moved && last.slide() == slide && last.key().equals(key)) return last.frame();
+        Frame frame = frame(text, settings.scroll(), layout, moved, once);
+        FRAMES.put(settings, new CachedFrame(layout, key, slide, moved, frame));
         return frame;
     }
 
-    private static Frame frame(GateDisplayEntity settings, GateDisplayLayout layout, double ticks) {
-        String text = settings.text();
+    private static Schedule schedule(GateDisplayEntity settings, GateDisplayLayout layout, String key) {
+        Schedule last = SCHEDULES.get(settings);
+        if (last != null && last.layout() == layout && last.key().equals(key)) return last;
+        List<String> slides = new ArrayList<>();
+        if (!settings.text().isBlank()) slides.add(settings.text());
+        for (String part : settings.live().split(GateDisplayEntity.SLIDE_SEPARATOR, -1)) if (!part.isBlank()) slides.add(part);
+        long[] ends = new long[slides.size()];
+        long sum = 0;
+        for (int i = 0; i < slides.size(); i++) {
+            int widest = scrollWidth(slides.get(i), settings.scroll(), layout);
+            // A scrolling slide runs once right to left (plus a short pause); a still one stays [interval] seconds.
+            long ticks = widest < 0 ? settings.interval() * 20L
+                    : (long) Math.ceil((widest + layout.width * DOTS) * 20.0 / settings.speed()) + 10;
+            sum += Math.max(20, ticks);
+            ends[i] = sum;
+        }
+        Schedule schedule = new Schedule(layout, key, slides, ends);
+        SCHEDULES.put(settings, schedule);
+        return schedule;
+    }
+
+    /** Width of the widest scrolling line of [text], or -1 when no line scrolls. */
+    private static int scrollWidth(String text, String mode, GateDisplayLayout layout) {
+        if (layout.width <= 0) return -1;
+        String[] parts = text.split("\n", -1);
+        int count = Math.min(parts.length, layout.rows);
+        int scale = Math.max(1, layout.rows / Math.max(1, count));
+        int laneWidth = layout.width * DOTS;
+        int widest = -1;
+        for (int i = 0; i < count; i++) {
+            Bitmap bitmap = raster(parts[i], scale);
+            if (scrolls(mode, bitmap, laneWidth)) widest = Math.max(widest, bitmap.width());
+        }
+        return widest;
+    }
+
+    private static boolean scrolls(String mode, Bitmap bitmap, int laneWidth) {
+        return switch (mode) {
+            case "always" -> true;
+            case "off" -> false;
+            default -> bitmap.width() > laneWidth;
+        };
+    }
+
+    /** [once]: a slide that enters from the right at its start and is not repeated. */
+    private static Frame frame(String text, String mode, GateDisplayLayout layout, long moved, boolean once) {
         if (text.isBlank() || layout.width <= 0) return new Frame(List.of());
         String[] parts = text.split("\n", -1);
         int count = Math.min(parts.length, layout.rows);
@@ -116,18 +185,14 @@ public final class GateDisplayRenderer implements BlockEntityRenderer<GateDispla
         int band = scale * DOTS;
         int laneWidth = layout.width * DOTS;
         int firstTop = (layout.rows * DOTS - count * band) / 2;
-        long moved = (long) Math.floor(ticks / 20.0 * settings.speed());
         List<Line> lines = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             Bitmap bitmap = raster(parts[i], scale);
-            boolean scroll = switch (settings.scroll()) {
-                case "always" -> true;
-                case "off" -> false;
-                default -> bitmap.width() > laneWidth;
-            };
             int top = firstTop + i * band;
-            if (!scroll) {
+            if (!scrolls(mode, bitmap, laneWidth)) {
                 lines.add(new Line(bitmap, top, (laneWidth - bitmap.width()) / 2, 0));
+            } else if (once) {
+                lines.add(new Line(bitmap, top, laneWidth - (int) Math.min(moved, Integer.MAX_VALUE / 2), 0));
             } else {
                 // Enters from the right edge, leaves on the left, and comes round again after a short gap.
                 int period = bitmap.width() + Math.min(GAP * scale, laneWidth);

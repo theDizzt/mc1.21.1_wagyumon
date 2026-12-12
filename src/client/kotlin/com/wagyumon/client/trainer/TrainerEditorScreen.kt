@@ -38,7 +38,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private val list = EditorScroll(22)
     private data class Label(val text: String, val x: Int, val y: Int, val width: Int, val header: Boolean = false)
     private val labels = mutableListOf<Label>()
-    private val tabs = listOf("기본", "대사", "파티", "배틀", "이동", "보상", "이벤트")
+    /** The 배치 tab exists only when the editor was opened from a placed NPC (wand right-click). */
+    private val tabs get() = listOf("기본", "대사", "파티", "배틀", "이동", "보상", "이벤트") + if (view.npc != null) listOf("배치") else emptyList()
+    /** 배치 tab text fields (not part of the trainer draft). */
+    private val placementInput = JsonObject()
 
     private val levelLabels = mapOf("fixed" to "레벨: 고정", "equal" to "레벨: 플레이어 +0", "common" to "레벨: 플레이어 +5",
         "uncommon" to "레벨: 플레이어 +10", "rare" to "레벨: 플레이어 +20", "haunted" to "레벨: 플레이어 +25",
@@ -71,7 +74,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기",
         "quest_start" to "퀘스트 시작", "quest_complete" to "퀘스트 완료(보고)",
         "pokemon" to "포켓몬 지급", "teach_move" to "기술 가르치기", "trade" to "포켓몬 교환", "story" to "스토리 단계 설정", "hall_of_fame" to "전당 등록",
-        "choice" to "대화 선택지")
+        "choice" to "대화 선택지", "animation" to "NPC 동작")
     private val triggerLabels = mapOf("interact" to "말 걸 때", "detect" to "플레이어 감지", "battle_start" to "배틀 시작",
         "dialogue_end" to "대화 종료(도전 안 함)", "win" to "플레이어 승리", "lose" to "플레이어 패배",
         "choice" to "선택지를 고른 뒤")
@@ -195,6 +198,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         }
 
         // Categories.
+        if (tab >= tabs.size) tab = 0
         val tabW = cw / tabs.size
         tabs.forEachIndexed { i, label ->
             button(label, cx + i * tabW, bodyTop, (if (i == tabs.lastIndex) cw - i * tabW else tabW) - 2, active = i != tab) {
@@ -210,6 +214,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             3 -> battleTab()
             4 -> movementTab()
             5 -> rewardTab()
+            7 -> placementTab()
             else -> eventTab()
         }
 
@@ -247,6 +252,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             })
         })
         text("스킨 플레이어 이름 (파일 스킨이 없을 때 사용, 빈칸: 기본)", draft, "skinPlayer", 16)
+        text("대화 초상화 ID (portraits/<ID>.png, 표정 <ID>_<표정>.png · 빈칸: NPC 모델)", draft, "portrait", 48)
         appearanceSection()
         section("배틀 음악")
         musicButton()
@@ -276,7 +282,61 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             Btn("히트박스 기본으로") { a.addProperty("hitboxWidth", 0.0); a.addProperty("hitboxHeight", 0.0); rebuildWidgets() },
         )
         note("§7히트박스를 지정하면 크기 배율이 곱해집니다 (폭·높이를 함께 지정). NPC는 항상 무적입니다.")
+        modelSection(a)
     }
+
+    private val modelKindLabels = mapOf("player" to "모델: 플레이어형 (스킨)", "pokemon" to "모델: 포켓몬", "mob" to "모델: 다른 몹")
+    /** [01] Pokémon / mob body instead of the player-shaped NPC (symbol encounters, animal NPCs). */
+    private fun modelSection(a: JsonObject) {
+        section("NPC 모델")
+        val kind = a.get("modelKind")?.asString?.takeIf { it in modelKindLabels } ?: "player"
+        buttons(*modelKindLabels.map { (key, label) ->
+            Btn(label.removePrefix("모델: "), when (key) {
+                "player" -> "플레이어 모양 NPC. 위의 스킨 설정을 씁니다."
+                "pokemon" -> "포켓몬 모델로 보입니다 (심볼 인카운터 등). 이동하면 걷는 동작을 합니다."
+                else -> "주민·동물 등 다른 몹 모델로 보입니다. 몹의 AI·소리는 없고 모습만 바뀝니다."
+            }, key != kind) {
+                a.addProperty("modelKind", key)
+                if (key == "player") { a.addProperty("model", ""); a.addProperty("modelAspects", "") }
+                else if (key != kind) { a.addProperty("model", if (key == "pokemon") "pikachu" else "villager"); a.addProperty("modelAspects", "") }
+                rebuildWidgets()
+            }
+        }.toTypedArray())
+        if (kind == "player") return
+        if (kind == "pokemon") {
+            cells(Cell("포켓몬 종 (예: pikachu)", a, "model", 96), Cell("aspects (쉼표 구분, 예: shiny,alolan)", a, "modelAspects", 128))
+        } else {
+            cells(Cell("몹 엔티티 ID (예: villager, cobblemon:…)", a, "model", 96))
+        }
+        val poseLabels = mapOf("stand" to "서기", "sleep" to "잠자기", "hover" to "떠 있기", "fly" to "날기", "swim" to "헤엄", "float" to "물에 뜨기")
+        val pose = a.get("pose")?.asString?.takeIf { it in poseLabels } ?: "stand"
+        buttons(
+            Btn(if (kind == "pokemon") "포켓몬 고르기" else "몹 고르기") { pickModel(a, kind) },
+            Btn("자세: ${poseLabels[pose]}", "포켓몬 모델이 멈춰 있을 때 자세 (그 포켓몬에 없는 자세면 서기). 움직이면 걷기.", kind == "pokemon") {
+                val keys = poseLabels.keys.toList()
+                a.addProperty("pose", keys[(keys.indexOf(pose) + 1) % keys.size]); rebuildWidgets()
+            },
+        )
+        note("§7히트박스가 0이면 모델 크기를 따릅니다. 크기 배율도 함께 적용됩니다. 스킨 설정은 쓰지 않습니다.")
+    }
+    private fun pickModel(a: JsonObject, kind: String) {
+        val options = if (kind == "pokemon") {
+            com.cobblemon.mod.common.api.pokemon.PokemonSpecies.implemented.sortedBy { it.nationalPokedexNumber }
+                .map { com.wagyumon.client.editor.Option(it.resourceIdentifier.path, "#${it.nationalPokedexNumber} ${it.translatedName.string}") }
+        } else {
+            net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.entrySet()
+                .filter { (key, type) ->
+                    val id = key.location().toString()
+                    id !in TrainerAppearance.BLOCKED_MOBS && (type.category != net.minecraft.world.entity.MobCategory.MISC || id in MISC_MOBS)
+                }
+                .sortedBy { it.key.location().toString() }
+                .map { (key, type) -> com.wagyumon.client.editor.Option(key.location().toString().removePrefix("minecraft:"), type.description.string) }
+        }
+        minecraft!!.setScreen(com.wagyumon.client.editor.OptionPickerScreen(this, Component.literal(if (kind == "pokemon") "NPC 모델: 포켓몬" else "NPC 모델: 몹"),
+            options, a.get("model")?.asString.orEmpty()) { picked -> a.addProperty("model", picked) })
+    }
+    private val MISC_MOBS = setOf("minecraft:villager", "minecraft:wandering_trader", "minecraft:iron_golem", "minecraft:snow_golem",
+        "minecraft:armor_stand", "minecraft:allay")
 
     private fun musicButton() {
         val id = draft.get("battleMusic")?.asString.orEmpty()
@@ -289,8 +349,18 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             val values = array(draft, key)
             section("$title · ${values.size()}/12줄")
             for (i in 0 until values.size()) listItem("${i + 1}번째 줄", values, i, 512, key != "dialogue" || values.size() > 1)
-            buttons(Btn("+ 줄 추가", active = values.size() < 12) { values.add("새 대사"); rebuildWidgets() })
+            buttons(
+                Btn("+ 줄 추가", active = values.size() < 12) { values.add("새 대사"); rebuildWidgets() },
+                Btn("▶ 대화창 미리보기", "저장하지 않은 대사로 대화창을 미리 봅니다 (초상화 이미지·NPC 모델은 실제 대화에서 보입니다).", values.size() > 0) {
+                    val lines = (0 until values.size()).mapNotNull { values[it].takeIf { e -> e.isJsonPrimitive }?.asString }
+                    TrainerClient.replay(draft.get("name")?.asString.orEmpty(), lines, this, draft.get("portrait")?.asString.orEmpty())
+                },
+            )
         }
+        section("대화창 머리말 (선택)")
+        note("§7줄 앞에 {…}를 붙이면 화자·초상화를 정합니다. 예: {speaker=player} 좋아!")
+        note("§7speaker=npc|player|narrator · name=표시 이름 · face=표정(초상화 <ID>_<표정>.png)")
+        note("§7side=left|right · portrait=다른 초상화 ID · anim=win|lose|send_out|recall|punch_left|punch_right")
     }
 
     private fun partyTab() {
@@ -566,6 +636,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                     val next = all[(all.indexOf(type) + 1) % all.size]
                     a.addProperty("type", next)
                     if (next == "teach_move" || next == "story") a.addProperty("count", 0)
+                    if (next == "animation" && a.get("value")?.asString !in NpcAnimations.NAMES) a.addProperty("value", NpcAnimations.NAMES.first())
                     if (next == "choice") {
                         if (a.get("id")?.asString.isNullOrBlank()) a.addProperty("id", "answer")
                         val options = array(a, "options")
@@ -576,7 +647,13 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 Btn("× 결과 삭제") { actions.remove(i); rebuildWidgets() },
             )
             when (type) {
-                "message" -> text("대사 ({player}=플레이어 이름)", a, "value")
+                "message" -> text("대사 ({player}=플레이어 이름, 머리말 {speaker=…} 가능, 이어진 대사는 한 대화창)", a, "value")
+                "animation" -> {
+                    val anim = a.get("value")?.asString?.takeIf { it in NpcAnimations.NAMES } ?: NpcAnimations.NAMES.first()
+                    buttons(Btn("동작: ${NpcAnimations.LABELS[anim]}", "누를 때마다 바뀝니다. 가장 가까운 이 NPC가 모두에게 보이게 재생합니다.") {
+                        a.addProperty("value", NpcAnimations.NAMES[(NpcAnimations.NAMES.indexOf(anim) + 1) % NpcAnimations.NAMES.size]); rebuildWidgets()
+                    })
+                }
                 "item" -> cells(Cell("아이템 ID", a, "id", 128), Cell("수량 (1~64)", a, "count", 2))
                 "command" -> text("명령어 ({player}, {uuid}, 서버 권한 실행)", a, "value", 256)
                 "flag" -> cells(Cell("플래그 키", a, "id", 64), Cell("값 (빈칸: true, -: 지움)", a, "value", 64))
@@ -682,6 +759,13 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             },
         )
         cells(Cell("배회 반경 (2~16)", b, "wanderRadius", 8), Cell("감지 거리 (2~16)", b, "sightRange", 4), Cell("재감지 대기 (0~3600초)", b, "reengageSeconds", 6))
+        // [20] Idle animation.
+        val idle = b.get("idleAnimation")?.asString.orEmpty()
+        val idleOrder = listOf("") + NpcAnimations.NAMES
+        buttons(Btn("대기 동작: ${NpcAnimations.LABELS[idle] ?: "없음"}", "서 있을 때 아래 간격마다 이 동작을 합니다 (배틀·대화·이동 중에는 안 함).") {
+            b.addProperty("idleAnimation", idleOrder[(idleOrder.indexOf(idle) + 1) % idleOrder.size]); rebuildWidgets()
+        })
+        if (idle.isNotEmpty()) cells(Cell("대기 동작 간격 (5~600초)", b, "idleInterval", 4))
 
         section("경로 이동")
         val points = array(p, "points")
@@ -940,11 +1024,83 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         waiting = false
         if (next.result != "error") {
             if (next.originalId != view.originalId) content.reset()
-            view = next; draft = gson.toJsonTree(next.draft).asJsonObject; baseline = draft.toString()
+            // Save replies do not carry the NPC: keep the 배치 tab while editing the same trainer.
+            val npc = next.npc ?: view.npc?.takeIf { it.trainerId == next.originalId }
+            view = next.copy(npc = npc); draft = gson.toJsonTree(next.draft).asJsonObject; baseline = draft.toString()
         }
         message = next.message
         rebuildWidgets()
     }
+    /** [01] Server answer to a 배치 tab action: updated NPC info, or null when it was removed. */
+    fun placement(reply: TrainerPlacementReply) {
+        waiting = false
+        val npc = view.npc
+        val updated = reply.npc
+        if (updated != null) { view = view.copy(npc = updated); fillPlacementInput(updated) }
+        else if (reply.ok && npc != null) { view = view.copy(npc = null); tab = 0; content.reset() }
+        message = reply.message
+        rebuildWidgets()
+    }
+    private fun fillPlacementInput(npc: TrainerNpcInfo) {
+        placementInput.addProperty("pos", "%.2f %.2f %.2f".format(java.util.Locale.ROOT, npc.x, npc.y, npc.z))
+        placementInput.addProperty("yaw", npc.yaw?.let { "%.0f".format(java.util.Locale.ROOT, it) }.orEmpty())
+    }
+    private fun act(kind: String, value: String = "") {
+        val npc = view.npc ?: return
+        if (WagyumonClientNetwork.send(TrainerPlacementRequest(kind, value.take(96), npc.uuid))) {
+            waiting = true; waitTicks = 0; message = "처리하고 있습니다…"; rebuildWidgets()
+        } else message = "서버가 배치 기능을 지원하지 않습니다."
+    }
+    private fun ask(question: String, action: () -> Unit) {
+        minecraft?.setScreen(ConfirmScreen({ yes -> minecraft?.setScreen(this); if (yes) action() },
+            Component.literal("확인"), Component.literal(question)))
+    }
+
+    /** [01] Where this NPC stands, its facing, and per-NPC actions. Trainer settings stay shared by ID. */
+    private fun placementTab() {
+        val npc = view.npc ?: return
+        if (!placementInput.has("pos")) fillPlacementInput(npc)
+        section("이 NPC")
+        note("§7트레이너 ${npc.trainerId} · ${npc.dimension}")
+        note("§7배치 지점 %.1f %.1f %.1f · 방향 %s".format(java.util.Locale.ROOT, npc.x, npc.y, npc.z,
+            npc.yaw?.let { "%.0f°".format(java.util.Locale.ROOT, it) } ?: "지정 안 함"))
+        note(if (npc.sharing > 1) "§e이 설정을 쓰는 NPC가 ${npc.sharing}명 있습니다 (불러온 곳 기준). 다른 탭의 설정은 모두에게 적용됩니다."
+            else "§7이 설정을 쓰는 NPC는 이 NPC뿐입니다 (불러온 곳 기준).")
+        section("위치·방향 (바로 적용, 저장 필요 없음)")
+        buttons(
+            Btn("내 위치로", "내가 서 있는 곳으로 옮기고, 내가 보는 방향을 보게 합니다.") { act("here") },
+            Btn("나를 바라보게", "지금 자리에서 나를 향하게 돌립니다.") { act("face_me") },
+            Btn("NPC에게 가기", "내가 NPC 위치로 순간이동합니다.") { act("goto") },
+        )
+        cells(Cell("좌표 x y z", placementInput, "pos", 64), Cell("방향 (도)", placementInput, "yaw", 8))
+        buttons(
+            Btn("좌표로 옮기기", "위 좌표로 옮깁니다 (같은 차원, 불러온 청크). 방향은 유지합니다.") {
+                act("pos", placementInput.get("pos")?.asString.orEmpty())
+            },
+            Btn("방향 적용", "0 남 · 90 서 · 180 북 · -90 동") { act("yaw", placementInput.get("yaw")?.asString.orEmpty()) },
+        )
+        note("§7방향: 0 남 · 90 서 · 180 북 · -90 동. 제자리 NPC는 아무도 없을 때 이 방향으로 돌아섭니다.")
+        section("NPC 관리")
+        buttons(
+            Btn("내 위치에 하나 더", "같은 트레이너 NPC를 내 위치에 하나 더 세웁니다 (나를 바라봄).") { act("clone_here") },
+            Btn("다른 트레이너로", "이 NPC가 쓸 트레이너 설정을 다른 ID로 바꿉니다. 위치는 그대로입니다.") { pickRetag(npc) },
+        )
+        buttons(
+            Btn("이 NPC만 따로", "저장된 설정을 복제해 새 ID(npc_0001 등)를 만들고 이 NPC만 그 ID를 쓰게 합니다.\n다른 NPC는 지금 설정을 그대로 씁니다. 저장하지 않은 변경은 버려집니다.") {
+                discard { minecraft?.setScreen(this); ask("이 NPC만 새 트레이너로 분리할까요? (저장된 설정을 복제)") { act("separate") } }
+            },
+            Btn("§c제거", "이 NPC를 월드에서 제거합니다. 트레이너 설정(${npc.trainerId})은 남습니다.") {
+                ask("이 NPC를 제거할까요? 트레이너 설정은 남습니다.") { act("remove") }
+            },
+        )
+    }
+    private fun pickRetag(npc: TrainerNpcInfo) = discard {
+        minecraft?.setScreen(com.wagyumon.client.editor.OptionPickerScreen(this, Component.literal("이 NPC가 쓸 트레이너"),
+            view.trainers.filter { it.id != npc.trainerId }.map { com.wagyumon.client.editor.Option(it.id, it.name) }, npc.trainerId) { id ->
+            act("retag", id)
+        })
+    }
+
     override fun tick() { if (waiting && ++waitTicks > 200) { waiting = false; message = "응답 대기 시간 초과. 다시 불러와 저장 여부를 확인하세요."; rebuildWidgets() } }
     override fun onClose() { if (!waiting) discard { minecraft?.setScreen(null) } }
     override fun isPauseScreen() = false
@@ -980,7 +1136,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         }
         content.renderBar(g)
         list.renderBar(g)
-        val messageW = panelW - 200
+        val messageW = panelW - 344
         g.drawString(font, font.plainSubstrByWidth(message, messageW), left + 8, top + panelH - 18, 0xE7C48C, false)
         if (mouseY in top + panelH - 24..top + panelH - 4 && mouseX in left..left + messageW && font.width(message) > messageW)
             g.renderTooltip(font, font.split(Component.literal(message), minOf(360, width - 20)), mouseX, mouseY)
@@ -995,6 +1151,19 @@ object TrainerEditorClient {
             val current = client.screen
             if (current is TrainerEditorScreen && view.result != "open") current.accept(view)
             else if (view.result == "open") client.setScreen(TrainerEditorScreen(view))
+        }
+        // [01] Wand placement: place screen, and replies to the editor's 배치 tab.
+        WagyumonClientNetwork.receive(TrainerJsonPayload.TYPE) { payload, client ->
+            if (client.player == null) return@receive
+            when (payload.kind) {
+                "place" -> client.setScreen(TrainerPlaceScreen(TrainerEditorUi.gson.fromJson(payload.json, TrainerPlaceView::class.java)))
+                "placement" -> {
+                    val reply = TrainerEditorUi.gson.fromJson(payload.json, TrainerPlacementReply::class.java)
+                    val screen = client.screen
+                    if (screen is TrainerEditorScreen) screen.placement(reply)
+                    else client.player?.displayClientMessage(Component.literal(reply.message), true)
+                }
+            }
         }
     }
 }

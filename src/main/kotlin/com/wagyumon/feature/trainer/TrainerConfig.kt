@@ -23,6 +23,8 @@ data class TrainerBehavior(
     var wander: Boolean = false, var wanderRadius: Double = 5.0,
     var engage: Boolean = false, var sightRange: Int = 8, var approach: Boolean = true,
     var reengageSeconds: Int = 60, var lookAtPlayers: Boolean = true,
+    /** [20] 대기 동작: 서 있을 때 [idleInterval]초마다 이 동작을 재생 (빈칸: 없음). NpcAnimations.NAMES 중 하나. */
+    var idleAnimation: String = "", var idleInterval: Int = 20,
 )
 /**
  * [01] NPC 외형·물리. 무적은 항상 켜져 있다 (트레이너가 쓰러져 사라지지 않게).
@@ -35,8 +37,41 @@ data class TrainerAppearance(
     var hitboxHeight: Double = 0.0,
     /** false: 플레이어·몹이 밀어도 움직이지 않음 (밀림 방지). */
     var pushable: Boolean = false,
+    /**
+     * NPC 모델: player (플레이어형, 스킨 적용) · pokemon (포켓몬 모델, [model] = 종 ID, [modelAspects] = 쉼표 구분 aspects)
+     * · mob (다른 몹 모델, [model] = 엔티티 ID). 포켓몬·몹 모델이면 히트박스 0일 때 그 모델 크기를 따른다.
+     */
+    var modelKind: String = "player",
+    var model: String = "",
+    var modelAspects: String = "",
+    /** [20] 포켓몬 모델 NPC가 서 있을 때 자세: stand · sleep · hover · fly · swim · float. */
+    var pose: String = "stand",
 ) {
+    /** [model] with the default namespace (cobblemon for Pokémon, minecraft for mobs). */
+    fun modelId(): String = when {
+        model.isBlank() -> ""
+        ':' in model -> model.trim().lowercase()
+        modelKind == "pokemon" -> "cobblemon:${model.trim().lowercase()}"
+        else -> "minecraft:${model.trim().lowercase()}"
+    }
+    fun aspects(): Set<String> = modelAspects.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+
     companion object {
+        val MODEL_KINDS = listOf("player", "pokemon", "mob")
+        val POSES = listOf("stand", "sleep", "hover", "fly", "swim", "float")
+        /** Mob models that would break or mislead as an NPC body. */
+        val BLOCKED_MOBS = setOf("minecraft:player", "minecraft:ender_dragon", "cobblemon:npc", "cobblemon:pokemon")
+        private val MODEL_ID = Regex("[a-z0-9_.-]+(:[a-z0-9_./-]+)?")
+        private val ASPECTS = Regex("[a-z0-9_=.,: -]*")
+        fun checkModel(look: TrainerAppearance, owner: String) {
+            require(look.modelKind in MODEL_KINDS) { "$owner: 모델 종류는 ${MODEL_KINDS.joinToString("/")}" }
+            if (look.modelKind == "player") return
+            require(look.model.isNotBlank()) { "$owner: ${if (look.modelKind == "pokemon") "포켓몬 종" else "몹 엔티티 ID"}를 입력하세요." }
+            require(look.model.length <= 96 && MODEL_ID.matches(look.model.trim().lowercase())) { "$owner: 모델 ID 형식이 잘못되었습니다: ${look.model}" }
+            require(look.modelAspects.length <= 128 && ASPECTS.matches(look.modelAspects.lowercase())) { "$owner: aspects는 쉼표로 구분한 영문 소문자·숫자 (최대 128자)" }
+            if (look.modelKind == "mob") require(look.modelId() !in BLOCKED_MOBS) { "$owner: ${look.modelId()}는 NPC 모델로 쓸 수 없습니다." }
+            require(look.pose in POSES) { "$owner: 자세는 ${POSES.joinToString("/")}" }
+        }
         const val MIN_SCALE = 0.3
         const val MAX_SCALE = 3.0
         const val CHILD_SCALE = 0.6
@@ -46,6 +81,8 @@ data class TrainerAppearance(
 data class TrainerDefinition(
     var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
     var skinPlayer: String = "", var skill: Int = 2,
+    /** [18] 대화창 기본 초상화 ID: config/wagyumon/portraits/<ID>.png (빈칸: NPC 모델을 그림). */
+    var portrait: String = "",
     /** [03] battle AI: default (Cobblemon, uses [skill]) | random | aggressive | tactical | story_leader | noop. See TrainerBattleAi. */
     var ai: String = "default",
     /** [08] Battle gimmicks this NPC may use: mega (incl. Ultra Burst) | zmove | max | terastal. See TrainerBattleAi.withGimmicks. */
@@ -178,10 +215,17 @@ object TrainerConfig {
             for (size in listOf(look.hitboxWidth, look.hitboxHeight))
                 require(size.isFinite() && (size == 0.0 || size in 0.2..TrainerAppearance.MAX_HITBOX)) { "${t.id}: 히트박스 폭·높이는 0(기본) 또는 0.2~${TrainerAppearance.MAX_HITBOX}" }
             require((look.hitboxWidth == 0.0) == (look.hitboxHeight == 0.0)) { "${t.id}: 히트박스는 폭과 높이를 함께 지정하거나 둘 다 0(기본)" }
+            TrainerAppearance.checkModel(look, t.id)
             val b = requireNotNull(t.behavior) { "${t.id}: behavior가 비었습니다." }
             require(b.wanderRadius.isFinite() && b.wanderRadius in 2.0..16.0) { "${t.id}: 배회 반경은 2~16블록" }
             require(b.sightRange in 2..16) { "${t.id}: 감지 거리는 2~16블록" }
             require(b.reengageSeconds in 0..3600) { "${t.id}: 재감지 대기는 0~3600초" }
+            require(b.idleAnimation.isEmpty() || b.idleAnimation in NpcAnimations.NAMES) { "${t.id}: 대기 동작은 ${NpcAnimations.NAMES.joinToString("/")} 또는 빈칸" }
+            require(b.idleInterval in 5..600) { "${t.id}: 대기 동작 간격은 5~600초" }
+            require(t.portrait.isEmpty() || t.portrait.matches(TrainerPortraits.ID)) { "${t.id}: 초상화 ID는 소문자·숫자·_·- 1~48자 (portraits/<ID>.png)" }
+            (t.dialogue + t.clearedDialogue + t.variants.flatMap { it.dialogue }).forEach { line ->
+                DialogueLines.problem(line)?.let { throw IllegalArgumentException("${t.id}: $it") }
+            }
             requireNotNull(t.rules) { "${t.id}: rules가 비었습니다." }.validate(t.id)
             require(t.rewardMultiplier.isFinite() && t.rewardMultiplier in 0.0..10.0) { "${t.id}: 보상 배율은 0~10" }
             require(t.healItems in 0..10) { "${t.id}: 회복 아이템 사용 횟수는 0~10" }

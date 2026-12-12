@@ -5,6 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "SurvivalHudMixin",
+    "TrainerModelRenderMixin",
+    "ScreenOpenAnimationMixin",
+    "EntityRendererNameTagInvoker",
     "CreativeExperienceBarMixin",
     "BakedGlyphMixin",
     "BattleActionSelectionMixin",

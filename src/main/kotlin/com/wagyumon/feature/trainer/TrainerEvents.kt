@@ -79,7 +79,7 @@ interface NpcFacts {
 object TrainerEvents {
     val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level", "quest", "pokemon", "story")
     val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop", "quest_start", "quest_complete",
-        "pokemon", "teach_move", "trade", "story", "hall_of_fame", "choice")
+        "pokemon", "teach_move", "trade", "story", "hall_of_fame", "choice", "animation")
     val TRIGGERS = listOf("interact", "detect", "battle_start", "dialogue_end", "win", "lose", "choice")
     /** 선택 화면을 여는 결과: 플레이어가 끝내야 남은 결과를 실행한다. */
     val INTERACTIVE_ACTIONS = setOf("teach_move", "trade", "choice")
@@ -217,7 +217,10 @@ object TrainerEvents {
                 require(a.type in ACTION_TYPES) { "$ap: 종류는 ${ACTION_TYPES.joinToString("/")}" }
                 require(a.value.length <= 512 && a.value.none { it.isISOControl() }) { "$ap: 값은 최대 512자" }
                 when (a.type) {
-                    "message" -> require(a.value.isNotBlank()) { "$ap: 대사를 입력하세요." }
+                    "message" -> {
+                        require(a.value.isNotBlank()) { "$ap: 대사를 입력하세요." }
+                        DialogueLines.problem(a.value)?.let { throw IllegalArgumentException("$ap: $it") }
+                    }
                     "item" -> require(itemExists(a.id) && a.count in 1..64) { "$ap: 알 수 없는 아이템이거나 수량이 1~64가 아닙니다: ${a.id}" }
                     "command" -> require(a.value.isNotBlank() && a.value.length <= 256) { "$ap: 명령어는 1~256자" }
                     "flag" -> require(a.id.matches(FLAG_KEY) && a.value.length <= 64) { "$ap: 플래그 키는 소문자·숫자·_.:- 1~64자, 값은 최대 64자" }
@@ -239,6 +242,7 @@ object TrainerEvents {
                         if (a.id.isNotEmpty()) runCatching { pokemonCheck(a.id, false) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
                     }
                     "story" -> require(a.count in 0..MAX_STORY) { "$ap: 스토리 단계는 0~$MAX_STORY" }
+                    "animation" -> require(a.value in NpcAnimations.NAMES) { "$ap: 동작은 ${NpcAnimations.NAMES.joinToString("/")}" }
                     "choice" -> {
                         require(a.id.matches(FLAG_KEY)) { "$ap: 선택지 키(플래그)는 소문자·숫자·_.:- 1~64자" }
                         require(a.value.isNotBlank()) { "$ap: 질문을 입력하세요." }

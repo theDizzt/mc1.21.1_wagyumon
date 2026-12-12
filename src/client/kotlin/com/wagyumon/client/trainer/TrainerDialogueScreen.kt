@@ -1,79 +1,331 @@
 package com.wagyumon.client.trainer
 
+import com.mojang.blaze3d.platform.NativeImage
+import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.feature.trainer.DialogueLine
+import com.wagyumon.feature.trainer.DialogueLines
+import com.wagyumon.feature.trainer.PortraitPayload
+import com.wagyumon.feature.trainer.PortraitRequest
+import com.wagyumon.feature.trainer.TalkView
 import com.wagyumon.feature.trainer.TrainerChallengePayload
 import com.wagyumon.feature.trainer.TrainerChoiceAnswerPayload
 import com.wagyumon.feature.trainer.TrainerChoicePayload
-import com.wagyumon.feature.trainer.TrainerDialoguePayload
+import com.wagyumon.feature.trainer.TrainerEditorUi
+import com.wagyumon.feature.trainer.TrainerTalkDonePayload
+import com.wagyumon.feature.trainer.TrainerTalkPayload
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.gui.screens.inventory.InventoryScreen
+import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.Style
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.FormattedCharSequence
+import net.minecraft.world.entity.LivingEntity
+import org.lwjgl.glfw.GLFW
+import java.util.UUID
 import kotlin.math.min
 
-class TrainerDialogueScreen(private val dialogue: TrainerDialoguePayload) : Screen(Component.literal(dialogue.name)) {
-    private var pages = listOf<List<FormattedCharSequence>>()
+/** [18] Portrait PNGs from the server (`config/wagyumon/portraits`), downloaded once per hash. */
+object PortraitTextures {
+    class Tex(val location: ResourceLocation, val width: Int, val height: Int, val hash: String)
+    private val loaded = HashMap<String, Tex>()
+    private val requested = HashSet<String>()
+    /** id → the hash that could not be loaded ("" = the server has no such file). */
+    private val missing = HashMap<String, String>()
+
+    /** The texture for [id] at [hash] ("" = any version), requesting it once when absent. */
+    fun get(id: String, hash: String): Tex? {
+        val tex = loaded[id]
+        if (tex != null && (hash.isEmpty() || tex.hash == hash)) return tex
+        if (missing[id]?.let { hash.isEmpty() || it == hash } == true) return null
+        if (requested.add(id)) WagyumonClientNetwork.send(PortraitRequest(id))
+        return null
+    }
+
+    fun register() {
+        WagyumonClientNetwork.receive(PortraitPayload.TYPE) { payload, client ->
+            requested.remove(payload.id)
+            if (payload.png.isEmpty()) { missing[payload.id] = ""; return@receive }
+            try {
+                val image = NativeImage.read(payload.png)
+                val location = Wagyumon.id("portrait/${payload.id}")
+                client.textureManager.register(location, DynamicTexture(image))
+                loaded[payload.id] = Tex(location, image.width, image.height, payload.hash)
+                missing.remove(payload.id)
+            } catch (e: Exception) {
+                missing[payload.id] = payload.hash
+                Wagyumon.LOGGER.warn("초상화 {}를 읽을 수 없습니다", payload.id, e)
+            }
+        }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
+            client.execute {
+                loaded.values.forEach { client.textureManager.release(it.location) }
+                loaded.clear(); requested.clear(); missing.clear()
+            }
+        }
+    }
+}
+
+/**
+ * [18] Visual-novel dialogue: text box at the bottom, speaker name plate, typewriter text (click to finish the line),
+ * portrait (image file, else the NPC / player model) on the speaker's side, auto mode, skip, and a backlog (L).
+ * challenge: the last page offers 배틀 도전 / 다음에 할게요. talk: closing tells the server to continue the event.
+ * replay: history from the quest log (nothing is sent), returns to [parent].
+ */
+class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? = null) : Screen(Component.literal(view.name)) {
+    private class Page(val line: DialogueLine, val index: Int, val text: List<String>)
+    private var pages = listOf<Page>()
     private var page = 0
+    private var shown = 0f
     private var sent = false
-    private var panelWidth = 0
-    private var panelHeight = 0
-    private var left = 0
-    private var top = 0
-    private lateinit var previous: Button
-    private lateinit var next: Button
+    private var reachedEnd = false
+    private var auto = false
+    private var autoWait = 0
+    private var backlog = false
+    private var backlogScroll = 0
+    private val animated = HashSet<Int>()
+    private var boxX = 0
+    private var boxY = 0
+    private var boxW = 0
+    private val boxH = 74
+    private val buttons = mutableListOf<Button>()
+
+    private val replay get() = view.mode == "replay"
+    private val current get() = pages.getOrNull(page)
+    private val last get() = page >= pages.lastIndex
+    private fun fullLength(p: Page?) = p?.text?.sumOf { it.length } ?: 0
+    private fun typing() = shown < fullLength(current)
 
     override fun init() {
-        panelWidth = min(width - 24, 480).coerceAtLeast(120)
-        panelHeight = min(height - 20, 250).coerceAtLeast(120)
-        left = (width - panelWidth) / 2; top = (height - panelHeight) / 2
-        val lines = dialogue.lines.flatMap { font.split(Component.literal(it), panelWidth - 32) }
-        val perPage = ((panelHeight - 136) / (font.lineHeight + 3)).coerceAtLeast(1)
-        pages = lines.chunked(perPage).ifEmpty { listOf(emptyList()) }
+        boxW = min(width - 24, 560).coerceAtLeast(160)
+        boxX = (width - boxW) / 2
+        boxY = height - boxH - 10
+        val textW = boxW - 28
+        val linesPerPage = 4
+        // Each line becomes one or more pages of up to 4 wrapped rows; the header stays with every page of the line.
+        pages = view.lines.flatMapIndexed { i, raw ->
+            val line = DialogueLines.parse(raw)
+            val rows = font.splitter.splitLines(line.text, textW, Style.EMPTY).map { it.string }.ifEmpty { listOf("") }
+            rows.chunked(linesPerPage).map { Page(line, i, it) }
+        }.ifEmpty { listOf(Page(DialogueLine(""), 0, listOf(""))) }
         page = page.coerceIn(0, pages.lastIndex)
-        previous = addRenderableWidget(Button.builder(Component.literal("이전")) { page--; refreshPages() }
-            .bounds(left + 16, top + panelHeight - 91, 54, 18).build())
-        next = addRenderableWidget(Button.builder(Component.literal("다음")) { page++; refreshPages() }
-            .bounds(left + panelWidth - 70, top + panelHeight - 91, 54, 18).build())
-        val buttonWidth = (panelWidth - 40) / 2
-        val challenge = addRenderableWidget(Button.builder(Component.literal("배틀 도전")) { answer(true) }
-            .bounds(left + 16, top + panelHeight - 32, buttonWidth, 20).build())
-        challenge.active = dialogue.canChallenge
-        addRenderableWidget(Button.builder(Component.literal("다음에 할게요")) { onClose() }
-            .bounds(left + 24 + buttonWidth, top + panelHeight - 32, buttonWidth, 20).build())
-        refreshPages()
+        layoutButtons()
+        enterPage()
     }
-    private fun refreshPages() {
-        previous.active = page > 0; next.active = page < pages.lastIndex
-        previous.visible = pages.size > 1; next.visible = pages.size > 1
+
+    private fun layoutButtons() {
+        buttons.forEach(::removeWidget); buttons.clear()
+        fun small(label: String, x: Int, tip: String, action: () -> Unit) {
+            val b = Button.builder(Component.literal(label)) { action() }.bounds(x, boxY - 16, 34, 14)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tip))).build()
+            buttons += addRenderableWidget(b)
+        }
+        val right = boxX + boxW
+        small("기록", right - 108, "지난 대사 보기 (L)") { backlog = !backlog; backlogScroll = 0 }
+        small(if (auto) "자동■" else "자동", right - 72, "다 나오면 잠시 뒤 자동으로 넘깁니다 (A)") { auto = !auto; layoutButtons() }
+        small("끝으로", right - 36, "남은 대사를 건너뜁니다") { skipToEnd() }
+        if (view.mode == "challenge" && last && !typing()) {
+            val w = (boxW - 12) / 2
+            val y = boxY - 42
+            val accept = Button.builder(Component.literal("배틀 도전")) { answer(true) }.bounds(boxX, y, w, 20).build()
+            accept.active = view.canChallenge
+            buttons += addRenderableWidget(accept)
+            buttons += addRenderableWidget(Button.builder(Component.literal("다음에 할게요")) { answer(false) }.bounds(boxX + w + 12, y, w, 20).build())
+        }
+    }
+
+    private fun enterPage() {
+        shown = 0f; autoWait = 0
+        val p = current ?: return
+        if (p.index !in animated) {
+            animated += p.index
+            // [20] Line animation: played on this player's screen only.
+            val anim = p.line.anim
+            if (anim.isNotEmpty() && p.line.speaker == "npc")
+                (minecraft?.level?.getEntity(view.npc) as? com.cobblemon.mod.common.entity.npc.NPCEntity)?.playAnimation(anim, emptyList())
+        }
+        if (last) reachedEnd = reachedEnd || !typing()
+        layoutButtons()
+    }
+
+    private fun advance() {
+        if (backlog) { backlog = false; return }
+        if (typing()) { shown = fullLength(current).toFloat(); onLineShown(); return }
+        if (!last) { page++; enterPage(); return }
+        // Last page: challenge waits for a button; talk / replay close.
+        if (view.mode != "challenge") finish()
+    }
+    private fun onLineShown() {
+        if (last) { reachedEnd = true; layoutButtons() }
+    }
+    private fun skipToEnd() {
+        page = pages.lastIndex; enterPage()
+        shown = fullLength(current).toFloat(); onLineShown()
+    }
+
+    override fun tick() {
+        val p = current ?: return
+        if (typing()) {
+            shown += 1.6f
+            if (!typing()) onLineShown()
+        } else if (auto && !(view.mode == "challenge" && last)) {
+            // Longer lines stay a little longer.
+            if (++autoWait > 30 + fullLength(p) / 3) advance()
+        }
+    }
+
+    private fun sendDone() {
+        if (sent || replay) return
+        sent = true
+        runCatching { UUID.fromString(view.token) }.getOrNull()?.let { WagyumonClientNetwork.send(TrainerTalkDonePayload(it, reachedEnd)) }
+    }
+    private fun finish() {
+        sendDone()
+        minecraft?.setScreen(parent)
     }
     private fun answer(accept: Boolean) {
         if (sent) return
-        sent = true
-        WagyumonClientNetwork.send(TrainerChallengePayload(dialogue.token, accept))
+        sendDone()
+        runCatching { UUID.fromString(view.token) }.getOrNull()?.let { WagyumonClientNetwork.send(TrainerChallengePayload(it, accept)) }
         minecraft?.setScreen(null)
     }
-    override fun onClose() { answer(false) }
+    override fun onClose() { if (view.mode == "challenge") answer(false) else finish() }
     override fun isPauseScreen() = false
-    // super.render 가 배경 블러를 먼저 그리므로 패널은 배경 단계에서, 글자는 super.render 뒤에 그린다.
-    override fun renderBackground(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick)
-        graphics.fill(0, 0, width, height, 0x88000000.toInt())
-        graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xF018202B.toInt())
-        graphics.fill(left, top, left + 3, top + panelHeight, 0xFFEDC36A.toInt())
+
+    override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (super.mouseClicked(mouseX, mouseY, button)) return true
+        if (button == 0) { advance(); return true }
+        return false
     }
-    override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.render(graphics, mouseX, mouseY, partialTick)
-        graphics.drawString(font, font.plainSubstrByWidth(dialogue.name, panelWidth - 32), left + 16, top + 15, 0xFFEDC36A.toInt(), false)
-        var y = top + 39
-        pages.getOrNull(page)?.forEach { line ->
-            graphics.drawString(font, line, left + 16, y, 0xFFE9EEF5.toInt(), false)
-            y += font.lineHeight + 3
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        if (scrollY > 0 && !backlog) { backlog = true; backlogScroll = 0; return true }
+        if (backlog) { backlogScroll = (backlogScroll + if (scrollY > 0) 1 else -1).coerceAtLeast(0); if (backlogScroll == 0 && scrollY < 0) backlog = false; return true }
+        if (scrollY < 0) { advance(); return true }
+        return false
+    }
+    override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
+        when (keyCode) {
+            GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (view.mode == "challenge" && last && !typing() && !backlog) return super.keyPressed(keyCode, scanCode, modifiers)
+                advance(); return true
+            }
+            GLFW.GLFW_KEY_L -> { backlog = !backlog; backlogScroll = 0; return true }
+            GLFW.GLFW_KEY_A -> { auto = !auto; layoutButtons(); return true }
         }
-        if (pages.size > 1) graphics.drawCenteredString(font, "${page + 1} / ${pages.size}", width / 2, top + panelHeight - 86, 0xA9BACD)
-        font.split(Component.literal(dialogue.status), panelWidth - 32).take(3).forEachIndexed { index, line ->
-            graphics.drawString(font, line, left + 16, top + panelHeight - 66 + index * font.lineHeight,
-                if (dialogue.canChallenge) 0xFFAFC7BD.toInt() else 0xFFFFBD91.toInt(), false)
+        return super.keyPressed(keyCode, scanCode, modifiers)
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    /** No blur: the world (and the NPC) stays visible behind the text box. */
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        g.fillGradient(0, height / 2, width, height, 0x00000000, 0xA0000000.toInt())
+    }
+
+    private fun speakerName(line: DialogueLine): String = when (line.speaker) {
+        "narrator" -> ""
+        "player" -> line.name.ifEmpty { minecraft?.player?.displayName?.string.orEmpty() }
+        else -> line.name.ifEmpty { view.name }
+    }
+    private fun side(line: DialogueLine) = line.side.ifEmpty { if (line.speaker == "player") "right" else "left" }
+
+    override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(g, mouseX, mouseY, partialTick) // background gradient + buttons above the box
+        val p = current
+        if (!backlog && p != null) portrait(g, p.line, mouseX, mouseY)
+        // Text box.
+        g.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0xE8141C26.toInt())
+        g.fill(boxX, boxY, boxX + boxW, boxY + 2, 0xFFEDC36A.toInt())
+        if (p != null) {
+            val name = speakerName(p.line)
+            if (name.isNotEmpty()) {
+                val w = font.width(name) + 16
+                val x = if (side(p.line) == "right") boxX + boxW - w - 8 else boxX + 8
+                g.fill(x, boxY - 13, x + w, boxY, 0xF0EDC36A.toInt())
+                g.drawString(font, name, x + 8, boxY - 10, 0xFF1B2430.toInt(), false)
+            }
+            var left = shown.toInt()
+            var y = boxY + 10
+            for (row in p.text) {
+                if (left <= 0) break
+                val visible = if (left >= row.length) row else row.substring(0, left)
+                g.drawString(font, visible, boxX + 14, y, if (p.line.speaker == "narrator") 0xFFC9D3DE.toInt() else 0xFFF1F4F8.toInt(), false)
+                left -= row.length
+                y += font.lineHeight + 4
+            }
+            if (!typing()) {
+                if (view.mode == "challenge" && last) {
+                    font.split(Component.literal(view.status), boxW - 28).take(1).forEach {
+                        g.drawString(font, it, boxX + 14, boxY + boxH - 13, if (view.canChallenge) 0xFFAFC7BD.toInt() else 0xFFFFBD91.toInt(), false)
+                    }
+                } else if ((System.currentTimeMillis() / 400) % 2 == 0L) {
+                    g.drawString(font, if (last) "■" else "▼", boxX + boxW - 16, boxY + boxH - 14, 0xFFEDC36A.toInt(), false)
+                }
+            }
+        }
+        if (pages.size > 1) g.drawString(font, "${page + 1}/${pages.size}", boxX + 4, boxY - 12, 0x99FFFFFF.toInt(), false)
+        if (backlog) { g.fill(0, 0, width, height, 0xE0101418.toInt()); renderBacklog(g) }
+    }
+
+    /** Image portrait when one fits the line, else the NPC (or the player) model; narrators have none. */
+    private fun portrait(g: GuiGraphics, line: DialogueLine, mouseX: Int, mouseY: Int) {
+        if (line.speaker == "narrator") return
+        val right = side(line) == "right"
+        val base = line.portrait.ifEmpty { if (line.speaker == "npc") view.portrait else "" }
+        val ids = if (base.isEmpty()) emptyList() else listOfNotNull(if (line.face.isNotEmpty()) "${base}_${line.face}" else null, base)
+        val tex = ids.firstNotNullOfOrNull { id ->
+            val hash = view.portraits[id]
+            if (hash != null || replay) PortraitTextures.get(id, hash.orEmpty()) else null
+        }
+        val maxH = (boxY - 20).coerceAtMost(200)
+        if (tex != null) {
+            val h = min(maxH, tex.height.coerceAtLeast(1) * 2)
+            val w = tex.width * h / tex.height.coerceAtLeast(1)
+            val x = if (right) boxX + boxW - w - 4 else boxX + 4
+            g.blit(tex.location, x, boxY - h, w, h, 0f, 0f, tex.width, tex.height, tex.width, tex.height)
+            return
+        }
+        val entity: LivingEntity? = when (line.speaker) {
+            "player" -> minecraft?.player
+            else -> minecraft?.level?.getEntity(view.npc) as? LivingEntity
+        }
+        if (entity == null) return
+        val size = 130.coerceAtMost(maxH)
+        val x1 = if (right) boxX + boxW - size else boxX
+        // Upper body: the model is drawn large and the box clips its legs.
+        val scale = (size / entity.bbHeight.coerceIn(0.5f, 4f) * 0.95f).toInt().coerceIn(10, 160)
+        InventoryScreen.renderEntityInInventoryFollowsMouse(g, x1, boxY - size, x1 + size, boxY, scale, 0.0625f + 0.25f,
+            mouseX.toFloat(), mouseY.toFloat(), entity)
+    }
+
+    private fun renderBacklog(g: GuiGraphics) {
+        val w = min(width - 40, 560)
+        val x = (width - w) / 2
+        g.drawCenteredString(font, "지난 대사 (휠·L로 닫기)", width / 2, 12, 0xFFEDC36A.toInt())
+        // Lines read so far (including this page), newest at the bottom.
+        val rows = ArrayList<Pair<FormattedCharSequence, Int>>()
+        var lastIndex = -1
+        for (p in pages.take(page + 1)) {
+            if (p.index != lastIndex) {
+                lastIndex = p.index
+                val name = speakerName(p.line)
+                if (name.isNotEmpty()) rows += Component.literal(name).visualOrderText to 0xFFEDC36A.toInt()
+            }
+            p.text.forEach { rows += Component.literal(it).visualOrderText to 0xFFE9EEF5.toInt() }
+        }
+        val lineH = font.lineHeight + 3
+        val visible = ((height - 50) / lineH).coerceAtLeast(1)
+        val maxScroll = (rows.size - visible).coerceAtLeast(0)
+        backlogScroll = backlogScroll.coerceAtMost(maxScroll)
+        val start = (rows.size - visible - backlogScroll).coerceAtLeast(0)
+        var y = 30
+        for ((text, color) in rows.subList(start, min(rows.size, start + visible))) {
+            g.drawString(font, text, x, y, color, false); y += lineH
         }
     }
 }
@@ -108,7 +360,7 @@ class TrainerChoiceScreen(private val choice: TrainerChoicePayload) : Screen(Com
     override fun onClose() { answer(-1) }
     override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
         // 숫자 키 1~4 로 바로 고르기.
-        val index = keyCode - org.lwjgl.glfw.GLFW.GLFW_KEY_1
+        val index = keyCode - GLFW.GLFW_KEY_1
         if (index in choice.options.indices) { answer(index); return true }
         return super.keyPressed(keyCode, scanCode, modifiers)
     }
@@ -132,11 +384,17 @@ class TrainerChoiceScreen(private val choice: TrainerChoicePayload) : Screen(Com
 
 object TrainerClient {
     fun register() {
-        WagyumonClientNetwork.receive(TrainerDialoguePayload.TYPE) { payload, client ->
-            if (client.player != null && client.level != null) client.setScreen(TrainerDialogueScreen(payload))
+        WagyumonClientNetwork.receive(TrainerTalkPayload.TYPE) { payload, client ->
+            if (client.player == null || client.level == null) return@receive
+            client.setScreen(TrainerTalkScreen(TrainerEditorUi.gson.fromJson(payload.json, TalkView::class.java)))
         }
         WagyumonClientNetwork.receive(TrainerChoicePayload.TYPE) { payload, client ->
             if (client.player != null && client.level != null) client.setScreen(TrainerChoiceScreen(payload))
         }
+        PortraitTextures.register()
+    }
+    /** Opens a conversation from the quest log or the editor preview (nothing is sent to the server). */
+    fun replay(name: String, lines: List<String>, parent: Screen?, portrait: String = "", npc: Int = -1) {
+        Minecraft.getInstance().setScreen(TrainerTalkScreen(TalkView("", "replay", name, npc, portrait, lines), parent))
     }
 }

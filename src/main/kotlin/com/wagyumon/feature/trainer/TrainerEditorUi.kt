@@ -15,9 +15,13 @@ import java.util.HexFormat
 
 data class TrainerSummary(val id: String, val name: String)
 data class TrainerMusicChoice(val id: String, val title: String)
+/** [01] The placed NPC an editor was opened from (wand right-click): shown in the 배치 tab. */
+data class TrainerNpcInfo(val uuid: String, val trainerId: String, val x: Double, val y: Double, val z: Double,
+    val yaw: Float?, val dimension: String, val sharing: Int)
 data class TrainerEditorView(val trainers: List<TrainerSummary>, val originalId: String, val revision: String,
     val draft: TrainerDefinition, val message: String = "", val result: String = "open",
-    val music: List<TrainerMusicChoice> = emptyList(), val defaultMusic: String = "")
+    val music: List<TrainerMusicChoice> = emptyList(), val defaultMusic: String = "",
+    val npc: TrainerNpcInfo? = null)
 
 data class TrainerEditorViewPayload(val json: String) : CustomPacketPayload {
     override fun type() = TYPE
@@ -56,14 +60,15 @@ object TrainerEditorUi {
             if (request.json.isEmpty()) open(admin, request.id) else save(admin, request)
         }
     }
-    @JvmStatic fun open(admin: ServerPlayer, id: String) {
+    @JvmStatic @JvmOverloads fun open(admin: ServerPlayer, id: String, npc: TrainerNpcInfo? = null, note: String = "") {
         if (!admin.createCommandSourceStack().hasPermission(2)) return
         try {
             val definitions = TrainerConfig.load(resolveSamples = false)
             val draft = if (id.isEmpty()) TrainerDefinition(id = "", name = "새 트레이너") else requireNotNull(definitions[id]) { "트레이너가 없습니다: $id" }
             val view = TrainerEditorView(definitions.values.map { TrainerSummary(it.id, it.name) }, id,
                 revision(Files.readAllBytes(TrainerConfig.file)), draft,
-                music = musicChoices(), defaultMusic = com.wagyumon.feature.region.RegionModule.defaultTrainerMusic())
+                music = musicChoices(), defaultMusic = com.wagyumon.feature.region.RegionModule.defaultTrainerMusic(),
+                npc = npc, message = note)
             if (!WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(view)))) Messages.error(admin.createCommandSourceStack(), "클라이언트를 업데이트해야 편집 화면을 열 수 있습니다.")
         } catch (e: Exception) {
             val message = "트레이너 편집기 열기 실패: ${e.message}"
@@ -91,6 +96,12 @@ object TrainerEditorUi {
             }
             if (draft.skinFile.isNotEmpty() && draft.skinFile != existing?.get("skinFile")?.asString) {
                 require(TrainerSkins[draft.skinFile] != null) { "스킨 파일이 없습니다: ${draft.skinFile}. 스킨 목록을 새로고침하고 다시 선택하세요." }
+            }
+            val look = draft.appearance
+            if (look.modelKind != "player") {
+                require(TrainerModels.exists(look)) {
+                    if (look.modelKind == "pokemon") "등록되지 않은 포켓몬입니다: ${look.modelId()}" else "등록되지 않은 몹입니다: ${look.modelId()}"
+                }
             }
             val updated = gson.toJsonTree(draft).asJsonObject
             if (existing == null) list.add(updated) else merge(existing, updated)

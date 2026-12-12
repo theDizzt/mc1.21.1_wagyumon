@@ -59,6 +59,7 @@ object Wagyumon : ModInitializer {
             com.wagyumon.feature.townmap.TownMapModule,
             RegionSpawnModule, // after RegionModule: reads its definitions on start/reload
             RegionWeatherModule, // after RegionModule: same reason
+            com.wagyumon.feature.gatedisplay.GateDisplayInfoModule, // after RegionWeatherModule: reads regions and weather
             com.wagyumon.feature.pokedex.PokedexModule,
             com.wagyumon.feature.quest.QuestModule, // after RegionModule: warns about unknown unlock regions on start/reload
             com.wagyumon.feature.card.TrainerCardModule,

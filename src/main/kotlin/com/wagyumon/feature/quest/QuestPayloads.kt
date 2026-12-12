@@ -10,7 +10,10 @@ data class QuestObjectiveLine(val text: String, val now: Int, val need: Int, val
 /** state: active(진행 중) · ready(보고 가능) · done(완료). */
 data class QuestLogEntry(val id: String, val name: String, val description: String, val main: Boolean, val state: String,
     val objectives: List<QuestObjectiveLine>, val rewards: List<String>, val completions: Long)
-data class QuestLogView(val quests: List<QuestLogEntry>)
+/** [19] One read NPC conversation (newest first). first/last: epoch millis. */
+data class QuestDialogueEntry(val trainer: String, val name: String, val lines: List<String>, val first: Long, val last: Long,
+    val count: Int, val quests: List<String>)
+data class QuestLogView(val quests: List<QuestLogEntry>, val dialogues: List<QuestDialogueEntry> = emptyList())
 
 /** Editor list entry; [line]/[requires]/[main] let the client draw quest lines as indented chains. */
 data class QuestSummary(val id: String, val name: String, val line: String = "", val requires: List<String> = emptyList(),

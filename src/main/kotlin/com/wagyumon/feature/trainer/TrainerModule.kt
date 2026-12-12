@@ -79,9 +79,12 @@ object TrainerModule : WagyumonModule {
         TrainerPresets.register()
         TrainerPartyDraw.register()
         com.wagyumon.feature.music.TrainerBattleMusic.register()
-        WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
+        TrainerTalk.register()
+        TrainerPortraits.register()
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
         TrainerChoices.register()
+        TrainerPlacement.register()
+        TrainerModels.register()
         // An already accepted battle keeps its result/reward even if the module is disabled mid-battle.
         CobblemonEvents.BATTLE_VICTORY.subscribe(Priority.NORMAL) { event ->
             runCatching { finish(event) }.onFailure { Wagyumon.LOGGER.error("트레이너 배틀 결과 처리 실패", it) }
@@ -93,7 +96,7 @@ object TrainerModule : WagyumonModule {
             }
         }
         ServerEntityEvents.ENTITY_UNLOAD.register { entity, _ ->
-            npcs.remove(entity.uuid); appliedSkins.remove(entity.uuid); approaching.remove(entity.uuid)
+            npcs.remove(entity.uuid); appliedSkins.remove(entity.uuid); approaching.remove(entity.uuid); TrainerModels.forget(entity.uuid); nextIdle.remove(entity.uuid)
             TrainerPatrol.forget(entity.uuid)
             dialogues.entries.removeIf { it.value.npc == entity.uuid }
         }
@@ -140,6 +143,7 @@ object TrainerModule : WagyumonModule {
             return false
         }
         TrainerSkins.reload()
+        TrainerPortraits.reload()
         definitions = replacement
         dialogues.clear()
         npcs.values.toList().forEach { if (busy(it)) refreshAfterBattle += it.uuid else apply(it) }
@@ -158,7 +162,10 @@ object TrainerModule : WagyumonModule {
     }
     private fun applyAppearance(npc: NPCEntity, t: TrainerDefinition) {
         val a = t.appearance
-        TrainerNpcAccess.appearance(npc, a.nameTag, a.scale.toFloat(), a.hitboxWidth.toFloat(), a.hitboxHeight.toFloat())
+        // Pokémon / mob model with hitbox 0: the hitbox follows that model's size.
+        val auto = if (a.hitboxWidth > 0.0) null else runCatching { TrainerModels.hitbox(a) }.getOrNull()
+        TrainerNpcAccess.appearance(npc, a.nameTag, a.scale.toFloat(), auto?.first ?: a.hitboxWidth.toFloat(), auto?.second ?: a.hitboxHeight.toFloat())
+        runCatching { TrainerModels.apply(npc, a) }.onFailure { Wagyumon.LOGGER.warn("트레이너 {} 모델 적용 실패: {}", t.id, it.message) }
     }
     /** [01] 밀림 방지: Entity.push 를 막을 트레이너 NPC인가 (EntityPushMixin). */
     @JvmStatic fun immovable(npc: NPCEntity): Boolean {
@@ -314,6 +321,13 @@ object TrainerModule : WagyumonModule {
     private var eventsRan = 0
     private enum class Step { NEXT, STOP, WAIT }
     private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String, filter: (NpcEvent) -> Boolean = { true }): Boolean {
+        // [18] Where "대사" results go: the VN window (waits for the player), the challenge dialogue (a trainer's
+        // interact events: lines go in front of its dialogue), or chat (battle start: the battle screen is opening).
+        val mode = when {
+            trigger == "battle_start" -> "chat"
+            trigger == "interact" && !t.talkOnly -> "prefix"
+            else -> "vn"
+        }
         var screenOpened = false
         eventsRan = 0
         t.events.forEachIndexed { index, event ->
@@ -330,20 +344,45 @@ object TrainerModule : WagyumonModule {
                 return@forEachIndexed
             }
             eventsRan++
-            if (continueEvent(player, t, index, event, 0)) screenOpened = true
+            if (continueEvent(player, t, index, event, 0, mode)) screenOpened = true
         }
         return screenOpened
     }
     /** Runs [event]'s actions from [from]. Returns true when a screen was opened (shop, or a selection that will resume). */
-    private fun continueEvent(player: ServerPlayer, t: TrainerDefinition, index: Int, event: NpcEvent, from: Int): Boolean {
+    private fun continueEvent(player: ServerPlayer, t: TrainerDefinition, index: Int, event: NpcEvent, from: Int, mode: String): Boolean {
         var screen = false
-        for (i in from until event.actions.size) {
+        fun resumeAt(next: Int) {
+            // A resumed event has no challenge dialogue to join: its lines use the VN window.
+            if (!player.isRemoved) runCatching { continueEvent(player, t, index, event, next, if (mode == "prefix") "vn" else mode) }
+                .onFailure { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 이어서 실행 실패", t.id, index + 1, it) }
+        }
+        var i = from
+        while (i < event.actions.size) {
             val action = event.actions[i]
+            val at = i
+            // [18] Consecutive "대사" results form one VN conversation; the event continues when it closes.
+            if (action.type == "message" && mode != "chat") {
+                var end = at
+                while (end + 1 < event.actions.size && event.actions[end + 1].type == "message") end++
+                val lines = event.actions.subList(at, end + 1).map { speak(player, it.value) }
+                i = end + 1
+                if (mode == "prefix") { talkPrefix.getOrPut(player.uuid) { mutableListOf() } += lines; continue }
+                val next = i
+                if (TrainerTalk.open(player, t.id, display(t), nearestNpc(player, t)?.id ?: -1, t.portrait, lines) { resumeAt(next) }) return true
+                lines.forEach { tell(player, "${display(t)}: ${DialogueLines.parse(it).text}") }
+                continue
+            }
+            // Lines gathered for the challenge dialogue must be read before a screen (shop, choice…) replaces it.
+            if (mode == "prefix" && (action.type == "shop" || action.type in TrainerEvents.INTERACTIVE_ACTIONS)) {
+                val gathered = talkPrefix.remove(player.uuid).orEmpty()
+                if (gathered.isNotEmpty() && TrainerTalk.open(player, t.id, display(t), nearestNpc(player, t)?.id ?: -1, t.portrait, gathered) {
+                        if (!player.isRemoved) runCatching { continueEvent(player, t, index, event, at, "vn") }
+                            .onFailure { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 이어서 실행 실패", t.id, index + 1, it) }
+                    }) return true
+            }
+            i++
             val step = try {
-                runAction(player, t, action) {
-                    if (!player.isRemoved) runCatching { continueEvent(player, t, index, event, i + 1) }
-                        .onFailure { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 이어서 실행 실패", t.id, index + 1, it) }
-                }
+                runAction(player, t, action) { resumeAt(at + 1) }
             } catch (e: Exception) { Wagyumon.LOGGER.error("트레이너 {} 이벤트 {} 결과({}) 실패", t.id, index + 1, action.type, e); Step.NEXT }
             if (action.type == "shop" && step == Step.NEXT) screen = true
             when (step) {
@@ -359,7 +398,8 @@ object TrainerModule : WagyumonModule {
     private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction, resume: () -> Unit): Step {
         fun fail(message: String): Step { tell(player, message); return Step.STOP }
         when (action.type) {
-            "message" -> tell(player, "${display(t)}: ${speak(player, action.value)}")
+            "message" -> tell(player, "${display(t)}: ${DialogueLines.parse(speak(player, action.value)).text}")
+            "animation" -> nearestNpc(player, t)?.takeIf { !busy(it) }?.playAnimation(action.value, emptyList())
             "item" -> giveItems(player, listOf(TrainerReward(action.id, action.count)))
             "command" -> runRewardCommands(player, t, listOf(action.value))
             "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
@@ -458,17 +498,21 @@ object TrainerModule : WagyumonModule {
             .onFailure { Wagyumon.LOGGER.error("[퀘스트] 의뢰·보고 NPC 처리 실패", it) }.getOrDefault(false)
         if (questHandled && t.talkOnly) return
         // A "상점 열기" (shop) result opens the shop instead of the challenge dialogue.
+        talkPrefix.remove(player.uuid)
         if (t.events.isNotEmpty()) {
             npcPosition[player.uuid] = npc.position()
             val shop = try { runEvents(player, t, "interact") } finally { npcPosition.remove(player.uuid) }
-            if (shop) return
+            if (shop) { talkPrefix.remove(player.uuid); return }
         } else eventsRan = 0
+        val prefix = talkPrefix.remove(player.uuid).orEmpty()
         // [17] Talk-only NPC: no challenge dialogue. Without a matching event, say the dialogue lines in chat.
         if (t.talkOnly) {
             if (eventsRan == 0) {
                 val lines = variant(player, t)?.dialogue?.takeIf { it.isNotEmpty() }
                     ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
-                lines.forEach { player.sendSystemMessage(Component.literal("${display(t)}: ${speak(player, it)}")) }
+                val spoken = lines.map { speak(player, it) }
+                if (!TrainerTalk.open(player, t.id, display(t), npc.id, t.portrait, spoken, null))
+                    spoken.forEach { player.sendSystemMessage(Component.literal("${display(t)}: ${DialogueLines.parse(it).text}")) }
             }
             return
         }
@@ -488,11 +532,35 @@ object TrainerModule : WagyumonModule {
         } + TrainerRewards.multiplier(t).let { if (it != 1.0) " ×${TrainerRewards.format(it)}" else "" }
         val lines = variant(player, t)?.dialogue?.takeIf { it.isNotEmpty() }
             ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
-        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines.map { speak(player, it).take(512) },
-                status?.let { speak(player, it).take(256) } ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
-                    listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText +
-                    listOfNotNull(prizeText(t))).joinToString(" · "), status == null))) {
+        val statusText = status?.let { speak(player, it).take(256) } ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
+            listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText +
+            listOfNotNull(prizeText(t))).joinToString(" · ")
+        if (!TrainerTalk.challenge(player, session.token, t.id, display(t), npc.id, t.portrait,
+                prefix + lines.map { speak(player, it) }, statusText, status == null)) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
+        }
+    }
+    /** [18] Event lines gathered for the challenge dialogue that the interact events lead to. */
+    private val talkPrefix = HashMap<UUID, MutableList<String>>()
+    /** The loaded NPC of trainer [t] nearest to [player] (32 blocks): who speaks / animates for an event. */
+    private fun nearestNpc(player: ServerPlayer, t: TrainerDefinition): NPCEntity? = npcs.values
+        .filter { !it.isRemoved && it.level() == player.level() && trainerId(it) == t.id && it.distanceToSqr(player) < 32.0 * 32.0 }
+        .minByOrNull { it.distanceToSqr(player) }
+    /** [20] Next server tick each NPC may play its idle animation. */
+    private val nextIdle = HashMap<UUID, Int>()
+    private fun idleAnimations(server: MinecraftServer) {
+        val tick = server.tickCount
+        val now = System.currentTimeMillis()
+        for (npc in npcs.values) {
+            val t = definitions[trainerId(npc) ?: continue] ?: continue
+            val b = t.behavior
+            if (b.idleAnimation.isEmpty() || npc.isRemoved) continue
+            val due = nextIdle.getOrPut(npc.uuid) { tick + npc.random.nextInt(b.idleInterval * 20) }
+            if (tick < due) continue
+            nextIdle[npc.uuid] = tick + b.idleInterval * 20
+            if (busy(npc) || npc.deltaMovement.horizontalDistanceSqr() > 1.0E-4) continue
+            if (dialogues.values.any { it.npc == npc.uuid && it.expires >= now }) continue
+            npc.playAnimation(b.idleAnimation, emptyList())
         }
     }
     /** 대사·안내의 {player} 를 플레이어 닉네임(태그 없이, 없으면 계정 이름)으로 바꾼다. 명령어의 {player} 는 계정 이름 그대로. */
@@ -712,6 +780,7 @@ object TrainerModule : WagyumonModule {
     override fun onServerTick(server: MinecraftServer) {
         if (server.tickCount % 10 == 0 && active()) runCatching { spot(server) }.onFailure { Wagyumon.LOGGER.error("트레이너 감지 처리 실패", it) }
         if (server.tickCount % 20 != 0) return
+        if (active()) runCatching { idleAnimations(server) }.onFailure { Wagyumon.LOGGER.error("트레이너 대기 동작 실패", it) }
         dialogues.entries.removeIf { (uuid, session) ->
             val player = server.playerList.getPlayer(uuid)
             val npc = npcs[session.npc]
@@ -781,17 +850,18 @@ object TrainerModule : WagyumonModule {
         com.wagyumon.feature.music.TrainerBattleMusic.leave(player)
         dialogues.remove(player.uuid); lastOpen.remove(player.uuid)
         matches.entries.removeIf { it.value.player == player.uuid }
-        TrainerChoices.leave(player); selected.remove(player.uuid)
+        TrainerChoices.leave(player); selected.remove(player.uuid); TrainerPlacement.leave(player)
+        TrainerTalk.leave(player); TrainerPortraits.leave(player); talkPrefix.remove(player.uuid)
     }
     override fun onDisabled() {
         com.wagyumon.feature.music.TrainerBattleMusic.clear(Wagyumon.server)
         dialogues.clear(); lastOpen.clear(); approaching.clear(); engaged.clear(); npcs.values.toList().forEach(TrainerPatrol::freeze)
-        TrainerChoices.clear()
+        TrainerChoices.clear(); TrainerTalk.clear(); talkPrefix.clear(); nextIdle.clear()
     }
     override fun onServerStopping(server: MinecraftServer) {
         com.wagyumon.feature.music.TrainerBattleMusic.clear()
         npcs.values.toList().filterNot { it.isRemoved }.forEach(TrainerPatrol::freeze)
-        TrainerPatrol.clear(); TrainerChoices.clear()
+        TrainerPatrol.clear(); TrainerChoices.clear(); TrainerTalk.clear(); talkPrefix.clear(); nextIdle.clear()
         dialogues.clear(); lastOpen.clear(); matches.clear(); npcs.clear(); approaching.clear(); engaged.clear(); appliedSkins.clear(); refreshAfterBattle.clear(); definitions = emptyMap(); authorizedStart = null
     }
     /** [01] Admin → selected trainer NPC (spawn or /wm trainer select). */
@@ -818,33 +888,90 @@ object TrainerModule : WagyumonModule {
         return "%s (%s) · 배치 %.1f %.1f %.1f · 방향 %s".format(java.util.Locale.ROOT, name, trainerId(npc),
             home.x, home.y, home.z, yaw?.let { "%.0f°".format(java.util.Locale.ROOT, it) } ?: "지정 안 함")
     }
-    /** Move the selected NPC to [pos] (and its placement point); facing [yaw] or keep the current one. */
     private fun move(source: CommandSourceStack, player: ServerPlayer, pos: net.minecraft.world.phys.Vec3, yaw: Float?): Int {
         val npc = target(source, player) ?: return 0
-        if (npc.level() != player.level()) { source.sendFailure(Component.literal("같은 차원에서만 옮길 수 있습니다.")); return 0 }
-        val facing = yaw ?: TrainerPatrol.home(npc)?.second ?: npc.yRot
+        return attempt(source) { moveTo(player, npc, pos, yaw); "옮겼습니다: ${placement(npc)}" }
+    }
+    private fun face(source: CommandSourceStack, player: ServerPlayer, yaw: Float?): Int {
+        val npc = target(source, player) ?: return 0
+        return attempt(source) { faceTo(npc, yaw ?: yawToward(npc, player)); "방향을 정했습니다: ${placement(npc)}" }
+    }
+    private inline fun attempt(source: CommandSourceStack, block: () -> String): Int = try {
+        val message = block()
+        source.sendSuccess({ Component.literal(message) }, true); 1
+    } catch (e: Exception) {
+        source.sendFailure(Component.literal(e.message ?: "실패했습니다.")); 0
+    }
+
+    // ------------------------------------------------------------------ [01] placement API (commands, wand, editor)
+    // Failures throw with a message for the admin (IllegalArgumentException / IllegalStateException).
+
+    internal fun npc(uuid: UUID): NPCEntity? = npcs[uuid]?.takeIf { !it.isRemoved }
+    internal fun trainerOf(npc: NPCEntity): String? = trainerId(npc)
+    internal fun selectedNpc(admin: ServerPlayer): NPCEntity? = selected[admin.uuid]?.let(::npc)
+    internal fun select(admin: ServerPlayer, npc: NPCEntity) { selected[admin.uuid] = npc.uuid }
+    /** Loaded NPCs using trainer [id] (NPCs in unloaded chunks are not counted). */
+    internal fun loadedUsing(id: String): Int = npcs.values.count { !it.isRemoved && trainerId(it) == id }
+    internal fun describe(npc: NPCEntity): String = placement(npc)
+    internal fun yawToward(npc: NPCEntity, player: ServerPlayer): Float = TrainerPlacementRules.yawToward(npc.x, npc.z, player.x, player.z)
+    private fun editable(npc: NPCEntity) {
+        check(!npc.isRemoved) { "NPC가 이미 제거되었습니다." }
+        check(!busy(npc)) { "배틀 중인 트레이너는 바꿀 수 없습니다. 배틀이 끝난 뒤 다시 시도하세요." }
+    }
+    /** Spawn trainer [id] at [pos] facing [yaw]; the placement point and facing are stored on the NPC. */
+    internal fun place(admin: ServerPlayer, id: String, pos: net.minecraft.world.phys.Vec3, yaw: Float): NPCEntity {
+        check(active()) { "트레이너 모듈이 꺼져 있습니다." }
+        val t = requireNotNull(definitions[id]) { "트레이너가 없습니다: $id (목록: /wm trainer list)" }
+        val facing = net.minecraft.util.Mth.wrapDegrees(yaw)
+        val npc = NPCEntity(admin.serverLevel())
+        npc.addTag(TAG + t.id)
+        npc.moveTo(pos.x, pos.y, pos.z, facing, 0f)
+        TrainerPatrol.face(npc, facing)
+        TrainerPatrol.setHome(npc, pos, facing)
+        TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
+        applyAppearance(npc, t)
+        check(admin.serverLevel().addFreshEntity(npc)) { "NPC를 배치하지 못했습니다." }
+        selected[admin.uuid] = npc.uuid
+        return npc
+    }
+    /** Move [npc] to [pos] (its placement point too); facing [yaw] or keep the stored one. */
+    internal fun moveTo(admin: ServerPlayer, npc: NPCEntity, pos: net.minecraft.world.phys.Vec3, yaw: Float?) {
+        editable(npc)
+        require(npc.level() == admin.level()) { "같은 차원에서만 옮길 수 있습니다." }
+        require(pos.x.isFinite() && pos.y.isFinite() && pos.z.isFinite() && npc.level().isLoaded(net.minecraft.core.BlockPos.containing(pos))) {
+            "불러온 청크 안의 좌표로만 옮길 수 있습니다."
+        }
+        val facing = net.minecraft.util.Mth.wrapDegrees(yaw ?: TrainerPatrol.home(npc)?.second ?: npc.yRot)
         TrainerPatrol.stop(npc)
         npc.teleportTo(pos.x, pos.y, pos.z)
         TrainerPatrol.face(npc, facing)
         TrainerPatrol.setHome(npc, pos, facing)
         dialogues.entries.removeIf { it.value.npc == npc.uuid }; approaching.remove(npc.uuid)
         apply(npc)
-        source.sendSuccess({ Component.literal("옮겼습니다: ${placement(npc)}") }, true)
-        return 1
     }
-    /** Placement facing: [yaw], or toward the admin when omitted. */
-    private fun face(source: CommandSourceStack, player: ServerPlayer, yaw: Float?): Int {
-        val npc = target(source, player) ?: return 0
-        val facing = yaw ?: run {
-            val dx = player.x - npc.x; val dz = player.z - npc.z
-            (Math.toDegrees(kotlin.math.atan2(dz, dx)) - 90.0).toFloat()
-        }
+    /** Placement facing of [npc]. */
+    internal fun faceTo(npc: NPCEntity, yaw: Float) {
+        editable(npc)
+        require(yaw.isFinite()) { "방향은 숫자(도)로 입력하세요." }
+        val facing = net.minecraft.util.Mth.wrapDegrees(yaw)
         val home = TrainerPatrol.home(npc)?.first ?: npc.position()
         TrainerPatrol.face(npc, facing)
-        TrainerPatrol.setHome(npc, home, net.minecraft.util.Mth.wrapDegrees(facing))
+        TrainerPatrol.setHome(npc, home, facing)
         apply(npc)
-        source.sendSuccess({ Component.literal("방향을 정했습니다: ${placement(npc)}") }, true)
-        return 1
+    }
+    internal fun remove(npc: NPCEntity) {
+        editable(npc)
+        dialogues.entries.removeIf { it.value.npc == npc.uuid }; approaching.remove(npc.uuid)
+        npc.discard()
+    }
+    /** Point [npc] at another trainer definition (its placement stays). */
+    internal fun retag(npc: NPCEntity, id: String) {
+        editable(npc)
+        requireNotNull(definitions[id]) { "트레이너가 없습니다: $id" }
+        npc.tags.filter { it.startsWith(TAG) }.forEach { npc.removeTag(it) }
+        check(npc.addTag(TAG + id)) { "NPC 태그를 바꾸지 못했습니다." }
+        dialogues.entries.removeIf { it.value.npc == npc.uuid }; approaching.remove(npc.uuid); appliedSkins.remove(npc.uuid)
+        apply(npc)
     }
     private fun tell(player: ServerPlayer, message: String) { player.sendSystemMessage(Component.literal("[트레이너] $message")) }
 
@@ -874,18 +1001,9 @@ object TrainerModule : WagyumonModule {
                 .suggests { _, builder -> SharedSuggestionProvider.suggest(definitions.keys, builder) }
                 .executes { ctx ->
                     val player = ctx.source.playerOrException
-                    val t = definitions[StringArgumentType.getString(ctx, "id")]
-                    if (t == null || !active()) { ctx.source.sendFailure(Component.literal("사용 가능한 트레이너 ID를 확인하세요.")); 0 }
-                    else {
-                        val npc = NPCEntity(player.serverLevel())
-                        npc.addTag(TAG + t.id)
-                        npc.moveTo(player.x, player.y, player.z, player.yRot + 180f, 0f)
-                        TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
-                        applyAppearance(npc, t)
-                        if (player.serverLevel().addFreshEntity(npc)) {
-                            selected[player.uuid] = npc.uuid
-                            ctx.source.sendSuccess({ Component.literal("${display(t)} 배치 완료. 현재 위치에 저장됩니다. (선택됨: /wm trainer move·face 로 조정)") }, true); 1
-                        } else { ctx.source.sendFailure(Component.literal("NPC를 배치하지 못했습니다.")); 0 }
+                    attempt(ctx.source) {
+                        val npc = place(player, StringArgumentType.getString(ctx, "id"), player.position(), player.yRot + 180f)
+                        "${placement(npc)} 배치 완료. (선택됨: /wm trainer move·face 로 조정)"
                     }
                 }))
             // [01] Placement: select a placed NPC (look at it), then move it / set its facing.
@@ -916,8 +1034,7 @@ object TrainerModule : WagyumonModule {
                 val player = ctx.source.playerOrException
                 val npc = lookedAt(player)
                 if (npc == null) { ctx.source.sendFailure(Component.literal("8블록 안의 트레이너를 바라보세요.")); 0 }
-                else if (busy(npc)) { ctx.source.sendFailure(Component.literal("배틀 중인 트레이너는 제거할 수 없습니다.")); 0 }
-                else { npc.discard(); ctx.source.sendSuccess({ Component.literal("바라보던 트레이너를 제거했습니다.") }, true); 1 }
+                else attempt(ctx.source) { remove(npc); "바라보던 트레이너를 제거했습니다." }
             }))
     }
 }

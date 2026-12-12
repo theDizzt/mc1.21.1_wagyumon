@@ -51,14 +51,18 @@ public final class EditorTools {
                         .map(tag -> tag.substring("wagyumon.trainer.".length())).filter(value -> value.matches("[a-z0-9_-]{1,48}"))
                         .findFirst().orElse(null);
                 if (tool.kind == POKEMON) pokemonTarget(admin, entity);
-                else if (tool.kind == 1 && trainer != null) trainerMenu(admin, trainer);
+                else if (tool.kind == 1 && trainer != null) com.wagyumon.feature.trainer.TrainerPlacement.wandEntity(admin, entity);
                 else admin.sendSystemMessage(Component.literal("트레이너 편집 도구로 와규몬 트레이너를 우클릭하세요."));
             }
             return InteractionResult.SUCCESS;
         });
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             if (!(player.getItemInHand(hand).getItem() instanceof Tool tool)) return InteractionResult.PASS;
-            if (player instanceof ServerPlayer admin && allowed(admin)) tool.block(admin, hit.getBlockPos());
+            if (player instanceof ServerPlayer admin && allowed(admin)) {
+                // Trainer tool: block = place screen, Shift+block = move the selected NPC there ([01] wand placement).
+                if (tool.kind == 1) com.wagyumon.feature.trainer.TrainerPlacement.wandBlock(admin, hit);
+                else tool.block(admin, hit.getBlockPos());
+            }
             return InteractionResult.SUCCESS;
         });
         // OP (level 2) in creative mode: right-clicking an editable block opens its menu without a tool.
@@ -183,9 +187,6 @@ public final class EditorTools {
             admin.sendSystemMessage(Component.literal("편집 화면을 열 수 없습니다. 클라이언트에 Wagyumon 이 설치되어 있는지 확인하세요.").withStyle(ChatFormatting.RED));
         }
     }
-    private static void trainerMenu(ServerPlayer player, String id) {
-        com.wagyumon.feature.trainer.TrainerEditorUi.open(player, id);
-    }
 
     private static final class Tool extends Item {
         private final int kind;
@@ -195,6 +196,8 @@ public final class EditorTools {
             lines.add(Component.translatable(kind == 1 ? "item.wagyumon.trainer_editor.help"
                     : kind == POKEMON ? "item.wagyumon.pokemon_editor.help" : "item.wagyumon.editor.help").withStyle(ChatFormatting.GRAY));
             if (kind == 0) lines.add(Component.translatable("item.wagyumon.map_editor.help").withStyle(ChatFormatting.GRAY));
+            if (kind == 1) for (String key : new String[]{"place", "select", "move"})
+                lines.add(Component.translatable("item.wagyumon.trainer_editor.help." + key).withStyle(ChatFormatting.GRAY));
         }
 
         @Override public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {

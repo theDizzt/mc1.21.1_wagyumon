@@ -100,6 +100,11 @@ object TrainerPresets {
             t.skinFile.ifEmpty { t.skinPlayer }, missing(t))
     }
 
+    /** [01] Wand placement screen: (id, name) of every preset, re-read from disk. */
+    internal fun choices(): List<Pair<String, String>> { store.reload(); return store.list().sortedBy { it.id }.map { it.id to it.name } }
+    /** [01] Trainer body of preset [id] (no ID), for creating a new trainer from it. */
+    internal fun trainerOf(id: String): JsonObject = store.readCurrent(id).trainer.deepCopy()
+
     private fun send(player: ServerPlayer, view: TrainerPresetView) = WagyumonNetwork.send(player, TrainerPresetPayload(gson.toJson(view)))
 
     fun register() {

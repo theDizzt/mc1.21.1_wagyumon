@@ -128,11 +128,14 @@ object StatsModule : WagyumonModule {
         }
         try {
             // Read Cobblemon's persisted knowledge without adding records or reconstructing party/PC history.
-            val records = Cobblemon.playerDataManager.getPokedexData(target).speciesRecords.values
+            // Only species listed in 회화도감 A/B count (same rule as the trainer card).
+            val hoehwa = com.wagyumon.feature.species.HoehwaDex.speciesIds()
+            val records = Cobblemon.playerDataManager.getPokedexData(target).speciesRecords.filterKeys { it in hoehwa }.values
             val owned = records.count { it.hasAtLeast(PokedexEntryProgress.OWNED) }
             val seen = records.count { it.hasAtLeast(PokedexEntryProgress.SEEN) }
-            rows += "도감 발견: ${seen}종 (획득한 종 포함)"
-            rows += "도감 획득: ${owned}종"
+            val total = if (hoehwa.isEmpty()) "" else " / ${hoehwa.size}"
+            rows += "도감 발견: ${seen}${total}종 (획득한 종 포함)"
+            rows += "도감 획득: ${owned}${total}종"
         } catch (e: Exception) {
             Wagyumon.LOGGER.warn("통계 도감 조회 실패: {}", target.uuid, e)
             rows += "도감 기록을 읽지 못했습니다. 잠시 후 다시 열어 주세요."
@@ -140,7 +143,7 @@ object StatsModule : WagyumonModule {
         rows += "직접 포획한 종류: ${data.flags.count { it.key.startsWith("stats.captured.") && it.value == "true" }}종"
         rows += "시간·패배·트레이너전·직접 포획 종류는 기능 추가 후부터 집계"
         rows += "직접 포획 종류는 과거 기록·교환·진화 제외"
-        rows += "도감은 기존 Cobblemon 기록 기준 · 폼은 같은 종으로 집계"
+        rows += "도감은 회화도감 A/B 수록 종만 집계 (두 도감에 모두 있는 종은 한 번) · 폼은 같은 종으로 집계"
         val viewer = source.player
         if (viewer != null && WagyumonNetwork.send(viewer, StatsPayload(com.wagyumon.feature.nickname.NicknameModule.label(target), rows))) return 1
         Messages.success(source, "${com.wagyumon.feature.nickname.NicknameModule.label(target)} 님의 기록")

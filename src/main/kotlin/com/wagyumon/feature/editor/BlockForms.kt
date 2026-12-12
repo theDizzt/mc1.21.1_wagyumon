@@ -116,6 +116,12 @@ object BlockForms {
                     FormField("scroll", "흐르기", "choice", entity.scroll(), listOf(
                         listOf("auto", "길 때만 흐름"), listOf("always", "항상 흐름"), listOf("off", "고정 (가운데, 넘치면 잘림)"))),
                     FormField("speed", "흐르는 속도 (초당 LED 칸 ${GateDisplayEntity.MIN_SPEED}~${GateDisplayEntity.MAX_SPEED}, 16칸 = 1블록)", "number", entity.speed().toString()),
+                    FormField("", "안내 순환 (켜면 위 문구 다음에 차례로 표시)", "header", ""),
+                    FormField("road", "도로 정보 (전광판이 있는 영역 이름·설명)", "toggle", entity.showsInfo("road").toString()),
+                    FormField("weather", "날씨 정보 (그 영역의 날씨·주의 문구)", "toggle", entity.showsInfo("weather").toString()),
+                    FormField("tip", "이용 팁 (1분마다 바뀜)", "toggle", entity.showsInfo("tip").toString()),
+                    FormField("security", "정보 보안 문구 (1분마다 바뀜)", "toggle", entity.showsInfo("security").toString()),
+                    FormField("interval", "흐르지 않는 안내 표시 시간 (초 ${GateDisplayEntity.MIN_INTERVAL}~${GateDisplayEntity.MAX_INTERVAL})", "number", entity.interval().toString()),
                 ))
             }
             is SignBoardEntity -> {
@@ -307,7 +313,9 @@ object BlockForms {
                 if (r.kind != "gatedisplay") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
                 val words = (v["text"] ?: "").replace("\\n", "\n")
                 val clean = GateDisplayEntity.clean(words)
-                if (clean.isBlank()) throw Invalid("문구를 입력하세요.")
+                // Older clients do not send the info toggles: keep the current ones then.
+                val info = if (v.containsKey("road")) GateDisplayEntity.INFO_KINDS.filter { text(it) == "true" }.joinToString(",") else entity.info()
+                if (clean.isBlank() && info.isEmpty()) throw Invalid("문구를 입력하거나 안내 순환 항목을 하나 이상 켜세요.")
                 if (clean != words) throw Invalid("문구는 ${GateDisplayEntity.MAX_TEXT}자, ${GateDisplayEntity.MAX_LINES}줄까지입니다.")
                 val color = text("color").let { if (it.isNotEmpty() && !it.startsWith("#")) "#$it" else it }.uppercase(Locale.ROOT)
                 if (!color.matches(Regex("#[0-9A-F]{6}"))) throw Invalid("글자 색: #RRGGBB 형식으로 입력하세요. 예: #FFB020")
@@ -317,7 +325,15 @@ object BlockForms {
                     ?: throw Invalid("속도는 ${GateDisplayEntity.MIN_SPEED}~${GateDisplayEntity.MAX_SPEED} 사이 정수입니다.")
                 // One message per display: write every connected panel.
                 val panels = GateDisplayLayout.of(level, pos).owners().mapNotNull { level.getBlockEntity(it) as? GateDisplayEntity }
-                panels.forEach { it.apply(clean, color.substring(1).toInt(16), speed, scroll) }
+                val interval = v["interval"]?.trim()?.let { raw ->
+                    raw.toIntOrNull()?.takeIf { it in GateDisplayEntity.MIN_INTERVAL..GateDisplayEntity.MAX_INTERVAL }
+                        ?: throw Invalid("안내 표시 시간은 ${GateDisplayEntity.MIN_INTERVAL}~${GateDisplayEntity.MAX_INTERVAL}초입니다.")
+                } ?: entity.interval()
+                panels.forEach {
+                    it.applyInfo(info, interval)
+                    it.apply(clean, color.substring(1).toInt(16), speed, scroll)
+                    com.wagyumon.feature.gatedisplay.GateDisplayInfoModule.refresh(it)
+                }
                 "연결된 전광판 ${panels.size}칸에 저장했습니다."
             }
             is SignBoardEntity -> {

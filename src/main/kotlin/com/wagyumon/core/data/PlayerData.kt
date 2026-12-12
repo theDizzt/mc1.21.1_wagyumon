@@ -22,6 +22,8 @@ data class PlayerData(
     var journeyStart: Long = 0L,
     var stats: MutableMap<String, Long> = linkedMapOf(),
     var flags: MutableMap<String, String> = linkedMapOf(),
+    /** [19] 끝까지 본 NPC 대화 (오래된 것부터). 퀘스트 로그 "대화 기록". DialogueLogRules 가 크기를 제한한다. */
+    var dialogueLog: MutableList<DialogueRecord> = mutableListOf(),
 ) {
     fun stat(key: String): Long = stats[key] ?: 0L
 
@@ -53,3 +55,18 @@ object StatKeys {
     const val HALL_OF_FAME_FIRST = "hall_of_fame.first"
     const val HALL_OF_FAME_COUNT = "hall_of_fame.count"
 }
+
+/**
+ * [19] One conversation the player read to the end: the lines as shown then (nickname filled in), so later edits do not
+ * change history. [quests]: quests in progress whose giver/reporter was this NPC at the time.
+ */
+data class DialogueRecord(
+    var trainer: String = "",
+    var name: String = "",
+    var lines: List<String> = emptyList(),
+    var hash: String = "",
+    var first: Long = 0L,
+    var last: Long = 0L,
+    var count: Int = 1,
+    var quests: List<String> = emptyList(),
+)
