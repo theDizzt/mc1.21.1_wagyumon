@@ -1,0 +1,250 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.wagyumon_npc_pose.sit": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "position": [
+            0,
+            -10,
+            0
+          ]
+        },
+        "arm_right": {
+          "rotation": [
+            -20,
+            0,
+            0
+          ]
+        },
+        "arm_left": {
+          "rotation": [
+            -20,
+            0,
+            0
+          ]
+        },
+        "leg_right": {
+          "rotation": [
+            -85,
+            10,
+            0
+          ]
+        },
+        "leg_left": {
+          "rotation": [
+            -85,
+            -10,
+            0
+          ]
+        }
+      }
+    },
+    "animation.wagyumon_npc_pose.sit_ground": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "position": [
+            0,
+            -12,
+            0
+          ]
+        },
+        "torso": {
+          "rotation": [
+            -5,
+            0,
+            0
+          ]
+        },
+        "arm_right": {
+          "rotation": [
+            -25,
+            0,
+            8
+          ]
+        },
+        "arm_left": {
+          "rotation": [
+            -25,
+            0,
+            -8
+          ]
+        },
+        "leg_right": {
+          "rotation": [
+            -90,
+            18,
+            0
+          ]
+        },
+        "leg_left": {
+          "rotation": [
+            -90,
+            -18,
+            0
+          ]
+        }
+      }
+    },
+    "animation.wagyumon_npc_pose.lie": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            -90,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            2,
+            0
+          ]
+        },
+        "arm_right": {
+          "rotation": [
+            0,
+            0,
+            6
+          ]
+        },
+        "arm_left": {
+          "rotation": [
+            0,
+            0,
+            -6
+          ]
+        }
+      }
+    },
+    "animation.wagyumon_npc_pose.arms_crossed": {
+      "loop": true,
+      "bones": {
+        "arm_right": {
+          "rotation": [
+            -70,
+            35,
+            0
+          ]
+        },
+        "arm_left": {
+          "rotation": [
+            -60,
+            -35,
+            0
+          ]
+        }
+      }
+    },
+    "animation.wagyumon_npc_pose.think": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "rotation": [
+            10,
+            0,
+            0
+          ]
+        },
+        "arm_right": {
+          "rotation": [
+            -125,
+            30,
+            0
+          ]
+        },
+        "arm_left": {
+          "rotation": [
+            -55,
+            -35,
+            0
+          ]
+        }
+      }
+    },
+    "animation.wagyumon_npc_pose.wave": {
+      "loop": true,
+      "animation_length": 1.2,
+      "bones": {
+        "arm_right": {
+          "rotation": {
+            "0.0": [
+              -160,
+              0,
+              15
+            ],
+            "0.3": [
+              -160,
+              0,
+              -15
+            ],
+            "0.6": [
+              -160,
+              0,
+              15
+            ],
+            "0.9": [
+              -160,
+              0,
+              -15
+            ],
+            "1.2": [
+              -160,
+              0,
+              15
+            ]
+          }
+        }
+      }
+    },
+    "animation.wagyumon_npc_pose.crouch": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "position": [
+            0,
+            -5,
+            0
+          ]
+        },
+        "torso": {
+          "rotation": [
+            20,
+            0,
+            0
+          ]
+        },
+        "arm_right": {
+          "rotation": [
+            -35,
+            0,
+            0
+          ]
+        },
+        "arm_left": {
+          "rotation": [
+            -35,
+            0,
+            0
+          ]
+        },
+        "leg_right": {
+          "rotation": [
+            -50,
+            0,
+            0
+          ]
+        },
+        "leg_left": {
+          "rotation": [
+            -50,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  }
+}

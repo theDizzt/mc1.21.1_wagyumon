@@ -100,8 +100,8 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
         addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(left + panelW - 62, top + panelH - 25, 54, 20).build())
     }
 
-    private fun tab(done: Boolean) { showDone = done; showTalks = false; selected = null; list.reset(); detail.reset(); rebuildWidgets() }
-    private fun talks() { showTalks = true; selectedTalk = 0; list.reset(); detail.reset(); rebuildWidgets() }
+    private fun tab(done: Boolean) { com.wagyumon.client.editor.UiSounds.tab(); showDone = done; showTalks = false; selected = null; list.reset(); detail.reset(); rebuildWidgets() }
+    private fun talks() { com.wagyumon.client.editor.UiSounds.tab(); showTalks = true; selectedTalk = 0; list.reset(); detail.reset(); rebuildWidgets() }
 
     private fun preview(d: QuestDialogueEntry): String =
         d.lines.firstOrNull()?.let { com.wagyumon.feature.trainer.DialogueLines.parse(it).text }.orEmpty()

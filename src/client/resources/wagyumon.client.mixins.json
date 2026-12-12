@@ -7,6 +7,7 @@
     "SurvivalHudMixin",
     "TrainerModelRenderMixin",
     "ScreenOpenAnimationMixin",
+    "MsdStatChangeMixin",
     "EntityRendererNameTagInvoker",
     "CreativeExperienceBarMixin",
     "BakedGlyphMixin",

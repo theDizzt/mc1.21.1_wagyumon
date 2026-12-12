@@ -314,7 +314,8 @@
   - **구현 (2026-12-12)**: `PlayerData.dialogueLog`·`DialogueLogRules`, 퀘스트 로그 "대화" 탭(검색·다시 보기)·퀘스트 상세 "관련 대화". [사용법](QUESTS.md#로그와-편집기)
   - 끝까지 본 VN 대화를 플레이어 데이터 `dialogueLog`에 저장 (본 시점의 대사 그대로, 같은 대화는 횟수·시각만 갱신, 최대 200개·200 KB, 오래된 것부터 삭제)
   - 퀘스트 로그 "대화 기록" 탭: NPC별 목록·검색·VN 창으로 다시 보기(보상·이벤트 실행 없음). 대화 당시 진행 중이던 퀘스트의 의뢰·보고 NPC 대화는 그 퀘스트 상세에 "관련 대화"로 표시
-- [ ] **[20] NPC 동작·포즈** `양쪽` `데이터`
+- [x] **[20] NPC 동작·포즈** `양쪽` `데이터`
+  - **구현 (2026-12-12)**: 플레이어형 NPC 유지 자세 7종(`appearance.npcPose`, NPC 변형 aspect `wagyumon-pose-*` → 와규몬 포즈 파일, 배틀 중엔 서기), 시간대별 행동(`behavior.schedule`, 시각별 지점·방향·자세, 편집기 [지금 내 위치로]). 사용자 확인: 자세 각도(앉기 높이·팔짱 방향)는 게임에서 보고 `wagyumon_npc_pose.animation.json` 조정 필요할 수 있음.
   - **부분 구현 (2026-12-12)**: 이벤트 결과 "NPC 동작"(`animation`), 대사 머리말 `anim=`, 대기 동작, 포켓몬 모델 자세. 남음: 아래 "다음 단계". [사용법](TRAINERS.md#npc-동작자세)
   - 동작 재생: 이벤트 결과 "NPC 동작"(win·lose·send_out·recall·punch_left·punch_right, Cobblemon NPC 기본 애니메이션), 대사 줄 머리말 `anim=`(그 플레이어 화면에서만), 대기 동작(`behavior.idleAnimation` + 간격 초)
   - 포즈: 포켓몬 모델 NPC는 `appearance.pose`(stand·sleep·hover·fly·swim·float)로 서 있을 때 자세 지정

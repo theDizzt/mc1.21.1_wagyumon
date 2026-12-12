@@ -31,6 +31,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
+import net.minecraft.world.phys.Vec3
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
@@ -166,7 +167,14 @@ object TrainerModule : WagyumonModule {
         val auto = if (a.hitboxWidth > 0.0) null else runCatching { TrainerModels.hitbox(a) }.getOrNull()
         TrainerNpcAccess.appearance(npc, a.nameTag, a.scale.toFloat(), auto?.first ?: a.hitboxWidth.toFloat(), auto?.second ?: a.hitboxHeight.toFloat())
         runCatching { TrainerModels.apply(npc, a) }.onFailure { Wagyumon.LOGGER.warn("트레이너 {} 모델 적용 실패: {}", t.id, it.message) }
+        // [20] NPCs without movement AI hold their pose here; moving ones get it from tickPatrol while standing still.
+        if (!moves(t)) runCatching { NpcPoses.set(npc, if (a.modelKind == "player") a.npcPose else "") }
     }
+    /** [20] Hour of the in-game day (0~23, 0 = midnight) where [npc] is. */
+    private fun hour(npc: NPCEntity): Int = (Math.floorMod(npc.level().dayTime + 6000L, 24000L) / 1000L).toInt()
+    /** [20] The schedule entry for the current hour, if any. */
+    private fun scheduled(npc: NPCEntity, t: TrainerDefinition): TrainerScheduleEntry? =
+        t.behavior.schedule.takeIf { it.isNotEmpty() }?.let { list -> hour(npc).let { h -> list.firstOrNull { it.covers(h) } } }
     /** [01] 밀림 방지: Entity.push 를 막을 트레이너 NPC인가 (EntityPushMixin). */
     @JvmStatic fun immovable(npc: NPCEntity): Boolean {
         val id = trainerId(npc) ?: return false
@@ -205,7 +213,7 @@ object TrainerModule : WagyumonModule {
     }
     /** Invoked only for NPCs from the mob AI mixin; other mobs and Cobblemon NPCs are untouched. */
     /** Needs the movement AI: a route, wandering, or spotting players (look/approach/return home). */
-    private fun moves(t: TrainerDefinition) = t.patrol.enabled || t.behavior.wander || t.behavior.engage
+    private fun moves(t: TrainerDefinition) = t.patrol.enabled || t.behavior.wander || t.behavior.engage || t.behavior.schedule.isNotEmpty()
 
     @JvmStatic fun tickPatrol(npc: NPCEntity): Boolean {
         val id = trainerId(npc) ?: return false
@@ -217,6 +225,7 @@ object TrainerModule : WagyumonModule {
             if (approach != null && !paused) {
                 val player = npc.server?.playerList?.getPlayer(approach.player)
                 val reach = t.behavior.sightRange + 4.0
+                NpcPoses.set(npc, "") // walking up to the player: stand
                 when {
                     player == null || player.level() != npc.level() || player.distanceToSqr(npc) > reach * reach ||
                         npc.server!!.tickCount > approach.until -> { approaching.remove(npc.uuid); TrainerPatrol.stop(npc) }
@@ -229,11 +238,16 @@ object TrainerModule : WagyumonModule {
             }
             val look = if (t.behavior.lookAtPlayers) npc.level().getNearestPlayer(npc, minOf(t.behavior.sightRange, 8).toDouble())
                 ?.takeIf { !it.isSpectator } else null
-            when {
-                t.patrol.enabled -> TrainerPatrol.tick(npc, t.patrol, paused)
-                t.behavior.wander -> TrainerPatrol.wander(npc, t.patrol, t.behavior, paused, look)
-                else -> TrainerPatrol.hold(npc, t.patrol, paused, look)
+            // [20] A schedule entry for this hour wins over the route / wander / stand modes.
+            val entry = scheduled(npc, t)
+            val pose = when {
+                entry != null -> if (TrainerPatrol.holdAt(npc, t.patrol, paused, look, Vec3(entry.x, entry.y, entry.z), entry.facing()))
+                    entry.pose.ifEmpty { t.appearance.npcPose } else ""
+                t.patrol.enabled -> { TrainerPatrol.tick(npc, t.patrol, paused); "" }
+                t.behavior.wander -> { TrainerPatrol.wander(npc, t.patrol, t.behavior, paused, look); "" }
+                else -> if (TrainerPatrol.hold(npc, t.patrol, paused, look)) t.appearance.npcPose else ""
             }
+            NpcPoses.set(npc, if (t.appearance.modelKind == "player") pose else "")
         } catch (e: Exception) {
             TrainerPatrol.freeze(npc)
             Wagyumon.LOGGER.error("트레이너 {} 이동 중단. 설정/지형을 확인한 뒤 reload 하세요.", id, e)

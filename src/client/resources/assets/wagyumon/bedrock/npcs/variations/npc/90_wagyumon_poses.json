@@ -1,0 +1,48 @@
+{
+  "name": "cobblemon:npc",
+  "order": 90,
+  "variations": [
+    {
+      "aspects": [
+        "wagyumon-pose-sit"
+      ],
+      "poser": "wagyumon:npc_sit"
+    },
+    {
+      "aspects": [
+        "wagyumon-pose-sit_ground"
+      ],
+      "poser": "wagyumon:npc_sit_ground"
+    },
+    {
+      "aspects": [
+        "wagyumon-pose-lie"
+      ],
+      "poser": "wagyumon:npc_lie"
+    },
+    {
+      "aspects": [
+        "wagyumon-pose-arms_crossed"
+      ],
+      "poser": "wagyumon:npc_arms_crossed"
+    },
+    {
+      "aspects": [
+        "wagyumon-pose-think"
+      ],
+      "poser": "wagyumon:npc_think"
+    },
+    {
+      "aspects": [
+        "wagyumon-pose-wave"
+      ],
+      "poser": "wagyumon:npc_wave"
+    },
+    {
+      "aspects": [
+        "wagyumon-pose-crouch"
+      ],
+      "poser": "wagyumon:npc_crouch"
+    }
+  ]
+}

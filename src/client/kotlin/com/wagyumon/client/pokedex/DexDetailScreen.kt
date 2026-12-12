@@ -148,6 +148,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private fun step(dir: Int) {
         if (list.isEmpty()) return
         index = Math.floorMod(index + dir, list.size)
+        com.wagyumon.client.editor.UiSounds.page()
         load()
         rebuildWidgets()
     }
@@ -156,6 +157,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val i = list.indexOfFirst { it.species == species }
         if (i < 0 || i == index) return
         index = i
+        com.wagyumon.client.editor.UiSounds.page()
         load()
         rebuildWidgets()
     }
@@ -352,8 +354,9 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val partner = sizePartner()
             if (partner != null && !partner.failed) {
                 g.flush()
+                // Fitted to the dex height (the model's own size differs) and standing on the same line as the trainer.
                 com.wagyumon.client.card.CardArt.partner(g, partner, x + 34f + (areaR - x - 34) / 2f, base.toFloat(), scale, ticks,
-                    yaw = -90f, color = SILHOUETTE_MON)
+                    yaw = -90f, color = SILHOUETTE_MON, fitHeight = mon)
             }
         }
         g.disableScissor()
@@ -690,7 +693,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         if (mouseY in 62.0..80.0) {
             TABS.indices.forEach { i ->
                 val x = tabX(i)
-                if (mouseX >= x - 3 && mouseX < x + font.width(DexDraw.bold(TABS[i])) + 4) { tab = i; scroll = 0; return true }
+                if (mouseX >= x - 3 && mouseX < x + font.width(DexDraw.bold(TABS[i])) + 4) { if (tab != i) com.wagyumon.client.editor.UiSounds.tab(); tab = i; scroll = 0; return true }
             }
         }
         if (mouseY >= contentTop && mouseY < contentBottom()) {
@@ -719,7 +722,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         when (keyCode) {
             GLFW.GLFW_KEY_LEFT -> { step(-1); return true }
             GLFW.GLFW_KEY_RIGHT -> { step(1); return true }
-            GLFW.GLFW_KEY_TAB -> { tab = (tab + 1) % TABS.size; scroll = 0; return true }
+            GLFW.GLFW_KEY_TAB -> { tab = (tab + 1) % TABS.size; scroll = 0; com.wagyumon.client.editor.UiSounds.tab(); return true }
             GLFW.GLFW_KEY_BACKSPACE -> { onClose(); return true }
         }
         return super.keyPressed(keyCode, scanCode, modifiers)

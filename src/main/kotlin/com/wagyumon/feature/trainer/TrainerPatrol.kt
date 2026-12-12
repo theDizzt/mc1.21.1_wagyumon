@@ -124,18 +124,28 @@ object TrainerPatrol {
     }
 
     /** Stand at the placement point (walking back if an approach moved the NPC), optionally watching [look]. */
-    fun hold(npc: NPCEntity, config: TrainerPatrolConfig, paused: Boolean, look: Entity?) {
-        val state = state(npc, config, true) ?: run { stop(npc); return }
-        if (!paused && npc.position().distanceToSqr(state.origin) > 1.0) {
-            walk(npc, state, state.origin, config.speed); return
+    fun hold(npc: NPCEntity, config: TrainerPatrolConfig, paused: Boolean, look: Entity?): Boolean =
+        holdAt(npc, config, paused, look, null, null)
+
+    /**
+     * Stand at the placement point + [offset] (a schedule spot; null = the placement point itself), facing [facing]
+     * (null = the placement facing for the placement point, otherwise unchanged). True while standing there.
+     */
+    fun holdAt(npc: NPCEntity, config: TrainerPatrolConfig, paused: Boolean, look: Entity?, offset: Vec3?, facing: Float?): Boolean {
+        val state = state(npc, config, true) ?: run { stop(npc); return false }
+        val goal = offset?.let { state.origin.add(it) } ?: state.origin
+        val away = npc.position().distanceToSqr(goal) > 1.0
+        if (!paused && away) {
+            walk(npc, state, goal, config.speed); return false
         }
         stop(npc); look(npc, look)
         // Nobody to look at: turn back toward the placement facing (10° per tick).
-        if (look == null && !paused) state.yaw?.let { yaw ->
+        if (look == null && !paused) (if (offset == null) facing ?: state.yaw else facing)?.let { yaw ->
             val next = net.minecraft.util.Mth.approachDegrees(npc.yHeadRot, yaw, 10f)
             npc.yRot = next; npc.yHeadRot = next; npc.yBodyRot = next
         }
         controls(npc)
+        return !away
     }
 
     /** One AI tick of walking toward [target] (a spotted player). True once within talking distance. */

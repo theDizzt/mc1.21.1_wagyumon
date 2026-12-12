@@ -166,9 +166,13 @@ object BattleTheme {
                         color = 0x1B2C40 // dark empty track so the neon part stands out
                         opacity = 0.8f
                     }
+                } else if (col <= filled) {
+                    color = mix(0xE1FADE, tint, row / (h - 1f))
+                    opacity = 1f // 남은 체력은 불투명
                 } else {
-                    color = if (col <= filled) mix(0xE1FADE, tint, row / (h - 1f)) else 0x60736D
-                    opacity = 1f // 체력 부분은 불투명
+                    // Lost HP: see-through, a faint dark tint keeps the empty part readable over bright scenes.
+                    color = 0x1B2430
+                    opacity = 0.25f
                 }
                 g.fill(x + col, y + row, x + col + 1, y + row + 1, argb(alpha * opacity, color))
             }

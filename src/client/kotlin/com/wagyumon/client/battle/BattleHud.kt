@@ -116,7 +116,7 @@ object BattleHud {
     @JvmStatic fun drawTileFront(g: GuiGraphics, x: Float, y: Float, compact: Boolean, reversed: Boolean, player: Boolean,
                                  level: Int, name: Component, gender: Gender?, status: PersistentStatus?,
                                  maxHealth: Int, health: Float, flatHealth: Boolean, dex: PokedexEntryProgress?,
-                                 pokemon: Pokemon?, opacity: Float) {
+                                 pokemon: Pokemon?, opacity: Float, stages: List<Pair<String, Int>> = emptyList()) {
         if (maskActive) { BattleTheme.endPortraitMask(g); maskActive = false }
         if (opacity <= 0.03f) return
         val b = Box(x, y, compact, reversed)
@@ -186,6 +186,22 @@ object BattleHud {
             BattleTheme.text(g, pct, right, smallY, smallScale, 0x101F24, opacity, right = true, shadow = false)
             BattleTheme.text(g, digits("${ceil(ratio * 100f).toInt()}"), right - BattleTheme.textWidth(pct, smallScale), bigY,
                 bigScale, 0x101F24, opacity, right = true, shadow = false)
+        }
+
+        // 능력치 랭크: 체력바 바로 아래 작은 칩 (올라감 파랑 +, 내려감 빨강 -). 아군은 왼쪽부터, 상대는 오른쪽부터.
+        if (stages.isNotEmpty()) {
+            val s = if (compact) 0.45f else 0.55f
+            val h = if (compact) 6 else 7
+            val sy = barY + barH + 1
+            var cx = if (reversed) barX + barW else barX + 3
+            for ((label, value) in stages) {
+                val text = bold("$label${if (value > 0) "+" else "-"}${kotlin.math.abs(value)}")
+                val w = BattleTheme.textWidth(text, s).toInt() + 5
+                val x0 = if (reversed) cx - w else cx
+                BattleTheme.round(g, x0, sy, w, h, argb(opacity * 0.85f, if (value > 0) 0x2F6FD6 else 0xD6455A))
+                BattleTheme.text(g, text, x0 + 2.5f, sy + (h - 7 * s) / 2f, s, 0xFFFFFF, opacity, shadow = false)
+                cx = if (reversed) x0 - 2 else x0 + w + 2
+            }
         }
 
         // 반짝이

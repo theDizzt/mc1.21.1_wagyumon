@@ -81,3 +81,26 @@ object DialogueLogRules {
         while (log.size > MAX_RECORDS || (total > MAX_BYTES && log.size > 1)) total -= size(log.removeAt(0))
     }
 }
+
+/**
+ * [20] Held poses of player-model NPCs. A pose is the NPC variation aspect `wagyumon-pose-<name>`, which the client
+ * resources map to the posers `wagyumon:npc_<name>` (assets/wagyumon/bedrock/npcs). In battle the poser stands.
+ */
+object NpcPoses {
+    val LABELS = linkedMapOf("sit" to "앉기 (의자·벤치)", "sit_ground" to "바닥에 앉기", "lie" to "눕기",
+        "arms_crossed" to "팔짱", "think" to "생각하기", "wave" to "손 흔들기", "crouch" to "웅크리기")
+    val NAMES: List<String> = LABELS.keys.toList()
+    const val PREFIX = "wagyumon-pose-"
+
+    /** Shows [pose] (blank = standing) on [npc]; does nothing when it already shows it. */
+    fun set(npc: com.cobblemon.mod.common.entity.npc.NPCEntity, pose: String) {
+        val wanted = if (pose in NAMES) PREFIX + pose else null
+        val aspects = npc.variationAspects
+        val current = aspects.firstOrNull { it.startsWith(PREFIX) }
+        if (current == wanted && aspects.count { it.startsWith(PREFIX) } <= 1) return
+        aspects.removeIf { it.startsWith(PREFIX) }
+        if (wanted != null) aspects.add(wanted)
+        npc.updateAspects()
+    }
+}
+

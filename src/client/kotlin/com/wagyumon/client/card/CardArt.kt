@@ -38,6 +38,9 @@ class CardTheme(val base: Int, val stripes: IntArray, val line: Int, val bandTop
 class CardPartner(val pokemon: RenderablePokemon) {
     val state = FloatingState().also { it.currentAspects = pokemon.aspects }
     var failed = false
+    /** Measured model box for [CardArt.partner] fitHeight: (minX, maxX, top, bottom) in blocks at scale 1, or null. */
+    internal var bounds: FloatArray? = null
+    internal var boundsYaw = Float.NaN
 
     companion object {
         fun of(species: String, aspects: Collection<String>): CardPartner? {
@@ -433,7 +436,34 @@ object CardArt {
      * 파트너 포켓몬을 실제 크기로: 석상·엔티티 렌더러와 같은 방식(종 기본 크기, -1.501 올림)에
      * 플레이어와 같은 블록당 픽셀 [scale] 을 쓴다. ([x],[feet]) = 발 위치. 큰 포켓몬은 카드 밖으로 잘린다.
      */
-    fun partner(g: GuiGraphics, p: CardPartner, x: Float, feet: Float, scale: Float, ticks: Float, yaw: Float = -25f, color: Int = -1) {
+    /** Posed model box with the same transform as [partner] at scale 1: (minX, maxX, top, bottom), or null without cubes. */
+    private fun measure(model: com.cobblemon.mod.common.client.render.models.blockbench.PosableModel, yaw: Float, base: Float): FloatArray? {
+        val root = model.rootPart as? net.minecraft.client.model.geom.ModelPart ?: return null
+        val stack = com.mojang.blaze3d.vertex.PoseStack()
+        stack.scale(1f, 1f, -1f)
+        stack.mulPose(Axis.YP.rotationDegrees(yaw))
+        stack.scale(base, base, base)
+        stack.translate(0f, -1.501f, 0f)
+        var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var top = Float.MAX_VALUE; var bottom = -Float.MAX_VALUE
+        val point = org.joml.Vector3f()
+        root.visit(stack) { posed, _, _, cube ->
+            // Zero-thickness planes (whiskers, effects) are skipped so they do not stretch the box.
+            if (cube.maxX - cube.minX <= 0.01f || cube.maxY - cube.minY <= 0.01f || cube.maxZ - cube.minZ <= 0.01f) return@visit
+            for (cx in floatArrayOf(cube.minX, cube.maxX)) for (cy in floatArrayOf(cube.minY, cube.maxY)) for (cz in floatArrayOf(cube.minZ, cube.maxZ)) {
+                posed.pose().transformPosition(cx / 16f, cy / 16f, cz / 16f, point)
+                if (point.x < minX) minX = point.x; if (point.x > maxX) maxX = point.x
+                if (point.y < top) top = point.y; if (point.y > bottom) bottom = point.y
+            }
+        }
+        return if (top == Float.MAX_VALUE) null else floatArrayOf(minX, maxX, top, bottom)
+    }
+
+    /**
+     * [fitHeight] > 0: the model is measured (once) and scaled so its posed height is [fitHeight] blocks, its lowest point
+     * on [feet] and its middle on [x] (size comparison), instead of the model's own scale and foot origin.
+     */
+    fun partner(g: GuiGraphics, p: CardPartner, x: Float, feet: Float, scale: Float, ticks: Float, yaw: Float = -25f, color: Int = -1,
+        fitHeight: Float = 0f) {
         val stack = g.pose()
         stack.pushPose()
         try {
@@ -452,10 +482,23 @@ object CardArt {
             state.updatePartialTicks(ticks - ticks.toInt())
             model.applyAnimations(null, state, 0f, 0f, ticks, 0f, 0f)
 
-            stack.translate(x, feet, 100f)
-            stack.scale(scale, scale, -scale)
-            stack.mulPose(Axis.YP.rotationDegrees(yaw))
             val base = p.pokemon.species.getForm(p.pokemon.aspects).baseScale
+            var drawScale = scale
+            var drawX = x
+            var drawFeet = feet
+            if (fitHeight > 0f) {
+                val box = p.bounds?.takeIf { p.boundsYaw == yaw } ?: measure(model, yaw, base)?.also { p.bounds = it; p.boundsYaw = yaw }
+                if (box != null) {
+                    val height = box[3] - box[2]
+                    if (height > 0.01f) drawScale = scale * fitHeight / height
+                    // Screen y grows downward like the model's y: bottom (box[3]) lands on the line, middle on x.
+                    drawFeet = feet - box[3] * drawScale
+                    drawX = x - (box[0] + box[1]) / 2f * drawScale
+                }
+            }
+            stack.translate(drawX, drawFeet, 100f)
+            stack.scale(drawScale, drawScale, -drawScale)
+            stack.mulPose(Axis.YP.rotationDegrees(yaw))
             stack.scale(base, base, base)
             stack.translate(0f, -1.501f, 0f)
             Lighting.setupForEntityInInventory()

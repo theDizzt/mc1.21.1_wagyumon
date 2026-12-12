@@ -302,7 +302,17 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 rebuildWidgets()
             }
         }.toTypedArray())
-        if (kind == "player") return
+        if (kind == "player") {
+            // [20] Held pose of the player-shaped NPC.
+            val order = listOf("") + NpcPoses.NAMES
+            val current = a.get("npcPose")?.asString?.takeIf { it in order } ?: ""
+            buttons(Btn("자세: ${NpcPoses.LABELS[current] ?: "서 있기"}",
+                "누를 때마다 바뀝니다. 제자리에 서 있을 때(시간대 지점에 도착했을 때 포함)만 이 자세를 하고,\n" +
+                    "걷는 중·배틀 중에는 서 있습니다. 앉기는 반 블록·계단 위에 배치하면 자연스럽습니다.") {
+                a.addProperty("npcPose", order[(order.indexOf(current) + 1) % order.size]); rebuildWidgets()
+            })
+            return
+        }
         if (kind == "pokemon") {
             cells(Cell("포켓몬 종 (예: pikachu)", a, "model", 96), Cell("aspects (쉼표 구분, 예: shiny,alolan)", a, "modelAspects", 128))
         } else {
@@ -767,6 +777,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         })
         if (idle.isNotEmpty()) cells(Cell("대기 동작 간격 (5~600초)", b, "idleInterval", 4))
 
+        scheduleSection(b)
+
         section("경로 이동")
         val points = array(p, "points")
         val loop = (p.get("mode")?.asString ?: "loop") == "loop"
@@ -789,6 +801,43 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             }
         }
         buttons(Btn("+ 지점 추가 (${points.size()}/32)", active = points.size() < 32) { points.add(gson.toJsonTree(TrainerWaypoint())); rebuildWidgets() })
+    }
+
+    /** [20] Time-of-day spots: go to a spot at certain hours and hold a pose there. */
+    private fun scheduleSection(b: JsonObject) {
+        section("시간대별 행동")
+        note("§7게임 시각(0~23시)에 맞는 첫 항목의 지점으로 걸어가 그 자세로 머뭅니다. 맞는 항목이 없으면 평소 행동.")
+        note("§7좌표는 배치 지점 기준 상대값(가로 64·높이 16칸 이내). 끝 시각은 포함 안 함, 20→6 처럼 자정을 넘길 수 있음.")
+        val list = array(b, "schedule")
+        val order = listOf("") + NpcPoses.NAMES
+        for (i in 0 until list.size()) {
+            val e = list[i].asJsonObject
+            cells(Cell("${i + 1} · 메모", e, "label", 24), Cell("시작 시", e, "from", 2), Cell("끝 시", e, "to", 2)) {
+                list.remove(i); rebuildWidgets()
+            }
+            cells(Cell("X", e, "x", 12), Cell("Y", e, "y", 12), Cell("Z", e, "z", 12), Cell("방향 (빈칸: 그대로)", e, "yaw", 8))
+            val pose = e.get("pose")?.asString?.takeIf { it in order } ?: ""
+            val npc = view.npc
+            buttons(
+                Btn("자세: ${NpcPoses.LABELS[pose] ?: "기본 자세"}", "도착한 뒤 할 자세 (기본 자세 = 기본 탭의 NPC 자세)") {
+                    e.addProperty("pose", order[(order.indexOf(pose) + 1) % order.size]); rebuildWidgets()
+                },
+                Btn("지금 내 위치로", "내가 서 있는 곳·바라보는 방향을 이 항목의 지점으로 (NPC를 우클릭해 열었을 때)", npc != null && minecraft?.player != null) {
+                    val me = minecraft?.player
+                    val home = view.npc
+                    if (me != null && home != null) {
+                        fun r(v: Double) = Math.round(v * 2) / 2.0
+                        e.addProperty("x", r(me.x - home.x)); e.addProperty("y", r(me.y - home.y)); e.addProperty("z", r(me.z - home.z))
+                        e.addProperty("yaw", Math.round(net.minecraft.util.Mth.wrapDegrees(me.yRot)).toString())
+                        rebuildWidgets()
+                    }
+                },
+            )
+        }
+        buttons(Btn("+ 시간대 추가 (${list.size()}/8)", active = list.size() < 8) {
+            list.add(gson.toJsonTree(TrainerScheduleEntry(label = if (list.size() == 0) "낮" else "")))
+            rebuildWidgets()
+        })
     }
 
     private fun rewardTab() {

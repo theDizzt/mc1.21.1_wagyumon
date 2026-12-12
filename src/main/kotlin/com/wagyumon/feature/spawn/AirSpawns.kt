@@ -15,12 +15,19 @@ import kotlin.math.ceil
 internal object AirSpawns {
     private data class Pending(val region: String, val heights: IntRange)
     private val pending = WeakHashMap<SpawnablePosition, Pending>()
+    /** Air-spawned wild Pokémon and when they may pick their next flight target (server tick). Server thread only. */
+    private class Flyer(val region: String, val heights: IntRange, var next: Int = 0)
+    private val flyers = WeakHashMap<PokemonEntity, Flyer>()
     fun clear(position: SpawnablePosition) { pending.remove(position) }
     fun prepare(position: SpawnablePosition, region: String, heights: IntRange) {
         pending[position] = Pending(region, heights)
     }
     fun register() {
-        ServerLifecycleEvents.SERVER_STOPPED.register { pending.clear() }
+        ServerLifecycleEvents.SERVER_STOPPED.register { pending.clear(); flyers.clear() }
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register { server ->
+            if (server.tickCount % 10 == 0 && flyers.isNotEmpty()) runCatching { tickFlyers(server.tickCount) }
+                .onFailure { com.wagyumon.Wagyumon.LOGGER.warn("공중 포켓몬 이동 실패", it); flyers.clear() }
+        }
         CobblemonEvents.ENTITY_SPAWN.subscribe(Priority.LOWEST) { event ->
             val settings = pending.remove(event.spawnablePosition) ?: return@subscribe
             if (event.isCanceled) return@subscribe
@@ -52,8 +59,66 @@ internal object AirSpawns {
                 }
                 world.noCollision(entity, box)
             }
-            if (found) entity.setBehaviourFlag(com.cobblemon.mod.common.entity.pokemon.PokemonBehaviourFlag.FLYING, true)
+            if (found) {
+                entity.setBehaviourFlag(com.cobblemon.mod.common.entity.pokemon.PokemonBehaviourFlag.FLYING, true)
+                flyers[entity] = Flyer(region.id, settings.heights)
+            }
             else { entity.setPos(original); event.cancel() }
         }
+    }
+
+    /**
+     * Cobblemon's wander tasks only pick targets near the ground, so a Pokémon spawned higher up just hovers in place.
+     * Every few seconds an idle air-spawned wild Pokémon flies to a random clear spot within 10 blocks, at the region's
+     * air height above the ground there, inside its region. Stops for good once it is caught, battling or gone.
+     */
+    private fun tickFlyers(now: Int) {
+        val it = flyers.entries.iterator()
+        while (it.hasNext()) {
+            val (entity, flyer) = it.next()
+            if (entity.isRemoved || !entity.isAlive || entity.ownerUUID != null || !entity.pokemon.isWild()) { it.remove(); continue }
+            if (entity.isBattling || entity.isBusy || now < flyer.next) continue
+            if (!entity.navigation.isDone) continue
+            flyer.next = now + 60 + entity.random.nextInt(100)
+            val region = RegionModule.definitions().firstOrNull { r -> r.id == flyer.region } ?: continue
+            entity.setBehaviourFlag(com.cobblemon.mod.common.entity.pokemon.PokemonBehaviourFlag.FLYING, true)
+            val target = pickTarget(entity, region, flyer.heights) ?: continue
+            if (!entity.navigation.moveTo(target.x, target.y, target.z, 1.0)) {
+                // No path (open air can fail): fly straight when the line there is clear.
+                if (clearLine(entity, target)) entity.moveControl.setWantedPosition(target.x, target.y, target.z, 1.0)
+            }
+        }
+    }
+
+    private fun pickTarget(entity: PokemonEntity, region: com.wagyumon.feature.region.RegionDefinition, heights: IntRange): net.minecraft.world.phys.Vec3? {
+        val world = entity.level()
+        val dimension = world.dimension().location().toString()
+        repeat(6) {
+            val angle = entity.random.nextDouble() * Math.PI * 2
+            val distance = 3.0 + entity.random.nextDouble() * 7.0
+            val x = entity.x + Math.cos(angle) * distance
+            val z = entity.z + Math.sin(angle) * distance
+            val column = BlockPos.containing(x, entity.y, z)
+            if (!world.hasChunkAt(column)) return@repeat
+            val ground = world.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, column.x, column.z)
+            val y = ground + heights.first + entity.random.nextInt(heights.last - heights.first + 1)
+            if (!region.contains(dimension, x, y.toDouble(), z, net.minecraft.world.phys.AABB(x, y.toDouble(), z, x, y.toDouble(), z))) return@repeat
+            val box = entity.boundingBox.move(x - entity.x, y - entity.y, z - entity.z)
+            if (box.minY < world.minBuildHeight || box.maxY >= world.maxBuildHeight || !world.noCollision(entity, box.inflate(0.25))) return@repeat
+            if (!world.getFluidState(BlockPos.containing(x, y.toDouble(), z)).isEmpty) return@repeat
+            return net.minecraft.world.phys.Vec3(x, y.toDouble(), z)
+        }
+        return null
+    }
+
+    /** Samples the straight flight path for collisions (blocks and entities). */
+    private fun clearLine(entity: PokemonEntity, target: net.minecraft.world.phys.Vec3): Boolean {
+        val world = entity.level()
+        for (i in 1..8) {
+            val t = i / 8.0
+            val box = entity.boundingBox.move((target.x - entity.x) * t, (target.y - entity.y) * t, (target.z - entity.z) * t)
+            if (!world.noCollision(entity, box)) return false
+        }
+        return true
     }
 }

@@ -39,6 +39,7 @@ object WagyumonClient : ClientModInitializer {
         com.wagyumon.client.trainer.TrainerClient.register()
         com.wagyumon.client.trainer.TrainerEditorClient.register()
         com.wagyumon.client.trainer.TrainerModelClient.register()
+        com.wagyumon.client.editor.UiSounds.register()
         com.wagyumon.client.trainer.TrainerSkinTextures.register()
         com.wagyumon.client.trainer.TrainerPresetClient.register()
         com.wagyumon.client.trainer.TrainerPartyDrawClient.register()

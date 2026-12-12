@@ -166,7 +166,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     }
 
     private fun select(row: DexRow) {
-        if (state.selectedId != row.entry.id) { yaw = -35f; formsKey = null }
+        if (state.selectedId != row.entry.id) { yaw = -35f; formsKey = null; com.wagyumon.client.editor.UiSounds.select() }
         state.selectedId = row.entry.id
         val r = shown.indexOf(row) / COLUMNS
         if (r < state.scroll) state.scroll = r
@@ -175,6 +175,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
 
     private fun openDetail() {
         val row = selected ?: return
+        com.wagyumon.client.editor.UiSounds.page()
         minecraft?.setScreen(DexDetailScreen(this, shown, shown.indexOf(row), currentForm(row)?.displayForm))
     }
 

@@ -25,7 +25,21 @@ data class TrainerBehavior(
     var reengageSeconds: Int = 60, var lookAtPlayers: Boolean = true,
     /** [20] 대기 동작: 서 있을 때 [idleInterval]초마다 이 동작을 재생 (빈칸: 없음). NpcAnimations.NAMES 중 하나. */
     var idleAnimation: String = "", var idleInterval: Int = 20,
+    /** [20] 시간대별 행동: 게임 시각에 맞는 첫 항목의 지점으로 가서 그 자세로 머문다 (없으면 평소 행동). */
+    var schedule: List<TrainerScheduleEntry> = emptyList(),
 )
+/**
+ * [20] 시간대 항목. [from]~[to] 시 (0~23, [to] 미포함, from > to 면 자정을 넘김. 예: 20→6 = 밤).
+ * [x]/[y]/[z]: 배치 지점 기준 상대 좌표. [yaw]: 도착 후 바라볼 방향 -180~180 (빈칸: 그대로). [pose]: NpcPoses (빈칸: 기본 자세).
+ */
+data class TrainerScheduleEntry(
+    var label: String = "", var from: Int = 8, var to: Int = 18,
+    var x: Double = 0.0, var y: Double = 0.0, var z: Double = 0.0,
+    var yaw: String = "", var pose: String = "",
+) {
+    fun facing(): Float? = yaw.trim().toFloatOrNull()
+    fun covers(hour: Int): Boolean = if (from <= to) hour in from until to else hour >= from || hour < to
+}
 /**
  * [01] NPC 외형·물리. 무적은 항상 켜져 있다 (트레이너가 쓰러져 사라지지 않게).
  * [scale]: 모델과 히트박스 크기 배율 (어린이 크기는 0.6 정도). [hitboxWidth]/[hitboxHeight]: 0 이면 NPC 클래스 기본 (× scale).
@@ -46,6 +60,8 @@ data class TrainerAppearance(
     var modelAspects: String = "",
     /** [20] 포켓몬 모델 NPC가 서 있을 때 자세: stand · sleep · hover · fly · swim · float. */
     var pose: String = "stand",
+    /** [20] 플레이어형 NPC의 유지 자세 (NpcPoses, 빈칸: 서 있기). 제자리 행동일 때만, 배틀 중에는 서 있음. */
+    var npcPose: String = "",
 ) {
     /** [model] with the default namespace (cobblemon for Pokémon, minecraft for mobs). */
     fun modelId(): String = when {
@@ -216,12 +232,23 @@ object TrainerConfig {
                 require(size.isFinite() && (size == 0.0 || size in 0.2..TrainerAppearance.MAX_HITBOX)) { "${t.id}: 히트박스 폭·높이는 0(기본) 또는 0.2~${TrainerAppearance.MAX_HITBOX}" }
             require((look.hitboxWidth == 0.0) == (look.hitboxHeight == 0.0)) { "${t.id}: 히트박스는 폭과 높이를 함께 지정하거나 둘 다 0(기본)" }
             TrainerAppearance.checkModel(look, t.id)
+            require(look.npcPose.isEmpty() || look.npcPose in NpcPoses.NAMES) { "${t.id}: NPC 자세는 ${NpcPoses.NAMES.joinToString("/")} 또는 빈칸" }
             val b = requireNotNull(t.behavior) { "${t.id}: behavior가 비었습니다." }
             require(b.wanderRadius.isFinite() && b.wanderRadius in 2.0..16.0) { "${t.id}: 배회 반경은 2~16블록" }
             require(b.sightRange in 2..16) { "${t.id}: 감지 거리는 2~16블록" }
             require(b.reengageSeconds in 0..3600) { "${t.id}: 재감지 대기는 0~3600초" }
             require(b.idleAnimation.isEmpty() || b.idleAnimation in NpcAnimations.NAMES) { "${t.id}: 대기 동작은 ${NpcAnimations.NAMES.joinToString("/")} 또는 빈칸" }
             require(b.idleInterval in 5..600) { "${t.id}: 대기 동작 간격은 5~600초" }
+            require(b.schedule.size <= 8) { "${t.id}: 시간대 항목은 8개까지" }
+            b.schedule.forEachIndexed { i, e ->
+                val at = "${t.id}: 시간대 ${i + 1}"
+                require(e.from in 0..23 && e.to in 0..23 && e.from != e.to) { "$at: 시각은 0~23시, 시작과 끝이 달라야 합니다" }
+                require(listOf(e.x, e.y, e.z).all { it.isFinite() } && kotlin.math.abs(e.x) <= 64 && kotlin.math.abs(e.z) <= 64 && kotlin.math.abs(e.y) <= 16) {
+                    "$at: 좌표는 배치 지점에서 가로 64칸, 높이 16칸 이내 (상대 좌표)" }
+                require(e.yaw.isBlank() || e.facing()?.let { it.isFinite() && it in -180f..180f } == true) { "$at: 방향은 -180~180 또는 빈칸" }
+                require(e.pose.isEmpty() || e.pose in NpcPoses.NAMES) { "$at: 자세는 ${NpcPoses.NAMES.joinToString("/")} 또는 빈칸" }
+                require(e.label.length <= 24) { "$at: 메모는 24자까지" }
+            }
             require(t.portrait.isEmpty() || t.portrait.matches(TrainerPortraits.ID)) { "${t.id}: 초상화 ID는 소문자·숫자·_·- 1~48자 (portraits/<ID>.png)" }
             (t.dialogue + t.clearedDialogue + t.variants.flatMap { it.dialogue }).forEach { line ->
                 DialogueLines.problem(line)?.let { throw IllegalArgumentException("${t.id}: $it") }

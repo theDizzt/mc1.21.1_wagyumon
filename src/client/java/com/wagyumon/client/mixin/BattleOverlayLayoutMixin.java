@@ -56,7 +56,8 @@ public abstract class BattleOverlayLayoutMixin {
             ClientBallDisplay ballState, int maxHealth, float health, boolean isSelected, boolean isHovered,
             boolean isCompact, MutableComponent actorDisplayName, boolean isFlatHealth, PokedexEntryProgress dexState,
             Operation<Void> original,
-            @Local(argsOnly = true, ordinal = 0) boolean left, @Local(ordinal = 0) Pokemon truePokemon) {
+            @Local(argsOnly = true, ordinal = 0) boolean left, @Local(argsOnly = true, ordinal = 0) int rank,
+            @Local(ordinal = 0) Pokemon truePokemon) {
         float tileY = left ? BattleHud.playerTileY(y, isCompact) : y;
         BattleHud.drawTileBack(graphics, x, tileY, isCompact, reversed, left, opacity);
         wagyumon$custom = true;
@@ -68,7 +69,8 @@ public abstract class BattleOverlayLayoutMixin {
             wagyumon$custom = false;
         }
         BattleHud.drawTileFront(graphics, x, tileY, isCompact, reversed, left, level, displayName, gender, status,
-                maxHealth, health, isFlatHealth, dexState, left ? truePokemon : null, opacity);
+                maxHealth, health, isFlatHealth, dexState, left ? truePokemon : null, opacity,
+                com.wagyumon.client.battle.BattleStatStages.of(left, rank));
     }
 
     @WrapOperation(method = "drawBattleTile", remap = false, at = @At(value = "INVOKE", target = BLITK, remap = false))
