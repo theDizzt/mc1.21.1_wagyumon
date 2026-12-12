@@ -66,7 +66,7 @@ object TrainerChoices {
     /** 선택 화면을 연다. 클라이언트에 모드가 없으면 false. [at] = NPC 위치 (거리 검사). */
     fun open(player: ServerPlayer, speaker: String, question: String, options: List<String>, at: Vec3, onPick: (Int) -> Unit): Boolean {
         val token = UUID.randomUUID()
-        val text = question.replace("{player}", player.gameProfile.name)
+        val text = question.replace("{player}", com.wagyumon.feature.nickname.NicknameModule.shortName(player))
         pending[player.uuid] = Pending(token, player.level().dimension().location(), at, System.currentTimeMillis() + TIMEOUT_MILLIS, options.size, onPick)
         if (!WagyumonNetwork.send(player, TrainerChoicePayload(token, speaker.take(64), text.take(512), options))) {
             pending.remove(player.uuid); return false

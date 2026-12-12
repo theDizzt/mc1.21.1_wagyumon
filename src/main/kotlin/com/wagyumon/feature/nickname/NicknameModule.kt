@@ -68,6 +68,18 @@ object NicknameModule : WagyumonModule {
     override fun onReload() { Wagyumon.server?.playerList?.players?.forEach { player -> runCatching { initialize(player) }.onFailure { failure(player, it) } } }
     override fun onDisabled() { pending.clear(); Wagyumon.server?.playerList?.players?.forEach(::refresh) }
 
+    /**
+     * 화면·메시지에 보일 플레이어 이름: `닉네임#태그`. 닉네임이 없거나 모듈이 꺼져 있으면 계정 이름.
+     * 명령어 인자·서버 명령의 {player}·로그에는 계정 이름(gameProfile.name)을 그대로 쓴다.
+     */
+    fun label(player: ServerPlayer): String = entry(player)?.display() ?: player.gameProfile.name
+
+    /** NPC 대사의 {player}: 태그 없는 닉네임 (없으면 계정 이름). */
+    fun shortName(player: ServerPlayer): String = entry(player)?.name ?: player.gameProfile.name
+
+    private fun entry(player: ServerPlayer) =
+        if (ModuleManager.isEnabled(this)) NicknameRegistry.get(player.uuid)?.takeIf { it.name.isNotEmpty() } else null
+
     /** 저장된 닉네임을 플레이어 이름표에 반영한다 (관리자 편집 후에도 호출). */
     fun refresh(player: ServerPlayer) {
         val current = player.customName

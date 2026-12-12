@@ -70,7 +70,7 @@ object PokemonEditor {
 
     /** 편집 화면을 연다. 관리자 클라이언트에 Wagyumon 이 없으면 false. */
     fun open(admin: ServerPlayer, target: ServerPlayer): Boolean =
-        WagyumonNetwork.send(admin, EditorOpenPayload(target.uuid, target.gameProfile.name, CobblemonBridge.pc(target).boxes.size, entries(target)))
+        WagyumonNetwork.send(admin, EditorOpenPayload(target.uuid, com.wagyumon.feature.nickname.NicknameModule.label(target), CobblemonBridge.pc(target).boxes.size, entries(target)))
 
     private fun entries(target: ServerPlayer): List<EditorEntry> {
         val list = ArrayList<EditorEntry>()
@@ -156,7 +156,7 @@ object PokemonEditor {
             return
         }
         if (BattleRegistry.getBattleByParticipatingPlayer(target) != null) {
-            sendDetail(admin, payload.target, payload.pokemon, "${target.gameProfile.name} 님이 배틀 중이라 수정할 수 없습니다.", false)
+            sendDetail(admin, payload.target, payload.pokemon, "${com.wagyumon.feature.nickname.NicknameModule.label(target)} 님이 배틀 중이라 수정할 수 없습니다.", false)
             return
         }
         val pokemon = find(target, payload.pokemon)
@@ -190,7 +190,7 @@ object PokemonEditor {
     private fun handleAdd(admin: ServerPlayer, payload: EditorAddPayload) {
         fun fail(message: String) { WagyumonNetwork.send(admin, EditorDetailPayload(payload.target, ADD_RESULT, null, null, message, false)) }
         val target = admin.server.playerList.getPlayer(payload.target) ?: return fail("대상 플레이어가 접속 중이 아닙니다.")
-        if (BattleRegistry.getBattleByParticipatingPlayer(target) != null) return fail("${target.gameProfile.name} 님이 배틀 중이라 추가할 수 없습니다.")
+        if (BattleRegistry.getBattleByParticipatingPlayer(target) != null) return fail("${com.wagyumon.feature.nickname.NicknameModule.label(target)} 님이 배틀 중이라 추가할 수 없습니다.")
         val speciesId = id(payload.species) ?: return fail("잘못된 종 ID입니다.")
         val species = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByIdentifier(speciesId) ?: return fail("없는 종: ${payload.species}")
         if (!com.wagyumon.feature.species.HoehwaDex.allows(speciesId)) return fail("회화 본토·비경 도감에 없는 포켓몬은 추가할 수 없습니다.")

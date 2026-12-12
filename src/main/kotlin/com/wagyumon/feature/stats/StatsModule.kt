@@ -142,8 +142,8 @@ object StatsModule : WagyumonModule {
         rows += "직접 포획 종류는 과거 기록·교환·진화 제외"
         rows += "도감은 기존 Cobblemon 기록 기준 · 폼은 같은 종으로 집계"
         val viewer = source.player
-        if (viewer != null && WagyumonNetwork.send(viewer, StatsPayload(target.gameProfile.name, rows))) return 1
-        Messages.success(source, "${target.gameProfile.name} 님의 기록")
+        if (viewer != null && WagyumonNetwork.send(viewer, StatsPayload(com.wagyumon.feature.nickname.NicknameModule.label(target), rows))) return 1
+        Messages.success(source, "${com.wagyumon.feature.nickname.NicknameModule.label(target)} 님의 기록")
         rows.forEach { Messages.success(source, it) }
         return 1
     }

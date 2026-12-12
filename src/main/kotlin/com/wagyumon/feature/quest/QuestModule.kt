@@ -246,7 +246,7 @@ object QuestModule : WagyumonModule {
     fun onNpcInteract(player: ServerPlayer, npcId: String, speaker: String): Boolean {
         if (!active() || quests.isEmpty()) return false
         val record = record(player)
-        fun say(text: String) = player.sendSystemMessage(Component.literal("$speaker: ${text.replace("{player}", player.gameProfile.name)}"))
+        fun say(text: String) = player.sendSystemMessage(Component.literal("$speaker: ${text.replace("{player}", com.wagyumon.feature.nickname.NicknameModule.shortName(player))}"))
         quests.values.firstOrNull { it.reportNpc() == npcId && QuestRules.ready(it, record) }?.let { q ->
             val problem = complete(player, q.id)
             if (problem != null) { tell(player, problem); return true }
@@ -367,14 +367,14 @@ object QuestModule : WagyumonModule {
                 .executes { ctx ->
                     val target = EntityArgument.getPlayer(ctx, "player")
                     val stage = PlayerDataStore[target].stats[storyKey] ?: 0L
-                    ctx.source.sendSuccess({ Component.literal("${target.gameProfile.name}: 스토리 단계 $stage") }, false); 1
+                    ctx.source.sendSuccess({ Component.literal("${com.wagyumon.feature.nickname.NicknameModule.label(target)}: 스토리 단계 $stage") }, false); 1
                 }
                 .then(Commands.argument("stage", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, com.wagyumon.feature.trainer.TrainerEvents.MAX_STORY))
                     .executes { ctx ->
                         val target = EntityArgument.getPlayer(ctx, "player")
                         val stage = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "stage")
                         PlayerDataStore.edit(target) { it.stats[storyKey] = stage.toLong() }
-                        ctx.source.sendSuccess({ Component.literal("${target.gameProfile.name}: 스토리 단계를 $stage(으)로 설정했습니다.") }, true); 1
+                        ctx.source.sendSuccess({ Component.literal("${com.wagyumon.feature.nickname.NicknameModule.label(target)}: 스토리 단계를 $stage(으)로 설정했습니다.") }, true); 1
                     })))
         for (action in listOf("start", "complete", "reset")) {
             node.then(Commands.literal(action).requires(Permissions::isAdmin)
@@ -386,7 +386,7 @@ object QuestModule : WagyumonModule {
                         "complete" -> complete(target, id, force = true)
                         else -> if (quests[id] == null) "퀘스트가 없습니다: $id" else { reset(target, id); null }
                     }
-                    if (problem == null) { ctx.source.sendSuccess({ Component.literal("${target.gameProfile.name}: 퀘스트 $id $action 완료") }, true); 1 }
+                    if (problem == null) { ctx.source.sendSuccess({ Component.literal("${com.wagyumon.feature.nickname.NicknameModule.label(target)}: 퀘스트 $id $action 완료") }, true); 1 }
                     else { ctx.source.sendFailure(Component.literal(problem)); 0 }
                 })))
         }

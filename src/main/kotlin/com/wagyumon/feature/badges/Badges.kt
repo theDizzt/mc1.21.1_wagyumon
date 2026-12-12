@@ -67,7 +67,7 @@ object Badges {
         records.values.filter { it.id !in known }.takeLast(256).forEach { r ->
             entries += BadgeEntry(r.id, r.id, "현재 배지 설정에서 제외된 획득 기록입니다.", "minecraft:gold_nugget", 0xB89B56, r.earnedAt, r.source)
         }
-        check(WagyumonNetwork.send(viewer, BadgeView(owner.uuid, (owner.displayName?.string ?: owner.gameProfile.name).take(64), records.size, entries))) {
+        check(WagyumonNetwork.send(viewer, BadgeView(owner.uuid, com.wagyumon.feature.nickname.NicknameModule.label(owner).take(64), records.size, entries))) {
             "배지 화면을 표시하려면 클라이언트를 업데이트하세요."
         }
     }

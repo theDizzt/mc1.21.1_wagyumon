@@ -67,7 +67,7 @@ object WagyumonCommands {
                             return@executes 0
                         }
                         if (CobblemonBridge.givePokemon(player, pokemon)) {
-                            Messages.success(ctx.source, "${player.gameProfile.name} 에게 ${CobblemonBridge.displayName(pokemon)} (Lv.${pokemon.level}) 지급")
+                            Messages.success(ctx.source, "${com.wagyumon.feature.nickname.NicknameModule.label(player)} 에게 ${CobblemonBridge.displayName(pokemon)} (Lv.${pokemon.level}) 지급")
                             1
                         } else {
                             Messages.error(ctx.source, "파티와 PC 가 가득 찼습니다.")
@@ -78,7 +78,7 @@ object WagyumonCommands {
                 .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
                     val player = EntityArgument.getPlayer(ctx, "player")
                     val party = CobblemonBridge.party(player)
-                    Messages.success(ctx.source, "§e${player.gameProfile.name}§f 의 파티 (${party.occupied()}/6)")
+                    Messages.success(ctx.source, "§e${com.wagyumon.feature.nickname.NicknameModule.label(player)}§f 의 파티 (${party.occupied()}/6)")
                     party.forEachIndexed { index, pokemon ->
                         val shiny = if (pokemon.shiny) " §d✦" else ""
                         val hp = "${pokemon.currentHealth}/${pokemon.maxHealth}"
@@ -104,7 +104,7 @@ object WagyumonCommands {
                 .then(Commands.argument("player", EntityArgument.player()).executes { ctx ->
                     val player = EntityArgument.getPlayer(ctx, "player")
                     CobblemonBridge.healParty(player)
-                    Messages.success(ctx.source, "${player.gameProfile.name} 의 파티를 회복했습니다.")
+                    Messages.success(ctx.source, "${com.wagyumon.feature.nickname.NicknameModule.label(player)} 의 파티를 회복했습니다.")
                     1
                 }))
 

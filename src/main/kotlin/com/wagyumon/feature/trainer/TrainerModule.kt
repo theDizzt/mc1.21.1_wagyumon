@@ -349,7 +349,7 @@ object TrainerModule : WagyumonModule {
     private fun runAction(player: ServerPlayer, t: TrainerDefinition, action: NpcAction, resume: () -> Unit): Step {
         fun fail(message: String): Step { tell(player, message); return Step.STOP }
         when (action.type) {
-            "message" -> tell(player, "${display(t)}: ${action.value.replace("{player}", player.gameProfile.name)}")
+            "message" -> tell(player, "${display(t)}: ${speak(player, action.value)}")
             "item" -> giveItems(player, listOf(TrainerReward(action.id, action.count)))
             "command" -> runRewardCommands(player, t, listOf(action.value))
             "flag" -> PlayerDataStore.edit(player) { TrainerEvents.applyFlag(it.flags, action) }
@@ -458,7 +458,7 @@ object TrainerModule : WagyumonModule {
             if (eventsRan == 0) {
                 val lines = variant(player, t)?.dialogue?.takeIf { it.isNotEmpty() }
                     ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
-                lines.forEach { player.sendSystemMessage(Component.literal("${display(t)}: ${it.replace("{player}", player.gameProfile.name)}")) }
+                lines.forEach { player.sendSystemMessage(Component.literal("${display(t)}: ${speak(player, it)}")) }
             }
             return
         }
@@ -478,13 +478,16 @@ object TrainerModule : WagyumonModule {
         } + TrainerRewards.multiplier(t).let { if (it != 1.0) " ×${TrainerRewards.format(it)}" else "" }
         val lines = variant(player, t)?.dialogue?.takeIf { it.isNotEmpty() }
             ?: if (t.clearedDialogue.isNotEmpty() && cleared(player, t)) t.clearedDialogue else t.dialogue
-        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines,
-                status ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
+        if (!WagyumonNetwork.send(player, TrainerDialoguePayload(session.token, display(t), lines.map { speak(player, it).take(512) },
+                status?.let { speak(player, it).take(256) } ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
                     listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText +
                     listOfNotNull(prizeText(t))).joinToString(" · "), status == null))) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
     }
+    /** 대사·안내의 {player} 를 플레이어 닉네임(태그 없이, 없으면 계정 이름)으로 바꾼다. 명령어의 {player} 는 계정 이름 그대로. */
+    private fun speak(player: ServerPlayer, text: String): String =
+        text.replace("{player}", com.wagyumon.feature.nickname.NicknameModule.shortName(player))
     /** "상금 레벨×100P" / "상금 5,000P" (부적금화 2배는 배틀 결과에서). */
     private fun prizeText(t: TrainerDefinition): String? = when {
         t.prizeMoney > 0 -> "상금 ${com.wagyumon.feature.economy.MoneyRules.format(t.prizeMoney)}"
@@ -553,7 +556,7 @@ object TrainerModule : WagyumonModule {
                     matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t, com.wagyumon.feature.badges.BadgeCatalog.forTrainer(t.id))
                     com.wagyumon.feature.music.TrainerBattleMusic.start(player, result.battle.battleId, t.battleMusic)
                     dialogues.entries.removeIf { it.value.npc == npc.uuid }
-                    if (t.battleStartMessage.isNotEmpty()) tell(player, "${display(t)}: ${t.battleStartMessage}")
+                    if (t.battleStartMessage.isNotEmpty()) tell(player, "${display(t)}: ${speak(player, t.battleStartMessage)}")
                     if (t.events.any { it.trigger == "battle_start" }) runEvents(player, t, "battle_start")
                 }
                 is ErroredBattleStart -> { result.sendTo(player); tell(player, "배틀을 시작하지 못했습니다.") }
@@ -598,7 +601,7 @@ object TrainerModule : WagyumonModule {
         // Variant is chosen from the player's state before this result is recorded (same as the dialogue they saw).
         val variant = variant(player, t)
         if (!won) {
-            tell(player, "${display(t)}: ${variant?.loseMessage?.takeIf { it.isNotEmpty() } ?: t.loseMessage}")
+            tell(player, "${display(t)}: ${speak(player, variant?.loseMessage?.takeIf { it.isNotEmpty() } ?: t.loseMessage)}")
             runEvents(player, t, "lose"); return
         }
         com.wagyumon.feature.badges.Badges.award(player, match.badges, "trainer:${t.id}")
@@ -641,7 +644,7 @@ object TrainerModule : WagyumonModule {
         val givenTms = giveTms(player, t, tms)
         val winMessage = variant?.winMessage?.takeIf { it.isNotEmpty() }
             ?: if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage
-        tell(player, "${display(t)}: $winMessage")
+        tell(player, "${display(t)}: ${speak(player, winMessage)}")
         if (paid > 0) tell(player, "§e상금으로 ${com.wagyumon.feature.economy.MoneyRules.format(paid)}를 받았습니다.${if (amulet) " (부적금화 ×2)" else ""}")
         if (paidBonus > 0) tell(player, "§e보상으로 ${com.wagyumon.feature.economy.MoneyRules.format(paidBonus)}를 받았습니다.")
         if (gainedExp > 0) tell(player, "§b추가 트레이너 경험치 %,d를 얻었습니다.".format(gainedExp))

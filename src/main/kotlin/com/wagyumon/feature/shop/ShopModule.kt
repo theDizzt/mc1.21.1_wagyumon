@@ -231,7 +231,7 @@ object ShopModule : WagyumonModule {
     }
 
     private fun openCommand(source: CommandSourceStack, id: String, target: ServerPlayer): Int =
-        if (open(target, id)) { source.sendSuccess({ Component.literal("${target.gameProfile.name}에게 상점 $id 를 열었습니다.") }, true); 1 }
+        if (open(target, id)) { source.sendSuccess({ Component.literal("${com.wagyumon.feature.nickname.NicknameModule.label(target)}에게 상점 $id 를 열었습니다.") }, true); 1 }
         else { source.sendFailure(Component.literal("상점을 열 수 없습니다 (ID, 모듈 활성화, 클라이언트 버전을 확인하세요).")); 0 }
 
     internal fun replaceDefinitions(map: Map<String, ShopDefinition>) { definitions = map }

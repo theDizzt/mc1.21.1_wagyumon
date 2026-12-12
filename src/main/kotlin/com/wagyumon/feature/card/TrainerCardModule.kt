@@ -376,13 +376,13 @@ object TrainerCardModule : WagyumonModule {
                     .executes { ctx ->
                         val target = EntityArgument.getPlayer(ctx, "target")
                         val first = enterHallOfFame(target)
-                        Messages.success(ctx.source, "${target.gameProfile.name} 님을 전당에 등록했습니다." + if (first) " (첫 등록)" else "")
+                        Messages.success(ctx.source, "${com.wagyumon.feature.nickname.NicknameModule.label(target)} 님을 전당에 등록했습니다." + if (first) " (첫 등록)" else "")
                         1
                     }
                     .then(Commands.literal("clear").executes { ctx ->
                         val target = EntityArgument.getPlayer(ctx, "target")
                         PlayerDataStore.edit(target) { it.stats.remove(StatKeys.HALL_OF_FAME_FIRST); it.stats.remove(StatKeys.HALL_OF_FAME_COUNT) }
-                        Messages.success(ctx.source, "${target.gameProfile.name} 님의 전당 기록을 지웠습니다.")
+                        Messages.success(ctx.source, "${com.wagyumon.feature.nickname.NicknameModule.label(target)} 님의 전당 기록을 지웠습니다.")
                         1
                     }))))
     }

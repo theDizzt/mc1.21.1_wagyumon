@@ -22,7 +22,7 @@ object AnnouncerModule : WagyumonModule {
         }
         val message = Messages.format(
             template,
-            "player" to player.gameProfile.name,
+            "player" to com.wagyumon.feature.nickname.NicknameModule.label(player),
             "pokemon" to CobblemonBridge.displayName(pokemon),
             "level" to pokemon.level,
         )
