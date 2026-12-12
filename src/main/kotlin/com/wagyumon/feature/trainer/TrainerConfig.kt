@@ -24,6 +24,25 @@ data class TrainerBehavior(
     var engage: Boolean = false, var sightRange: Int = 8, var approach: Boolean = true,
     var reengageSeconds: Int = 60, var lookAtPlayers: Boolean = true,
 )
+/**
+ * [01] NPC 외형·물리. 무적은 항상 켜져 있다 (트레이너가 쓰러져 사라지지 않게).
+ * [scale]: 모델과 히트박스 크기 배율 (어린이 크기는 0.6 정도). [hitboxWidth]/[hitboxHeight]: 0 이면 NPC 클래스 기본 (× scale).
+ */
+data class TrainerAppearance(
+    var nameTag: Boolean = true,
+    var scale: Double = 1.0,
+    var hitboxWidth: Double = 0.0,
+    var hitboxHeight: Double = 0.0,
+    /** false: 플레이어·몹이 밀어도 움직이지 않음 (밀림 방지). */
+    var pushable: Boolean = false,
+) {
+    companion object {
+        const val MIN_SCALE = 0.3
+        const val MAX_SCALE = 3.0
+        const val CHILD_SCALE = 0.6
+        const val MAX_HITBOX = 4.0
+    }
+}
 data class TrainerDefinition(
     var id: String = "route_01", var name: String = "초보 트레이너", var npcClass: String = "cobblemon:standard",
     var skinPlayer: String = "", var skill: Int = 2,
@@ -91,6 +110,8 @@ data class TrainerDefinition(
     /** [11] 첫 승리 / 반복 승리 포켓몬 (속성 문자열 또는 `@sample:<ID>`, 배율 미적용). 파티가 차면 PC, 둘 다 차면 안내. */
     var rewardPokemon: List<String> = emptyList(),
     var repeatRewardPokemon: List<String> = emptyList(),
+    /** [01] 이름표·크기·히트박스·밀림. */
+    var appearance: TrainerAppearance = TrainerAppearance(),
 ) {
     companion object {
         val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day")
@@ -150,6 +171,13 @@ object TrainerConfig {
             require(t.clearedDialogue.size <= 12 && t.clearedDialogue.all { it.length <= 512 }) { "${t.id}: 클리어 후 대사는 최대 12줄, 줄당 512자" }
             require(listOf(t.battleStartMessage, t.rematchWinMessage, t.doneMessage).all { it.length <= 512 }) { "${t.id}: 대사는 최대 512자" }
             require(t.waitMessage.length <= 200) { "${t.id}: 대기 안내는 최대 200자" }
+            val look = requireNotNull(t.appearance) { "${t.id}: appearance가 비었습니다." }
+            require(look.scale.isFinite() && look.scale in TrainerAppearance.MIN_SCALE..TrainerAppearance.MAX_SCALE) {
+                "${t.id}: 크기 배율은 ${TrainerAppearance.MIN_SCALE}~${TrainerAppearance.MAX_SCALE}"
+            }
+            for (size in listOf(look.hitboxWidth, look.hitboxHeight))
+                require(size.isFinite() && (size == 0.0 || size in 0.2..TrainerAppearance.MAX_HITBOX)) { "${t.id}: 히트박스 폭·높이는 0(기본) 또는 0.2~${TrainerAppearance.MAX_HITBOX}" }
+            require((look.hitboxWidth == 0.0) == (look.hitboxHeight == 0.0)) { "${t.id}: 히트박스는 폭과 높이를 함께 지정하거나 둘 다 0(기본)" }
             val b = requireNotNull(t.behavior) { "${t.id}: behavior가 비었습니다." }
             require(b.wanderRadius.isFinite() && b.wanderRadius in 2.0..16.0) { "${t.id}: 배회 반경은 2~16블록" }
             require(b.sightRange in 2..16) { "${t.id}: 감지 거리는 2~16블록" }

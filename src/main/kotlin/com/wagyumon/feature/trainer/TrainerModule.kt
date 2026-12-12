@@ -151,9 +151,19 @@ object TrainerModule : WagyumonModule {
         if (npc.isRemoved || busy(npc)) return
         try {
             TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
+            applyAppearance(npc, t)
             applySkin(npc, t)
             if (active()) TrainerPatrol.configure(npc, t.patrol, moves(t)) else TrainerPatrol.freeze(npc)
         } catch (e: Exception) { TrainerPatrol.freeze(npc); Wagyumon.LOGGER.error("트레이너 {} 적용 실패", t.id, e) }
+    }
+    private fun applyAppearance(npc: NPCEntity, t: TrainerDefinition) {
+        val a = t.appearance
+        TrainerNpcAccess.appearance(npc, a.nameTag, a.scale.toFloat(), a.hitboxWidth.toFloat(), a.hitboxHeight.toFloat())
+    }
+    /** [01] 밀림 방지: Entity.push 를 막을 트레이너 NPC인가 (EntityPushMixin). */
+    @JvmStatic fun immovable(npc: NPCEntity): Boolean {
+        val id = trainerId(npc) ?: return false
+        return definitions[id]?.appearance?.pushable == false
     }
     /**
      * Skin priority: file skin (`skinFile`) > Minecraft player skin (`skinPlayer`) > NPC class default.
@@ -771,7 +781,7 @@ object TrainerModule : WagyumonModule {
         com.wagyumon.feature.music.TrainerBattleMusic.leave(player)
         dialogues.remove(player.uuid); lastOpen.remove(player.uuid)
         matches.entries.removeIf { it.value.player == player.uuid }
-        TrainerChoices.leave(player)
+        TrainerChoices.leave(player); selected.remove(player.uuid)
     }
     override fun onDisabled() {
         com.wagyumon.feature.music.TrainerBattleMusic.clear(Wagyumon.server)
@@ -783,6 +793,58 @@ object TrainerModule : WagyumonModule {
         npcs.values.toList().filterNot { it.isRemoved }.forEach(TrainerPatrol::freeze)
         TrainerPatrol.clear(); TrainerChoices.clear()
         dialogues.clear(); lastOpen.clear(); matches.clear(); npcs.clear(); approaching.clear(); engaged.clear(); appliedSkins.clear(); refreshAfterBattle.clear(); definitions = emptyMap(); authorizedStart = null
+    }
+    /** [01] Admin → selected trainer NPC (spawn or /wm trainer select). */
+    private val selected = HashMap<UUID, UUID>()
+    private fun lookedAt(player: ServerPlayer): NPCEntity? {
+        val eye = player.eyePosition; val end = eye.add(player.lookAngle.scale(8.0))
+        return npcs.values.filter { it.level() == player.level() && !it.isRemoved }
+            .mapNotNull { candidate -> candidate.boundingBox.inflate(0.2).clip(eye, end).orElse(null)?.let { candidate to eye.distanceToSqr(it) } }
+            .minByOrNull { it.second }?.first?.takeIf { player.hasLineOfSight(it) }
+    }
+    /** The NPC this admin works on: the one they look at, else the last selected one. */
+    private fun target(source: CommandSourceStack, player: ServerPlayer): NPCEntity? {
+        val npc = lookedAt(player) ?: selected[player.uuid]?.let { npcs[it] }?.takeIf { !it.isRemoved }
+        when {
+            npc == null -> source.sendFailure(Component.literal("트레이너를 바라보거나 /wm trainer select 로 먼저 선택하세요."))
+            busy(npc) -> { source.sendFailure(Component.literal("배틀 중인 트레이너는 옮길 수 없습니다.")); return null }
+        }
+        if (npc != null) selected[player.uuid] = npc.uuid
+        return npc
+    }
+    private fun placement(npc: NPCEntity): String {
+        val name = definitions[trainerId(npc)]?.let(::display) ?: "?"
+        val (home, yaw) = TrainerPatrol.home(npc) ?: (npc.position() to null)
+        return "%s (%s) · 배치 %.1f %.1f %.1f · 방향 %s".format(java.util.Locale.ROOT, name, trainerId(npc),
+            home.x, home.y, home.z, yaw?.let { "%.0f°".format(java.util.Locale.ROOT, it) } ?: "지정 안 함")
+    }
+    /** Move the selected NPC to [pos] (and its placement point); facing [yaw] or keep the current one. */
+    private fun move(source: CommandSourceStack, player: ServerPlayer, pos: net.minecraft.world.phys.Vec3, yaw: Float?): Int {
+        val npc = target(source, player) ?: return 0
+        if (npc.level() != player.level()) { source.sendFailure(Component.literal("같은 차원에서만 옮길 수 있습니다.")); return 0 }
+        val facing = yaw ?: TrainerPatrol.home(npc)?.second ?: npc.yRot
+        TrainerPatrol.stop(npc)
+        npc.teleportTo(pos.x, pos.y, pos.z)
+        TrainerPatrol.face(npc, facing)
+        TrainerPatrol.setHome(npc, pos, facing)
+        dialogues.entries.removeIf { it.value.npc == npc.uuid }; approaching.remove(npc.uuid)
+        apply(npc)
+        source.sendSuccess({ Component.literal("옮겼습니다: ${placement(npc)}") }, true)
+        return 1
+    }
+    /** Placement facing: [yaw], or toward the admin when omitted. */
+    private fun face(source: CommandSourceStack, player: ServerPlayer, yaw: Float?): Int {
+        val npc = target(source, player) ?: return 0
+        val facing = yaw ?: run {
+            val dx = player.x - npc.x; val dz = player.z - npc.z
+            (Math.toDegrees(kotlin.math.atan2(dz, dx)) - 90.0).toFloat()
+        }
+        val home = TrainerPatrol.home(npc)?.first ?: npc.position()
+        TrainerPatrol.face(npc, facing)
+        TrainerPatrol.setHome(npc, home, net.minecraft.util.Mth.wrapDegrees(facing))
+        apply(npc)
+        source.sendSuccess({ Component.literal("방향을 정했습니다: ${placement(npc)}") }, true)
+        return 1
     }
     private fun tell(player: ServerPlayer, message: String) { player.sendSystemMessage(Component.literal("[트레이너] $message")) }
 
@@ -819,18 +881,41 @@ object TrainerModule : WagyumonModule {
                         npc.addTag(TAG + t.id)
                         npc.moveTo(player.x, player.y, player.z, player.yRot + 180f, 0f)
                         TrainerNpcAccess.configure(npc, t.npcClass, label(t), t.skill)
+                        applyAppearance(npc, t)
                         if (player.serverLevel().addFreshEntity(npc)) {
-                            ctx.source.sendSuccess({ Component.literal("${display(t)} 배치 완료. 현재 위치에 저장됩니다.") }, true); 1
+                            selected[player.uuid] = npc.uuid
+                            ctx.source.sendSuccess({ Component.literal("${display(t)} 배치 완료. 현재 위치에 저장됩니다. (선택됨: /wm trainer move·face 로 조정)") }, true); 1
                         } else { ctx.source.sendFailure(Component.literal("NPC를 배치하지 못했습니다.")); 0 }
                     }
                 }))
+            // [01] Placement: select a placed NPC (look at it), then move it / set its facing.
+            .then(Commands.literal("select").executes { ctx ->
+                val player = ctx.source.playerOrException
+                val npc = lookedAt(player)
+                if (npc == null) { ctx.source.sendFailure(Component.literal("8블록 안의 트레이너를 바라보세요.")); 0 }
+                else { selected[player.uuid] = npc.uuid; ctx.source.sendSuccess({ Component.literal("선택: ${placement(npc)}") }, false); 1 }
+            })
+            .then(Commands.literal("move")
+                .executes { ctx -> val p = ctx.source.playerOrException; move(ctx.source, p, p.position(), p.yRot) }
+                .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.Vec3Argument.vec3())
+                    .executes { ctx ->
+                        val p = ctx.source.playerOrException
+                        move(ctx.source, p, net.minecraft.commands.arguments.coordinates.Vec3Argument.getVec3(ctx, "pos"), null)
+                    }
+                    .then(Commands.argument("yaw", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(-180f, 360f)).executes { ctx ->
+                        val p = ctx.source.playerOrException
+                        move(ctx.source, p, net.minecraft.commands.arguments.coordinates.Vec3Argument.getVec3(ctx, "pos"),
+                            com.mojang.brigadier.arguments.FloatArgumentType.getFloat(ctx, "yaw"))
+                    })))
+            .then(Commands.literal("face")
+                .executes { ctx -> face(ctx.source, ctx.source.playerOrException, null) }
+                .then(Commands.argument("yaw", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(-180f, 360f)).executes { ctx ->
+                    face(ctx.source, ctx.source.playerOrException, com.mojang.brigadier.arguments.FloatArgumentType.getFloat(ctx, "yaw"))
+                }))
             .then(Commands.literal("remove").executes { ctx ->
                 val player = ctx.source.playerOrException
-                val eye = player.eyePosition; val end = eye.add(player.lookAngle.scale(8.0))
-                val npc = npcs.values.filter { it.level() == player.level() && !it.isRemoved }
-                    .mapNotNull { candidate -> candidate.boundingBox.inflate(0.2).clip(eye, end).orElse(null)?.let { candidate to eye.distanceToSqr(it) } }
-                    .minByOrNull { it.second }?.first
-                if (npc == null || !player.hasLineOfSight(npc)) { ctx.source.sendFailure(Component.literal("8블록 안의 트레이너를 바라보세요.")); 0 }
+                val npc = lookedAt(player)
+                if (npc == null) { ctx.source.sendFailure(Component.literal("8블록 안의 트레이너를 바라보세요.")); 0 }
                 else if (busy(npc)) { ctx.source.sendFailure(Component.literal("배틀 중인 트레이너는 제거할 수 없습니다.")); 0 }
                 else { npc.discard(); ctx.source.sendSuccess({ Component.literal("바라보던 트레이너를 제거했습니다.") }, true); 1 }
             }))

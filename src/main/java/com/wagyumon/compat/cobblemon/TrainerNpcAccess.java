@@ -5,6 +5,7 @@ import com.cobblemon.mod.common.api.npc.configuration.NPCBattleConfiguration;
 import com.cobblemon.mod.common.api.npc.configuration.interaction.NoneNPCInteractionConfiguration;
 import com.cobblemon.mod.common.entity.npc.NPCEntity;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.resources.ResourceLocation;
 
 /** Explicit boxed setters distinguish Cobblemon's per-NPC overrides from vanilla Entity flags. */
@@ -35,6 +36,14 @@ public final class TrainerNpcAccess {
         battle.setSimultaneousBattles(false);
         battle.setHealAfterwards(false);
         npc.setBattle(battle);
+    }
+    /** [01] Name tag, model/hitbox scale and an explicit hitbox (width/height 0: the NPC class default). */
+    public static void appearance(NPCEntity npc, boolean nameTag, float scale, float width, float height) {
+        npc.setCustomNameVisible(nameTag);
+        npc.setHideNameTag(!nameTag);
+        npc.setRenderScale(scale);
+        npc.setHitbox(width > 0 && height > 0 ? EntityDimensions.scalable(width, height) : null);
+        npc.setHitboxScale(scale); // refreshes dimensions after the hitbox change
     }
     public static void setPatrolling(NPCEntity npc, boolean enabled) {
         npc.setMovable(Boolean.valueOf(enabled));

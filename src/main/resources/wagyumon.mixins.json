@@ -10,6 +10,7 @@
     "BattleRegistryAccessor",
     "PlayerListSaveInvoker",
     "PlayerNicknameMixin",
+    "TrainerPushMixin",
     "PlayerNicknameTabMixin",
     "BattleActorNicknameMixin",
     "FormGenderAccessor",

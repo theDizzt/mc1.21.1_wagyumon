@@ -83,6 +83,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         ?: gson.toJsonTree(TrainerBattleRules()).asJsonObject.also { draft.add("rules", it) }
     private fun behavior(): JsonObject = draft.getAsJsonObject("behavior")
         ?: gson.toJsonTree(TrainerBehavior()).asJsonObject.also { draft.add("behavior", it) }
+    private fun appearance(): JsonObject = draft.getAsJsonObject("appearance")
+        ?: gson.toJsonTree(TrainerAppearance()).asJsonObject.also { draft.add("appearance", it) }
     private fun patrol(): JsonObject = draft.getAsJsonObject("patrol")
         ?: gson.toJsonTree(TrainerPatrolConfig()).asJsonObject.also { draft.add("patrol", it) }
     /** Older drafts (e.g. from a preset written before these fields) may lack a list: create it on demand. */
@@ -215,6 +217,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         button("닫기", left + panelW - 58, footer, 52) { onClose() }.active = true
         button(if (waiting) "대기 중…" else "저장", left + panelW - 114, footer, 52) { save() }
         button("불러오기", left + panelW - 184, footer, 66, "서버에 저장된 값으로 다시 불러옵니다") { request(view.originalId) }
+        button("JSON 붙여넣기", left + panelW - 270, footer, 84,
+            "클립보드의 JSON을 지금 초안에 덮어씁니다 (ID는 유지, 저장 전까지 반영 안 됨).\n" +
+            "트레이너 설정 전체·프리셋 파일·일부 항목만 담은 JSON 모두 됩니다.\n예: {\"dialogue\": [\"안녕!\"]} 는 대사만 바꿉니다.") { pasteJson() }
+        button("JSON 복사", left + panelW - 336, footer, 64, "지금 초안(저장하지 않은 변경 포함, ID 제외)을 JSON으로 클립보드에 복사합니다.") { copyJson() }
 
         if (content.finish() or list.finish()) rebuildWidgets()
     }
@@ -241,8 +247,35 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             })
         })
         text("스킨 플레이어 이름 (파일 스킨이 없을 때 사용, 빈칸: 기본)", draft, "skinPlayer", 16)
+        appearanceSection()
         section("배틀 음악")
         musicButton()
+    }
+
+    /** [01] 이름표·크기·히트박스·밀림 방지. 무적은 항상 켜져 있다. */
+    private fun appearanceSection() {
+        val a = appearance()
+        section("이름표·크기·물리")
+        val nameTag = flag(a, "nameTag")
+        val pushable = flag(a, "pushable")
+        buttons(
+            Btn(if (nameTag) "이름표: 보임" else "이름표: 숨김", "숨김: 머리 위 이름을 표시하지 않습니다 (대화창·채팅에는 이름이 나옵니다).") {
+                a.addProperty("nameTag", !nameTag); rebuildWidgets()
+            },
+            Btn(if (pushable) "밀림: 밀림" else "밀림: 밀리지 않음", "밀리지 않음: 플레이어나 몹이 부딪혀도 제자리를 지킵니다 (벽처럼 막음).\n경로 이동·배회·다가오기는 그대로 동작합니다.") {
+                a.addProperty("pushable", !pushable); rebuildWidgets()
+            },
+        )
+        cells(Cell("크기 배율 (${TrainerAppearance.MIN_SCALE}~${TrainerAppearance.MAX_SCALE}, 모델+히트박스)", a, "scale", 5),
+            Cell("히트박스 폭 (0: 기본)", a, "hitboxWidth", 5), Cell("히트박스 높이 (0: 기본)", a, "hitboxHeight", 5))
+        buttons(
+            Btn("어린이 크기 (×${TrainerAppearance.CHILD_SCALE})", "크기 배율을 ${TrainerAppearance.CHILD_SCALE}로 맞춥니다. 어린이 전용 모델이 아니라 같은 모델을 줄인 것입니다.") {
+                a.addProperty("scale", TrainerAppearance.CHILD_SCALE); rebuildWidgets()
+            },
+            Btn("기본 크기 (×1)") { a.addProperty("scale", 1.0); rebuildWidgets() },
+            Btn("히트박스 기본으로") { a.addProperty("hitboxWidth", 0.0); a.addProperty("hitboxHeight", 0.0); rebuildWidgets() },
+        )
+        note("§7히트박스를 지정하면 크기 배율이 곱해집니다 (폭·높이를 함께 지정). NPC는 항상 무적입니다.")
     }
 
     private fun musicButton() {
@@ -846,6 +879,38 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         view = view.copy(originalId = "")
         tab = 0; content.reset()
         message = "복제한 새 트레이너 초안입니다. 새 ID를 입력하고 저장하세요. (월드에 배치된 NPC는 복제되지 않습니다)"
+        rebuildWidgets()
+    }
+    /** [01] 복사: 초안 전체 (ID 제외, 다른 트레이너에 붙여넣기용). */
+    private fun copyJson() {
+        val copy = draft.deepCopy().apply { remove("id") }
+        minecraft!!.keyboardHandler.clipboard = gson.toJson(copy)
+        message = "초안을 JSON으로 복사했습니다 (ID 제외). 다른 트레이너에서 [JSON 붙여넣기]로 붙여 넣으세요."
+        rebuildWidgets()
+    }
+    /**
+     * [01] 붙여넣기: 클립보드 JSON 의 항목만 초안에 덮어쓴다 (없는 항목은 그대로, ID 는 유지).
+     * 프리셋 파일({schemaVersion,id,name,trainer})이면 그 trainer 를 쓴다. 서버는 저장할 때 다시 검증한다.
+     */
+    private fun pasteJson() {
+        message = try {
+            val text = minecraft!!.keyboardHandler.clipboard.trim()
+            require(text.isNotEmpty()) { "클립보드가 비어 있습니다." }
+            require(text.toByteArray(Charsets.UTF_8).size <= 28000) { "JSON이 너무 깁니다 (최대 28 KB)." }
+            val root = com.google.gson.JsonParser.parseString(text)
+            require(root.isJsonObject) { "트레이너 설정 JSON 객체가 아닙니다." }
+            val obj = root.asJsonObject.let { o -> if (o.has("trainer") && o.get("trainer").isJsonObject && o.has("schemaVersion")) o.getAsJsonObject("trainer") else o }
+            val known = gson.toJsonTree(TrainerDefinition()).asJsonObject.keySet()
+            val keys = obj.keySet().filter { it != "id" && it in known }
+            require(keys.isNotEmpty()) { "붙여 넣을 트레이너 항목이 없습니다." }
+            val merged = draft.deepCopy().apply { keys.forEach { add(it, obj.get(it).deepCopy()) } }
+            // Round-trip through the definition type: wrong value types fail here instead of on save.
+            draft = gson.toJsonTree(requireNotNull(gson.fromJson(merged, TrainerDefinition::class.java))).asJsonObject
+            content.reset()
+            "JSON ${keys.size}개 항목을 붙여 넣었습니다 (${keys.take(6).joinToString()}${if (keys.size > 6) " …" else ""}). 저장을 눌러 반영하세요."
+        } catch (e: Exception) {
+            "붙여넣기 실패: ${(e.message ?: e.javaClass.simpleName).take(200)}"
+        }
         rebuildWidgets()
     }
     /** Replace every field except this trainer's ID with the preset's values. Not saved until 저장. */

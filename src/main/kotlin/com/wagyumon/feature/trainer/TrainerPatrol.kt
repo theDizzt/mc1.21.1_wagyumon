@@ -17,7 +17,7 @@ import kotlin.math.ceil
  */
 object TrainerPatrol {
     private const val HOME = "wagyumon.trainer_home."
-    private data class State(val dimension: String, val origin: Vec3,
+    private data class State(val dimension: String, val origin: Vec3, val yaw: Float? = null,
         var index: Int = 0, var direction: Int = 1, var wait: Int = 0, var repath: Int = 0,
         var lastPosition: Vec3 = origin, var progressTicks: Int = 0, var stationaryTicks: Int = 0,
         var config: TrainerPatrolConfig? = null, var wanderTarget: Vec3? = null, var lastTarget: Vec3? = null)
@@ -35,18 +35,42 @@ object TrainerPatrol {
             check(npc.addTag("$HOME$dimension|${origin.x}|${origin.y}|${origin.z}")) { "NPC 위치 태그 저장 실패" }
             State(dimension, origin)
         } else {
+            // dimension|x|y|z[|yaw] — yaw (home facing) was added later and is optional.
             val values = tag.removePrefix(HOME).split('|')
-            require(values.size == 4) { "잘못된 NPC 배치 위치 태그" }
+            require(values.size in 4..5) { "잘못된 NPC 배치 위치 태그" }
             val origin = Vec3(values[1].toDouble(), values[2].toDouble(), values[3].toDouble())
             require(origin.x.isFinite() && origin.y.isFinite() && origin.z.isFinite())
-            State(values[0], origin)
+            State(values[0], origin, values.getOrNull(4)?.toFloatOrNull()?.takeIf { it.isFinite() })
         }
         val previous = states[npc.uuid]
-        states[npc.uuid] = if (previous != null && previous.config == config && previous.origin == state.origin && previous.dimension == state.dimension)
+        states[npc.uuid] = if (previous != null && previous.config == config && previous.origin == state.origin &&
+            previous.dimension == state.dimension && previous.yaw == state.yaw)
             previous else state.apply { this.config = config }
         TrainerNpcAccess.setPatrolling(npc, ai)
     }
     fun forget(uuid: UUID) { states.remove(uuid) }
+
+    /**
+     * [01] New placement point (and facing) for an NPC: routes are relative to it, stand-still NPCs return to it and
+     * turn back to [yaw] when nobody is in sight. Takes effect at the next configure (TrainerModule.apply).
+     */
+    fun setHome(npc: NPCEntity, origin: Vec3, yaw: Float) {
+        npc.tags.filter { it.startsWith(HOME) }.forEach { npc.removeTag(it) }
+        val dimension = npc.level().dimension().location().toString()
+        check(npc.addTag("$HOME$dimension|${origin.x}|${origin.y}|${origin.z}|$yaw")) { "NPC 위치 태그 저장 실패" }
+        states.remove(npc.uuid)
+    }
+    /** (placement point, facing or null) from the NPC's tag, without needing a configured state. */
+    fun home(npc: NPCEntity): Pair<Vec3, Float?>? {
+        val values = npc.tags.firstOrNull { it.startsWith(HOME) }?.removePrefix(HOME)?.split('|') ?: return null
+        if (values.size !in 4..5) return null
+        val origin = Vec3(values[1].toDoubleOrNull() ?: return null, values[2].toDoubleOrNull() ?: return null, values[3].toDoubleOrNull() ?: return null)
+        return origin to values.getOrNull(4)?.toFloatOrNull()
+    }
+    /** Turn body and head to [yaw] at once (placement commands). */
+    fun face(npc: NPCEntity, yaw: Float) {
+        npc.yRot = yaw; npc.yHeadRot = yaw; npc.yBodyRot = yaw; npc.yRotO = yaw; npc.yHeadRotO = yaw; npc.yBodyRotO = yaw
+    }
     fun clear() { states.clear(); budgetTick = Int.MIN_VALUE; pathsThisTick = 0 }
     fun stop(npc: NPCEntity) {
         TrainerNpcAccess.stopWalking(npc)
@@ -105,7 +129,13 @@ object TrainerPatrol {
         if (!paused && npc.position().distanceToSqr(state.origin) > 1.0) {
             walk(npc, state, state.origin, config.speed); return
         }
-        stop(npc); look(npc, look); controls(npc)
+        stop(npc); look(npc, look)
+        // Nobody to look at: turn back toward the placement facing (10° per tick).
+        if (look == null && !paused) state.yaw?.let { yaw ->
+            val next = net.minecraft.util.Mth.approachDegrees(npc.yHeadRot, yaw, 10f)
+            npc.yRot = next; npc.yHeadRot = next; npc.yBodyRot = next
+        }
+        controls(npc)
     }
 
     /** One AI tick of walking toward [target] (a spotted player). True once within talking distance. */
