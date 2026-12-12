@@ -77,7 +77,7 @@ object NicknameModule : WagyumonModule {
         player.serverLevel().server.playerList.broadcastAll(ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, player))
     }
 
-    /** 닉네임은 그대로, #태그는 작은 글꼴(wagyumon:tag)과 흐린 색으로 표시한다. */
+    /** 닉네임은 그대로, #태그는 폭 좁은 작은 글꼴(wagyumon:tag, 체력바 숫자와 같은 K리그 베이직)과 흐린 색으로 표시한다. */
     fun nameComponent(entry: NicknameRegistry.Entry): Component =
         Component.literal(entry.name).append(
             Component.literal("#" + entry.tag.toString().padStart(4, '0'))
