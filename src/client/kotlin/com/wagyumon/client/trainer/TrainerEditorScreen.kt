@@ -70,9 +70,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private val actionLabels = mapOf("message" to "대사", "item" to "아이템 지급", "command" to "명령어", "flag" to "플래그 설정",
         "heal" to "파티 회복", "money" to "포켓달러", "shop" to "상점 열기",
         "quest_start" to "퀘스트 시작", "quest_complete" to "퀘스트 완료(보고)",
-        "pokemon" to "포켓몬 지급", "teach_move" to "기술 가르치기", "trade" to "포켓몬 교환", "story" to "스토리 단계 설정", "hall_of_fame" to "전당 등록")
+        "pokemon" to "포켓몬 지급", "teach_move" to "기술 가르치기", "trade" to "포켓몬 교환", "story" to "스토리 단계 설정", "hall_of_fame" to "전당 등록",
+        "choice" to "대화 선택지")
     private val triggerLabels = mapOf("interact" to "말 걸 때", "detect" to "플레이어 감지", "battle_start" to "배틀 시작",
-        "dialogue_end" to "대화 종료(도전 안 함)", "win" to "플레이어 승리", "lose" to "플레이어 패배")
+        "dialogue_end" to "대화 종료(도전 안 함)", "win" to "플레이어 승리", "lose" to "플레이어 패배",
+        "choice" to "선택지를 고른 뒤")
     private val formatLabels = mapOf("singles" to "형식: 싱글", "doubles" to "형식: 더블", "triples" to "형식: 트리플")
     private val rematchLabels = mapOf("cooldown" to "재도전: 쿨타임", "once" to "재도전: 1회 (승리 후 사라짐)",
         "once_per_player" to "재도전: 플레이어당 1회", "game_day" to "재도전: 게임 하루 1회", "real_day" to "재도전: 현실 하루 1회")
@@ -454,7 +456,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             buttons(
                 Btn("시점: ${triggerLabels.getValue(trigger)}", "말 걸 때: 우클릭으로 대화를 시작할 때 (도전 가능 여부보다 먼저)\n플레이어 감지: 이동 탭의 감지가 켜져 있을 때 플레이어를 발견한 순간 (\"!\")\n" +
                     "  대화 전용 NPC는 이 시점의 이벤트가 실행될 때만 감지합니다\n배틀 시작: 도전을 수락해 배틀이 시작된 직후\n" +
-                    "대화 종료: 도전 대화창을 도전하지 않고 닫았을 때\n플레이어 승리/패배: 이 트레이너와의 배틀이 끝났을 때") {
+                    "대화 종료: 도전 대화창을 도전하지 않고 닫았을 때\n플레이어 승리/패배: 이 트레이너와의 배틀이 끝났을 때\n" +
+                    "선택지를 고른 뒤: 이 NPC의 '대화 선택지' 결과에서 보기를 골랐을 때 (조건에 선택지 키의 플래그·번호 필요)") {
                     val all = TrainerEvents.TRIGGERS
                     e.addProperty("trigger", all[(all.indexOf(trigger) + 1) % all.size]); rebuildWidgets()
                 },
@@ -465,7 +468,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 Btn("× 이벤트 삭제") { events.remove(i); rebuildWidgets() },
             )
             conditionList(array(e, "conditions"))
-            actionList(array(e, "actions"))
+            actionList(array(e, "actions"), events)
         }
         buttons(Btn("+ 이벤트 추가 (${events.size()}/${TrainerEvents.MAX_EVENTS})", active = events.size() < TrainerEvents.MAX_EVENTS) {
             events.add(gson.toJsonTree(NpcEvent())); rebuildWidgets()
@@ -520,7 +523,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         })
     }
 
-    private fun actionList(actions: JsonArray) {
+    private fun actionList(actions: JsonArray, events: JsonArray) {
         for (i in 0 until actions.size()) {
             val a = actions[i].asJsonObject
             val type = a.get("type")?.asString?.takeIf { it in TrainerEvents.ACTION_TYPES } ?: "message"
@@ -530,6 +533,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                     val next = all[(all.indexOf(type) + 1) % all.size]
                     a.addProperty("type", next)
                     if (next == "teach_move" || next == "story") a.addProperty("count", 0)
+                    if (next == "choice") {
+                        if (a.get("id")?.asString.isNullOrBlank()) a.addProperty("id", "answer")
+                        val options = array(a, "options")
+                        if (options.size() == 0) { options.add("예"); options.add("아니요") }
+                    }
                     rebuildWidgets()
                 },
                 Btn("× 결과 삭제") { actions.remove(i); rebuildWidgets() },
@@ -574,12 +582,49 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                     note("§7말 걸 때 시점이면 도전 대화창 대신 상점이 열립니다 (상점 NPC).")
                 }
                 "hall_of_fame" -> note("§7트레이너 카드에 첫 전당 등록 날짜를 남깁니다 (처음 한 번만, 이후에는 횟수만 늘어남).")
+                "choice" -> choiceAction(a, events)
                 else -> note("§7플레이어 파티를 모두 회복합니다.")
             }
         }
         buttons(Btn("+ 결과 추가 (${actions.size()}/${TrainerEvents.MAX_ACTIONS})", active = actions.size() < TrainerEvents.MAX_ACTIONS) {
             actions.add(gson.toJsonTree(NpcAction())); rebuildWidgets()
         })
+    }
+
+    /** [17] 대화 선택지: 키·질문·보기, 그리고 보기마다 '선택지를 고른 뒤' 이벤트를 만드는 버튼. */
+    private fun choiceAction(a: JsonObject, events: JsonArray) {
+        cells(Cell("선택지 키 (고른 번호 1~${TrainerChoices.MAX_OPTIONS}가 플래그 custom.<키>에 저장)", a, "id", 64))
+        text("질문 ({player}=플레이어 이름)", a, "value", 512)
+        val options = array(a, "options")
+        for (j in 0 until options.size()) listItem("보기 ${j + 1} (최대 ${TrainerChoices.MAX_OPTION_LENGTH}자)", options, j,
+            TrainerChoices.MAX_OPTION_LENGTH, options.size() > TrainerChoices.MIN_OPTIONS)
+        val key = a.get("id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        fun answered(n: Int) = (0 until events.size()).any { k ->
+            val e = events[k].asJsonObject
+            e.get("trigger")?.asString == "choice" && array(e, "conditions").any { c ->
+                val o = c.asJsonObject
+                o.get("type")?.asString == "flag" && o.get("id")?.asString == key && o.get("value")?.asString == n.toString()
+            }
+        }
+        val missing = (1..options.size()).filterNot(::answered)
+        buttons(
+            Btn("+ 보기 (${options.size()}/${TrainerChoices.MAX_OPTIONS})", active = options.size() < TrainerChoices.MAX_OPTIONS) {
+                options.add("새 보기"); rebuildWidgets()
+            },
+            Btn("+ 답 이벤트 만들기 (${missing.size})", "아직 없는 보기마다 '선택지를 고른 뒤' 이벤트를 아래에 만듭니다\n(조건: 플래그 $key = 보기 번호, 결과: 대사 1줄)",
+                key.isNotBlank() && missing.isNotEmpty() && events.size() + missing.size <= TrainerEvents.MAX_EVENTS) {
+                missing.forEach { n ->
+                    val label = options[n - 1].takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    events.add(gson.toJsonTree(NpcEvent("choice",
+                        conditions = mutableListOf(NpcCondition("flag", key, n.toString())),
+                        actions = mutableListOf(NpcAction("message", value = "'$label'(이)라고 했구나.")))))
+                }
+                message = "답 이벤트 ${missing.size}개를 아래에 만들었습니다. 대사와 결과를 고치세요."
+                rebuildWidgets()
+            },
+        )
+        note("§7보기를 고르면 번호를 저장하고, 그 번호 조건의 '선택지를 고른 뒤' 이벤트를 실행한 뒤 남은 결과를 잇습니다.")
+        note("§7창을 닫으면 남은 결과를 멈춥니다. 답 이벤트가 상점·다른 선택지를 열면 이 이벤트의 남은 결과는 생략합니다.")
     }
 
     private fun movementTab() {

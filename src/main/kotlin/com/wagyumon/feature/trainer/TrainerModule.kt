@@ -81,6 +81,7 @@ object TrainerModule : WagyumonModule {
         com.wagyumon.feature.music.TrainerBattleMusic.register()
         WagyumonNetwork.s2c(TrainerDialoguePayload.TYPE, TrainerDialoguePayload.CODEC)
         WagyumonNetwork.c2s(TrainerChallengePayload.TYPE, TrainerChallengePayload.CODEC, ::respond)
+        TrainerChoices.register()
         // An already accepted battle keeps its result/reward even if the module is disabled mid-battle.
         CobblemonEvents.BATTLE_VICTORY.subscribe(Priority.NORMAL) { event ->
             runCatching { finish(event) }.onFailure { Wagyumon.LOGGER.error("트레이너 배틀 결과 처리 실패", it) }
@@ -302,11 +303,11 @@ object TrainerModule : WagyumonModule {
      */
     private var eventsRan = 0
     private enum class Step { NEXT, STOP, WAIT }
-    private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String): Boolean {
+    private fun runEvents(player: ServerPlayer, t: TrainerDefinition, trigger: String, filter: (NpcEvent) -> Boolean = { true }): Boolean {
         var screenOpened = false
         eventsRan = 0
         t.events.forEachIndexed { index, event ->
-            if (event.trigger != trigger) return@forEachIndexed
+            if (event.trigger != trigger || !filter(event)) return@forEachIndexed
             // Only one selection screen at a time: later events wait for the next conversation.
             if (screenOpened) return@forEachIndexed
             val onceKey = TrainerEvents.onceKey(t.id, index)
@@ -362,6 +363,20 @@ object TrainerModule : WagyumonModule {
             }
             "trade" -> {
                 TrainerInteractions.trade(player, action.id, action.value, resume)?.let { return fail(it) }
+                return Step.WAIT
+            }
+            "choice" -> {
+                // Store the answer, run this NPC's "choice" events for that key, then continue this event.
+                // If one of those opens another screen (shop, another choice…), the rest of this event is dropped.
+                val at = npcPosition[player.uuid] ?: player.position()
+                val opened = TrainerChoices.open(player, display(t), action.value, action.options, at) { index ->
+                    PlayerDataStore.edit(player) { it.flags[TrainerEvents.FLAG_PREFIX + action.id] = TrainerEvents.choiceValue(index) }
+                    npcPosition[player.uuid] = at
+                    val screen = try { runEvents(player, t, "choice") { TrainerEvents.answersChoice(it, action.id) } }
+                        finally { npcPosition.remove(player.uuid) }
+                    if (!screen) resume()
+                }
+                if (!opened) return fail("클라이언트에 같은 버전의 Wagyumon을 설치해야 선택지를 볼 수 있습니다.")
                 return Step.WAIT
             }
             "quest_start", "quest_complete" -> {
@@ -753,15 +768,17 @@ object TrainerModule : WagyumonModule {
         com.wagyumon.feature.music.TrainerBattleMusic.leave(player)
         dialogues.remove(player.uuid); lastOpen.remove(player.uuid)
         matches.entries.removeIf { it.value.player == player.uuid }
+        TrainerChoices.leave(player)
     }
     override fun onDisabled() {
         com.wagyumon.feature.music.TrainerBattleMusic.clear(Wagyumon.server)
         dialogues.clear(); lastOpen.clear(); approaching.clear(); engaged.clear(); npcs.values.toList().forEach(TrainerPatrol::freeze)
+        TrainerChoices.clear()
     }
     override fun onServerStopping(server: MinecraftServer) {
         com.wagyumon.feature.music.TrainerBattleMusic.clear()
         npcs.values.toList().filterNot { it.isRemoved }.forEach(TrainerPatrol::freeze)
-        TrainerPatrol.clear()
+        TrainerPatrol.clear(); TrainerChoices.clear()
         dialogues.clear(); lastOpen.clear(); matches.clear(); npcs.clear(); approaching.clear(); engaged.clear(); appliedSkins.clear(); refreshAfterBattle.clear(); definitions = emptyMap(); authorizedStart = null
     }
     private fun tell(player: ServerPlayer, message: String) { player.sendSystemMessage(Component.literal("[트레이너] $message")) }

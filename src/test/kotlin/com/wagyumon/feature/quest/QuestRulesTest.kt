@@ -32,6 +32,19 @@ class QuestRulesTest {
         assertFalse(QuestRules.ready(q, Record(progressMap = mapOf(("q1" to 0) to 5L), inventory = mapOf("minecraft:bread" to 9)))) // not active
     }
 
+    @Test fun `ordered objectives unlock one after another`() {
+        val objectives = arrayOf(QuestObjective("talk", "npc"), QuestObjective("trainer", "gym_01", 2), QuestObjective("visit", "town"))
+        val free = quest(*objectives)
+        val ordered = quest(*objectives).apply { this.ordered = true }
+        val start = Record(activeIds = setOf("q1"))
+        assertTrue((0..2).all { QuestRules.unlocked(free, it, start) })
+        assertEquals(listOf(true, false, false), (0..2).map { QuestRules.unlocked(ordered, it, start) })
+        val step = Record(activeIds = setOf("q1"), progressMap = mapOf(("q1" to 0) to 1L, ("q1" to 1) to 1L))
+        assertEquals(listOf(true, true, false), (0..2).map { QuestRules.unlocked(ordered, it, step) }) // 1/2 wins: visit still locked
+        val two = Record(activeIds = setOf("q1"), progressMap = mapOf(("q1" to 0) to 1L, ("q1" to 1) to 2L))
+        assertTrue(QuestRules.unlocked(ordered, 2, two))
+    }
+
     @Test fun `availability and prerequisites`() {
         val q = quest(QuestObjective("talk", "npc"), requires = listOf("intro"))
         assertFalse(QuestRules.available(q, Record()))

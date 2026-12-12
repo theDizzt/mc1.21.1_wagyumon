@@ -29,6 +29,8 @@ data class QuestDefinition(
     /** 먼저 완료해야 하는 퀘스트 ID (모두). */
     var requires: MutableList<String> = mutableListOf(),
     var objectives: MutableList<QuestObjective> = mutableListOf(QuestObjective()),
+    /** 목표 순서 지정: 켜면 앞 목표를 모두 채워야 다음 목표가 진행된다 (로그에는 잠긴 목표로 표시). */
+    var ordered: Boolean = false,
     var rewardMoney: Long = 0,
     /** 트레이너 경험치. */
     var rewardExp: Long = 0,
@@ -79,6 +81,10 @@ object QuestRules {
         val raw = if (o.type == "deliver") record.held(o.id).toLong() else record.progress(q.id, index)
         return raw.coerceIn(0, o.count.toLong()).toInt()
     }
+
+    /** 목표 [index] 가 지금 진행될 수 있는가. 순서 지정([QuestDefinition.ordered]) 퀘스트는 앞 목표를 모두 채워야 한다. */
+    fun unlocked(q: QuestDefinition, index: Int, record: QuestRecord): Boolean =
+        !q.ordered || (0 until index).all { progress(q, it, record) >= q.objectives[it].count }
 
     fun ready(q: QuestDefinition, record: QuestRecord): Boolean =
         record.active(q.id) && q.objectives.indices.all { progress(q, it, record) >= q.objectives[it].count }

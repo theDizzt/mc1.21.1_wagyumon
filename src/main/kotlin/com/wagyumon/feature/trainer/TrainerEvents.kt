@@ -10,8 +10,10 @@ package com.wagyumon.feature.trainer
  *   money(포켓달러 지급, count 가 음수면 차감 — 모자라면 그 이벤트의 남은 결과를 멈춤) · shop · quest_start · quest_complete ·
  *   pokemon(value 포켓몬 지급) · teach_move(id 기술을 고른 포켓몬에게, count 가격) · trade(id 종을 받고 value 포켓몬을 줌) · story(단계를 count 로).
  *   teach_move·trade 는 Cobblemon 선택 화면을 열고, 플레이어가 끝내야 남은 결과를 이어서 실행한다 (취소하면 멈춤).
+ *   choice(대화 선택지): value 질문, options 보기 2~4개. 고른 번호(1~4)를 플래그 `custom.<id>` 에 저장하고, 이 NPC 의
+ *   `choice` 시점 이벤트 중 그 키의 플래그 조건이 있는 것을 실행한 뒤 남은 결과를 잇는다 (닫으면 멈춤).
  * - 이벤트 [NpcEvent]: trigger(interact 말 걸기 · detect 플레이어 감지 · battle_start 배틀 시작 · dialogue_end 도전하지 않고 대화 닫기 ·
- *   win 플레이어 승리 · lose 플레이어 패배) 때 조건이 모두 맞으면 결과를 차례로 실행.
+ *   win 플레이어 승리 · lose 플레이어 패배 · choice 선택지를 고른 뒤) 때 조건이 모두 맞으면 결과를 차례로 실행.
  *   once 면 플레이어마다 한 번.
  *
  * 플래그는 플레이어 데이터의 `custom.<키>` 에 저장해 시스템 기록(trainer.* 등)과 섞이지 않는다.
@@ -29,6 +31,8 @@ data class NpcAction(
     var id: String = "",
     var value: String = "",
     var count: Int = 1,
+    /** `choice` 의 보기 (2~4개). 다른 결과에서는 비워 둔다. */
+    var options: MutableList<String> = mutableListOf(),
 )
 
 data class NpcEvent(
@@ -75,10 +79,17 @@ interface NpcFacts {
 object TrainerEvents {
     val CONDITION_TYPES = listOf("badge", "badge_count", "trainer", "flag", "item", "money", "level", "quest", "pokemon", "story")
     val ACTION_TYPES = listOf("message", "item", "command", "flag", "heal", "money", "shop", "quest_start", "quest_complete",
-        "pokemon", "teach_move", "trade", "story", "hall_of_fame")
-    val TRIGGERS = listOf("interact", "detect", "battle_start", "dialogue_end", "win", "lose")
+        "pokemon", "teach_move", "trade", "story", "hall_of_fame", "choice")
+    val TRIGGERS = listOf("interact", "detect", "battle_start", "dialogue_end", "win", "lose", "choice")
     /** 선택 화면을 여는 결과: 플레이어가 끝내야 남은 결과를 실행한다. */
-    val INTERACTIVE_ACTIONS = setOf("teach_move", "trade")
+    val INTERACTIVE_ACTIONS = setOf("teach_move", "trade", "choice")
+
+    /** `choice` 시점 이벤트 중 선택지 [key] 에 반응하는 것: 그 키의 플래그 조건이 있는 이벤트. */
+    fun answersChoice(event: NpcEvent, key: String): Boolean =
+        event.trigger == "choice" && event.conditions.any { it.type == "flag" && it.id == key }
+
+    /** 선택지에서 [index] (0부터) 를 고르면 플래그에 저장되는 값: "1"~"4". */
+    fun choiceValue(index: Int) = (index + 1).toString()
     const val MAX_STORY = 10000
     const val STORY_KEY = "story.stage"
     val FLAG_KEY = Regex("[a-z0-9_.:-]{1,64}")
@@ -196,6 +207,9 @@ object TrainerEvents {
             val at = "$where 이벤트 ${i + 1}"
             require(e.trigger in TRIGGERS) { "$at: 시점은 ${TRIGGERS.joinToString("/")}" }
             validateConditions(at, requireNotNull(e.conditions) { "$at: conditions가 비었습니다." }, itemExists, pokemonCheck)
+            if (e.trigger == "choice") require(e.conditions.any { it.type == "flag" && !it.negate }) {
+                "$at: '선택지를 고른 뒤' 이벤트에는 선택지 키의 플래그 조건(예: 키 answer, 값 1)이 필요합니다."
+            }
             val actions = requireNotNull(e.actions) { "$at: actions가 비었습니다." }
             require(actions.size <= MAX_ACTIONS) { "$at: 결과는 최대 $MAX_ACTIONS 개" }
             actions.forEachIndexed { j, a ->
@@ -225,6 +239,17 @@ object TrainerEvents {
                         if (a.id.isNotEmpty()) runCatching { pokemonCheck(a.id, false) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
                     }
                     "story" -> require(a.count in 0..MAX_STORY) { "$ap: 스토리 단계는 0~$MAX_STORY" }
+                    "choice" -> {
+                        require(a.id.matches(FLAG_KEY)) { "$ap: 선택지 키(플래그)는 소문자·숫자·_.:- 1~64자" }
+                        require(a.value.isNotBlank()) { "$ap: 질문을 입력하세요." }
+                        val options = requireNotNull(a.options) { "$ap: options가 비었습니다." }
+                        require(options.size in TrainerChoices.MIN_OPTIONS..TrainerChoices.MAX_OPTIONS) {
+                            "$ap: 보기는 ${TrainerChoices.MIN_OPTIONS}~${TrainerChoices.MAX_OPTIONS}개"
+                        }
+                        require(options.all { it.isNotBlank() && it.length <= TrainerChoices.MAX_OPTION_LENGTH && it.none(Char::isISOControl) }) {
+                            "$ap: 보기는 각 1~${TrainerChoices.MAX_OPTION_LENGTH}자"
+                        }
+                    }
                     "money" -> require(a.count != 0 && kotlin.math.abs(a.count.toLong()) <= com.wagyumon.feature.economy.MoneyRules.MAX) { "$ap: 금액은 0이 아니고 ±999,999,999 이내 (음수: 차감)" }
                 }
             }

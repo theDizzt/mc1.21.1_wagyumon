@@ -2,6 +2,8 @@ package com.wagyumon.client.trainer
 
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.trainer.TrainerChallengePayload
+import com.wagyumon.feature.trainer.TrainerChoiceAnswerPayload
+import com.wagyumon.feature.trainer.TrainerChoicePayload
 import com.wagyumon.feature.trainer.TrainerDialoguePayload
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
@@ -76,10 +78,65 @@ class TrainerDialogueScreen(private val dialogue: TrainerDialoguePayload) : Scre
     }
 }
 
+/** [17] NPC 대화 선택지: 질문과 보기 버튼 2~4개. 닫으면(ESC) 취소로 알린다. */
+class TrainerChoiceScreen(private val choice: TrainerChoicePayload) : Screen(Component.literal(choice.name)) {
+    private var lines = listOf<FormattedCharSequence>()
+    private var sent = false
+    private var panelWidth = 0
+    private var panelHeight = 0
+    private var left = 0
+    private var top = 0
+
+    override fun init() {
+        panelWidth = min(width - 24, 480).coerceAtLeast(120)
+        lines = font.split(Component.literal(choice.question), panelWidth - 32)
+        val questionHeight = lines.size.coerceAtMost(8) * (font.lineHeight + 3)
+        panelHeight = min(height - 20, 54 + questionHeight + choice.options.size * 24).coerceAtLeast(100)
+        left = (width - panelWidth) / 2; top = (height - panelHeight) / 2
+        val first = top + panelHeight - 10 - choice.options.size * 24
+        choice.options.forEachIndexed { i, option ->
+            addRenderableWidget(Button.builder(Component.literal("${i + 1}. $option")) { answer(i) }
+                .bounds(left + 16, first + i * 24, panelWidth - 32, 20).build())
+        }
+    }
+    private fun answer(index: Int) {
+        if (sent) return
+        sent = true
+        WagyumonClientNetwork.send(TrainerChoiceAnswerPayload(choice.token, index))
+        minecraft?.setScreen(null)
+    }
+    override fun onClose() { answer(-1) }
+    override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
+        // 숫자 키 1~4 로 바로 고르기.
+        val index = keyCode - org.lwjgl.glfw.GLFW.GLFW_KEY_1
+        if (index in choice.options.indices) { answer(index); return true }
+        return super.keyPressed(keyCode, scanCode, modifiers)
+    }
+    override fun isPauseScreen() = false
+    override fun renderBackground(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick)
+        graphics.fill(0, 0, width, height, 0x88000000.toInt())
+        graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xF018202B.toInt())
+        graphics.fill(left, top, left + 3, top + panelHeight, 0xFFEDC36A.toInt())
+    }
+    override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.render(graphics, mouseX, mouseY, partialTick)
+        graphics.drawString(font, font.plainSubstrByWidth(choice.name, panelWidth - 32), left + 16, top + 15, 0xFFEDC36A.toInt(), false)
+        var y = top + 33
+        lines.take(8).forEach { line ->
+            graphics.drawString(font, line, left + 16, y, 0xFFE9EEF5.toInt(), false)
+            y += font.lineHeight + 3
+        }
+    }
+}
+
 object TrainerClient {
     fun register() {
         WagyumonClientNetwork.receive(TrainerDialoguePayload.TYPE) { payload, client ->
             if (client.player != null && client.level != null) client.setScreen(TrainerDialogueScreen(payload))
+        }
+        WagyumonClientNetwork.receive(TrainerChoicePayload.TYPE) { payload, client ->
+            if (client.player != null && client.level != null) client.setScreen(TrainerChoiceScreen(payload))
         }
     }
 }

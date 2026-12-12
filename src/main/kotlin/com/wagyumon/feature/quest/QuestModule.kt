@@ -125,11 +125,9 @@ object QuestModule : WagyumonModule {
             data.flags[stateKey(id)] = "active"
             q.objectives.indices.forEach { data.stats.remove(progressKey(id, it)) }
         }
-        tell(player, "§e퀘스트 시작: ${q.name}")
-        q.objectives.forEachIndexed { i, o -> tell(player, " §7· ${describe(o)}") }
-        // Already standing in a "visit" region counts.
-        val here = RegionModule.current(player).map { it.id }.toSet()
-        if (here.isNotEmpty()) advance(player, "visit") { it in here }
+        tell(player, "§e퀘스트 시작: ${q.name}${if (q.ordered) " §7(목표를 순서대로)" else ""}")
+        q.objectives.forEachIndexed { i, o -> tell(player, " §7· ${if (q.ordered) "${i + 1}. " else ""}${describe(o)}") }
+        visitHere(player)
         return null
     }
 
@@ -203,11 +201,14 @@ object QuestModule : WagyumonModule {
     private fun advance(player: ServerPlayer, type: String, matches: (String) -> Boolean) {
         if (!active() || quests.isEmpty()) return
         val data = PlayerDataStore[player]
+        val before = record(player, data)
         val changed = mutableListOf<Pair<QuestDefinition, Int>>()
         for (q in quests.values) {
             if (data.flags[stateKey(q.id)] != "active") continue
             q.objectives.forEachIndexed { i, o ->
                 if (o.type != type || !matches(o.id)) return@forEachIndexed
+                // Ordered quests: a later objective waits until the ones before it are filled (state before this event).
+                if (!QuestRules.unlocked(q, i, before)) return@forEachIndexed
                 val now = data.stats[progressKey(q.id, i)] ?: 0L
                 if (now < o.count) changed += q to i
             }
@@ -220,7 +221,18 @@ object QuestModule : WagyumonModule {
             val o = q.objectives[i]
             player.displayClientMessage(Component.literal("§b${q.name}§r: ${describe(o)} (${QuestRules.progress(q, i, record)}/${o.count})"), true)
             if (QuestRules.ready(q, record)) tell(player, "§e'${q.name}' 목표를 모두 채웠습니다! 의뢰한 NPC에게 보고하세요.")
+            else if (q.ordered && QuestRules.progress(q, i, record) >= o.count)
+                q.objectives.indices.firstOrNull { QuestRules.progress(q, it, record) < q.objectives[it].count }
+                    ?.let { tell(player, "§7다음 목표: ${describe(q.objectives[it])}") }
         }
+        // A finished step may unlock a "visit" objective for the region the player is already in.
+        if (changed.any { (q, i) -> q.ordered && QuestRules.progress(q, i, record) >= q.objectives[i].count }) visitHere(player)
+    }
+
+    /** Count "visit" objectives for the regions the player is standing in (quest start, ordered step unlocked). */
+    private fun visitHere(player: ServerPlayer) {
+        val here = RegionModule.current(player).map { it.id }.toSet()
+        if (here.isNotEmpty()) advance(player, "visit") { it in here }
     }
 
     @JvmStatic fun onTrainerWin(player: ServerPlayer, trainerId: String) = advance(player, "trainer") { it == trainerId }
@@ -249,7 +261,7 @@ object QuestModule : WagyumonModule {
         quests.values.firstOrNull { it.reportNpc() == npcId && record.active(it.id) }?.let { q ->
             say(q.progressText.ifBlank { "부탁한 일은 어떻게 되어 가?" })
             q.objectives.indices.filter { QuestRules.progress(q, it, record) < q.objectives[it].count }.forEach {
-                tell(player, " §7· ${describe(q.objectives[it])} (${QuestRules.progress(q, it, record)}/${q.objectives[it].count})")
+                tell(player, " §7· ${describe(q.objectives[it])} (${QuestRules.progress(q, it, record)}/${q.objectives[it].count})${lockNote(q, it, record)}")
             }
             return true
         }
@@ -305,7 +317,8 @@ object QuestModule : WagyumonModule {
             val activeNow = record.active(q.id)
             QuestLogEntry(q.id, q.name, q.description, q.main,
                 if (!activeNow) "done" else if (QuestRules.ready(q, record)) "ready" else "active",
-                q.objectives.mapIndexed { i, o -> QuestObjectiveLine(describe(o), if (activeNow) QuestRules.progress(q, i, record) else o.count, o.count) },
+                q.objectives.mapIndexed { i, o -> QuestObjectiveLine(describe(o), if (activeNow) QuestRules.progress(q, i, record) else o.count, o.count,
+                    locked = activeNow && !QuestRules.unlocked(q, i, record)) },
                 rewardText(q), data.stats[completionsKey(q.id)] ?: 0L)
         }.sortedWith(compareBy({ it.state == "done" }, { !it.main }))
         return WagyumonNetwork.send(player, QuestLogPayload(QuestConfig.gson.toJson(QuestLogView(entries))))
@@ -386,9 +399,12 @@ object QuestModule : WagyumonModule {
         if (list.isEmpty()) { tell(player, "진행 중인 퀘스트가 없습니다."); return }
         list.forEach { q ->
             tell(player, "§e${q.name}${if (QuestRules.ready(q, record)) " §a(보고 가능)" else ""}")
-            q.objectives.forEachIndexed { i, o -> tell(player, " §7· ${describe(o)} (${QuestRules.progress(q, i, record)}/${o.count})") }
+            q.objectives.forEachIndexed { i, o -> tell(player, " §7· ${describe(o)} (${QuestRules.progress(q, i, record)}/${o.count})${lockNote(q, i, record)}") }
         }
     }
+
+    private fun lockNote(q: QuestDefinition, index: Int, record: QuestRecord) =
+        if (QuestRules.unlocked(q, index, record)) "" else " §8(앞 목표 먼저)"
 
     internal fun itemExistsFor(id: String) = itemExists(id)
 }

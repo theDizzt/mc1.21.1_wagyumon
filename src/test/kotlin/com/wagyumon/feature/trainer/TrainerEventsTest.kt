@@ -172,4 +172,26 @@ class TrainerEventsTest {
         }
         assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", event(NpcAction("heal"), trigger = "draw"), { true }) }
     }
+
+    @Test fun `choice action and choice trigger`() {
+        fun choice(id: String = "answer", question: String = "같이 갈래?", options: List<String>) =
+            NpcAction("choice", id, question, options = options.toMutableList())
+        val ask = NpcEvent(actions = mutableListOf(choice(options = listOf("응", "아니"))))
+        val yes = NpcEvent("choice", conditions = mutableListOf(NpcCondition("flag", "answer", "1")), actions = mutableListOf(NpcAction("message", value = "좋아!")))
+        TrainerEvents.validateEvents("t", listOf(ask, yes), { true })
+        // 2~4 options, each 1~48 characters; a key and a question are required.
+        for (bad in listOf(choice(options = listOf("응")), choice(options = listOf("1", "2", "3", "4", "5")), choice(options = listOf("응", " ")),
+                choice(options = listOf("응", "x".repeat(49))), choice(id = "Bad Key", options = listOf("응", "아니")), choice(question = "", options = listOf("응", "아니")))) {
+            assertThrows(IllegalArgumentException::class.java) { TrainerEvents.validateEvents("t", listOf(NpcEvent(actions = mutableListOf(bad))), { true }) }
+        }
+        // A "choice" event must say which answer it handles.
+        assertThrows(IllegalArgumentException::class.java) {
+            TrainerEvents.validateEvents("t", listOf(NpcEvent("choice", actions = mutableListOf(NpcAction("heal")))), { true })
+        }
+        assertTrue(TrainerEvents.answersChoice(yes, "answer"))
+        assertFalse(TrainerEvents.answersChoice(yes, "other"))
+        assertFalse(TrainerEvents.answersChoice(ask, "answer"))
+        assertEquals("1", TrainerEvents.choiceValue(0))
+        assertEquals("4", TrainerEvents.choiceValue(3))
+    }
 }

@@ -170,6 +170,13 @@ class QuestEditorScreen(private var view: QuestEditorView) : Screen(Component.li
 
         val objectives = array(draft, "objectives")
         section("목표 · ${objectives.size()}/${QuestRules.MAX_OBJECTIVES} (모두 채우면 NPC에게 보고)")
+        val ordered = flag("ordered")
+        content.row(20)?.let { y ->
+            button(if (ordered) "목표 순서: 위에서부터 차례로" else "목표 순서: 자유 (아무 순서)", cx, y, cw,
+                "차례로: 앞 목표를 모두 채워야 다음 목표가 진행됩니다. 로그에는 잠긴 목표로 표시됩니다.") {
+                draft.addProperty("ordered", !ordered); rebuildWidgets()
+            }
+        }
         for (i in 0 until objectives.size()) {
             val o = objectives[i].asJsonObject
             val type = o.get("type")?.asString?.takeIf { it in QuestRules.OBJECTIVE_TYPES } ?: "trainer"

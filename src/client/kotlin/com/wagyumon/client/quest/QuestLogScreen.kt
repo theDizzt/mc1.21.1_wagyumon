@@ -29,7 +29,7 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
     private sealed interface Line
     private data class Text(val text: FormattedCharSequence, val color: Int) : Line
     private data class Header(val text: String) : Line
-    private data class Bar(val text: String, val now: Int, val need: Int) : Line
+    private data class Bar(val text: String, val now: Int, val need: Int, val locked: Boolean = false) : Line
     private data class Placed(val line: Line, val y: Int)
     private val placed = mutableListOf<Placed>()
 
@@ -68,7 +68,7 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
             chosen.description.split('\n').forEach { para -> font.split(Component.literal(para), dw).forEach { add(Text(it, EditorTheme.TEXT_DIM), 10) } }
             detail.space(4)
             add(Header("목표"), 12)
-            chosen.objectives.forEach { add(Bar(it.text, it.now, it.need), 20) }
+            chosen.objectives.forEach { add(Bar(it.text, it.now, it.need, it.locked), 20) }
             if (chosen.rewards.isNotEmpty()) {
                 detail.space(4)
                 add(Header("보상"), 12)
@@ -112,11 +112,12 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
             is Text -> g.drawString(font, line.text, x, p.y, line.color, false)
             is Bar -> {
                 val done = line.now >= line.need
-                val count = "${line.now}/${line.need}"
-                g.drawString(font, font.plainSubstrByWidth((if (done) "§a✔ " else "") + line.text, w - font.width(count) - 6), x, p.y, EditorTheme.TEXT, false)
+                val count = if (line.locked) "앞 목표 먼저" else "${line.now}/${line.need}"
+                g.drawString(font, font.plainSubstrByWidth((if (done) "§a✔ " else "") + line.text, w - font.width(count) - 6), x, p.y,
+                    if (line.locked) EditorTheme.TEXT_DIM else EditorTheme.TEXT, false)
                 g.drawString(font, count, x + w - font.width(count), p.y, if (done) EditorTheme.ACCENT else EditorTheme.TEXT_DIM, false)
                 g.fill(x, p.y + 12, x + w, p.y + 16, EditorTheme.PANEL)
-                val filled = if (line.need <= 0) w else (w.toLong() * line.now.coerceIn(0, line.need) / line.need).toInt()
+                val filled = if (line.locked) 0 else if (line.need <= 0) w else (w.toLong() * line.now.coerceIn(0, line.need) / line.need).toInt()
                 g.fill(x, p.y + 12, x + filled, p.y + 16, if (done) EditorTheme.ACCENT else 0xFF5B8DEF.toInt())
             }
         }

@@ -5,7 +5,8 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 
-data class QuestObjectiveLine(val text: String, val now: Int, val need: Int)
+/** [locked]: 순서 지정 퀘스트에서 앞 목표를 아직 채우지 않음. */
+data class QuestObjectiveLine(val text: String, val now: Int, val need: Int, val locked: Boolean = false)
 /** state: active(진행 중) · ready(보고 가능) · done(완료). */
 data class QuestLogEntry(val id: String, val name: String, val description: String, val main: Boolean, val state: String,
     val objectives: List<QuestObjectiveLine>, val rewards: List<String>, val completions: Long)
