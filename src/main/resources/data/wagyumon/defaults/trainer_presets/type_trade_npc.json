@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "type_trade_npc",
+  "name": "[유형] 포켓몬 교환 NPC",
+  "trainer": {
+    "name": "교환 희망자",
+    "dialogue": ["교환은 이미 했잖아요. 이브이를 잘 부탁해요!"],
+    "events": [
+      { "trigger": "interact", "once": true, "conditions": [],
+        "actions": [
+          { "type": "message", "value": "구구를 데려오면 제 이브이와 교환해 드릴게요!" },
+          { "type": "trade", "id": "pidgey", "value": "eevee level=10" },
+          { "type": "message", "value": "고마워요! 이브이를 잘 키워 주세요." }
+        ] }
+    ],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "rewards": [],
+    "experience": 0,
+    "behavior": { "wander": false, "wanderRadius": 5.0, "engage": false, "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true }
+  }
+}

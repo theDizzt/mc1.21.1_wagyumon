@@ -545,7 +545,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                     note("§7그 값으로 바꿉니다 (낮추기도 함). 조건 '스토리 단계'와 함께 쓰세요.")
                 }
                 "pokemon" -> {
-                    text("지급할 포켓몬 (속성 문자열, 예 eevee level=5 shiny=yes · sample:<샘플 ID>)", a, "value", 512)
+                    text("지급할 포켓몬 (속성 문자열, 예 eevee level=5 shiny=yes · @sample:<샘플 ID>)", a, "value", 512)
                     note("§7파티가 차면 PC로 보냅니다. 둘 다 가득 차면 알리고 남은 결과를 멈춥니다.")
                 }
                 "teach_move" -> {
@@ -558,7 +558,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 }
                 "trade" -> {
                     cells(Cell("받을 포켓몬 종 (빈칸: 아무 포켓몬)", a, "id", 64))
-                    text("줄 포켓몬 (속성 문자열 · sample:<샘플 ID>)", a, "value", 512)
+                    text("줄 포켓몬 (속성 문자열 · @sample:<샘플 ID>)", a, "value", 512)
                     note("§7파티에서 받을 포켓몬을 고르면 줄 포켓몬으로 바꿉니다. 교환이 끝나야 남은 결과를 이어서 실행합니다 (취소하면 멈춤).")
                 }
                 "quest_start" -> {
@@ -649,11 +649,28 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             "켬: 배틀 탭의 레벨 보정을 쓰면 1 + 보정치/50 배를 더 곱합니다\n(+5 ×1.1, +20 ×1.4, +50 ×2, +75 ×2.5)") {
             draft.addProperty("levelRewardBonus", !bonus); rebuildWidgets()
         })
-        note("§7아이템 수량·경험치에 곱합니다 (반올림, 최소 1개). 명령어에서는 {x:500}처럼 쓰면 500×배율로 바뀝니다.")
+        note("§7아이템·기술머신 수량, 경험치, 보상 포켓달러에 곱합니다 (반올림, 최소 1개). 명령어에서는 {x:500}처럼 쓰면 500×배율.")
+        note("§7포켓몬 보상은 배율과 관계없이 적은 그대로 주며, 파티가 차면 PC로 보냅니다.")
         for (repeat in listOf(false, true)) {
             val kind = if (repeat) "반복 승리" else "첫 승리"
             section(if (repeat) "반복 승리 보상${if (once) "" else " §7(매 승리 모드에서는 사용 안 함)"}" else "첫 승리 보상")
-            cells(Cell("$kind 추가 트레이너 경험치 (0~100000)", draft, if (repeat) "repeatExperience" else "experience", 10))
+            cells(Cell("$kind 추가 트레이너 경험치 (0~100000)", draft, if (repeat) "repeatExperience" else "experience", 10),
+                Cell("$kind 보상 포켓달러 P (상금과 별도, 0: 없음)", draft, if (repeat) "repeatRewardMoney" else "rewardMoney", 9))
+            val tms = array(draft, if (repeat) "repeatRewardTms" else "rewardTms")
+            for (i in 0 until tms.size()) tmRow(tms, i)
+            val pokemon = array(draft, if (repeat) "repeatRewardPokemon" else "rewardPokemon")
+            for (i in 0 until pokemon.size()) listItem("포켓몬 ${i + 1} (속성 문자열 예 eevee level=10 shiny=yes · @sample:<샘플 ID>)", pokemon, i, 512, true)
+            buttons(
+                Btn("+ 기술머신 (${tms.size()}/${TrainerDefinition.MAX_TM_REWARDS})", "기술머신 목록에서 골라 보상에 추가합니다",
+                    tms.size() < TrainerDefinition.MAX_TM_REWARDS) { pickTm(null, tms) },
+                Btn("+ 포켓몬 샘플 (${pokemon.size()}/${TrainerDefinition.MAX_POKEMON_REWARDS})", "저장된 포켓몬 샘플을 보상으로 줍니다",
+                    pokemon.size() < TrainerDefinition.MAX_POKEMON_REWARDS) {
+                    com.wagyumon.client.samples.PokemonSampleScreen.pick(this) { id -> pokemon.add(TrainerParty.SAMPLE_PREFIX + id) }
+                },
+                Btn("+ 포켓몬 직접", "속성 문자열로 입력할 칸을 추가합니다", pokemon.size() < TrainerDefinition.MAX_POKEMON_REWARDS) {
+                    pokemon.add("eevee level=10"); rebuildWidgets()
+                },
+            )
             val items = array(draft, if (repeat) "repeatRewards" else "rewards")
             for (i in 0 until items.size()) {
                 val reward = items[i].asJsonObject
@@ -666,6 +683,36 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 Btn("+ 명령어 (${commands.size()}/8)", active = commands.size() < 8) { commands.add("give {player} minecraft:emerald 1"); rebuildWidgets() },
             )
         }
+    }
+
+    /** [11] One TM reward: picker button (shows the TM's name), count, delete. */
+    private fun tmRow(tms: JsonArray, index: Int) {
+        val tm = tms[index].asJsonObject
+        val y = content.row(30) ?: return
+        val number = tm.get("number")?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: 0
+        val countW = 56
+        val pickW = cw - countW - 30
+        labels += Label("기술머신 ${index + 1}", cx, y, pickW)
+        labels += Label("수량 (1~64)", cx + pickW + 3, y, countW)
+        button(tmLabel(number), cx, y + 9, pickW - 2, "누르면 다른 기술머신으로 바꿉니다") { pickTm(tm, tms) }
+        box(cx + pickW + 3, y + 10, countW, tm, "count", 2)
+        button("×", cx + cw - 20, y + 9, 20, "이 항목 삭제") { tms.remove(index); rebuildWidgets() }
+    }
+    private fun tmLabel(number: Int): String =
+        com.wagyumon.feature.tm.TechnicalMachines.clientEntries?.firstOrNull { it.number == number }?.label()
+            ?: "TM${number.toString().padStart(3, '0')} (목록에 없음)"
+    /** [tm] null: add a new reward row with the picked number. */
+    private fun pickTm(tm: JsonObject?, tms: JsonArray) {
+        val entries = com.wagyumon.feature.tm.TechnicalMachines.clientEntries.orEmpty()
+        if (entries.isEmpty()) { message = "기술머신 목록을 아직 받지 못했습니다. 다시 접속한 뒤 시도하세요."; rebuildWidgets(); return }
+        val current = tm?.get("number")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        minecraft!!.setScreen(com.wagyumon.client.editor.OptionPickerScreen(this, Component.literal("보상 기술머신"),
+            entries.map { com.wagyumon.client.editor.Option(it.number.toString(), it.label()) }, current) { picked ->
+            picked.toIntOrNull()?.let { number ->
+                if (tm != null) tm.addProperty("number", number)
+                else tms.add(gson.toJsonTree(TrainerTmReward(number, 1)))
+            }
+        })
     }
 
     // ------------------------------------------------------------------ actions

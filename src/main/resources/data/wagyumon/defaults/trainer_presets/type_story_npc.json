@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "type_story_npc",
+  "name": "[유형] 스토리 진행 NPC",
+  "trainer": {
+    "name": "마을 사람",
+    "dialogue": ["오늘도 좋은 날씨네요."],
+    "events": [
+      { "trigger": "interact", "once": false,
+        "conditions": [ { "type": "story", "count": 1, "negate": true } ],
+        "actions": [
+          { "type": "message", "value": "{player}, 드디어 왔구나! 박사님이 연구소에서 기다리고 계셔." },
+          { "type": "story", "count": 1 }
+        ] }
+    ],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "rewards": [],
+    "experience": 0,
+    "behavior": { "wander": false, "wanderRadius": 5.0, "engage": false, "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true }
+  }
+}

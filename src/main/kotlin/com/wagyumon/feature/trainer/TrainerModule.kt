@@ -453,7 +453,8 @@ object TrainerModule : WagyumonModule {
         if (session.pausesRoute) TrainerPatrol.stop(npc)
         if (status == null) com.wagyumon.feature.music.TrainerBattleMusic.prefetch(player, t.battleMusic)
         val rewarded = PlayerDataStore[player].flags["trainer.${t.id}.rewarded"] == "true"
-        val hasRepeat = t.repeatRewards.isNotEmpty() || t.repeatExperience > 0 || t.repeatRewardCommands.isNotEmpty()
+        val hasRepeat = t.repeatRewards.isNotEmpty() || t.repeatExperience > 0 || t.repeatRewardCommands.isNotEmpty() ||
+            t.repeatRewardMoney > 0 || t.repeatRewardTms.isNotEmpty() || t.repeatRewardPokemon.isNotEmpty()
         val rewardText = when {
             !t.rewardOnce -> "승리마다 보상 지급"
             !rewarded -> "첫 승리 보상 지급"
@@ -607,6 +608,11 @@ object TrainerModule : WagyumonModule {
         // Extra trainer experience (Wagyumon level, not vanilla) on top of what the Pokémon earned in this battle (PokemonBattleExpMixin).
         val experience = TrainerRewards.experience(baseExperience, multiplier) + TrainerRewards.experience(variant?.experience ?: 0, multiplier)
         val commands = (baseCommands + variant?.rewardCommands.orEmpty()).map { TrainerRewards.command(it, multiplier) }
+        // [11] Dedicated reward fields: money (× multiplier, separate from prize), TMs (count × multiplier), Pokémon (as listed).
+        val bonusMoney = TrainerRewards.money(if (giveReward) t.rewardMoney else t.repeatRewardMoney, multiplier)
+        val tms = (if (giveReward) t.rewardTms else t.repeatRewardTms)
+            .map { it.copy(count = TrainerRewards.count(it.count, multiplier)) }.filter { it.count > 0 }
+        val rewardPokemon = if (giveReward) t.rewardPokemon else t.repeatRewardPokemon
         // Prize money (every win): base × opponent's highest level in this battle (after level scaling).
         val topLevel = npcActor.pokemonList.maxOfOrNull { it.effectedPokemon.level } ?: 1
         val playerActor = event.battle.actors.firstOrNull { it.uuid == player.uuid }
@@ -616,11 +622,17 @@ object TrainerModule : WagyumonModule {
         giveItems(player, items)
         val gainedExp = com.wagyumon.feature.economy.TrainerLevel.give(player.uuid, experience.toLong(), "trainer:${t.id}", notify = false)
         runRewardCommands(player, t, commands)
+        val paidBonus = if (bonusMoney > 0) com.wagyumon.feature.economy.Money.give(player.uuid, bonusMoney, "trainer:${t.id}:reward", notify = false) else 0L
+        val givenTms = giveTms(player, t, tms)
         val winMessage = variant?.winMessage?.takeIf { it.isNotEmpty() }
             ?: if (!firstClear && t.rematchWinMessage.isNotEmpty()) t.rematchWinMessage else t.winMessage
         tell(player, "${display(t)}: $winMessage")
         if (paid > 0) tell(player, "§e상금으로 ${com.wagyumon.feature.economy.MoneyRules.format(paid)}를 받았습니다.${if (amulet) " (부적금화 ×2)" else ""}")
+        if (paidBonus > 0) tell(player, "§e보상으로 ${com.wagyumon.feature.economy.MoneyRules.format(paidBonus)}를 받았습니다.")
         if (gainedExp > 0) tell(player, "§b추가 트레이너 경험치 %,d를 얻었습니다.".format(gainedExp))
+        if (givenTms.isNotEmpty()) tell(player, "§a기술머신을 받았습니다: ${givenTms.joinToString()}")
+        // Pokémon after the win message so the "received" line reads in order; a full party/PC only skips that one.
+        rewardPokemon.forEach { value -> TrainerInteractions.give(player, value)?.let { tell(player, "§c포켓몬 보상을 받지 못했습니다: $it") } }
         if (items.isNotEmpty() || commands.isNotEmpty()) {
             val note = if (multiplier != 1.0) " (보상 ×${TrainerRewards.format(multiplier)})" else ""
             tell(player, "${if (giveReward) "승리" else "반복 승리"} 보상을 지급했습니다$note. 인벤토리가 가득 차면 발밑에 떨어집니다.")
@@ -628,6 +640,23 @@ object TrainerModule : WagyumonModule {
         runEvents(player, t, "win")
         // "once": refresh entity tracking now so the trainer disappears without waiting for the player to move.
         if (t.rematch == "once" && !player.hasPermissions(2)) player.serverLevel().chunkSource.move(player)
+    }
+    /** [11] TM rewards. Numbers missing from technical_machines.json are skipped and logged. Returns labels given. */
+    private fun giveTms(player: ServerPlayer, t: TrainerDefinition, rewards: List<TrainerTmReward>): List<String> = rewards.mapNotNull { reward ->
+        val entry = com.wagyumon.feature.tm.TmCatalog.entries.firstOrNull { it.number == reward.number }
+        if (entry == null) {
+            Wagyumon.LOGGER.warn("[트레이너 보상] {}: 등록되지 않은 기술머신 TM{} — 건너뜀", t.id, reward.number)
+            return@mapNotNull null
+        }
+        var count = reward.count
+        while (count > 0) {
+            val stack = com.wagyumon.feature.tm.TechnicalMachines.stack(reward.number)
+            stack.count = minOf(count, stack.maxStackSize)
+            count -= stack.count
+            player.inventory.add(stack)
+            if (!stack.isEmpty) player.drop(stack, false)
+        }
+        entry.label() + if (reward.count > 1) " ×${reward.count}" else ""
     }
     private fun giveItems(player: ServerPlayer, rewards: List<TrainerReward>) {
         for (reward in rewards) {

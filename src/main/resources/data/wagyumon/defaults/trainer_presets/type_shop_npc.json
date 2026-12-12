@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "type_shop_npc",
+  "name": "[유형] 상점 NPC",
+  "trainer": {
+    "name": "상점 직원",
+    "dialogue": ["어서 오세요! 프렌들리숍입니다."],
+    "events": [
+      { "trigger": "interact", "once": false, "conditions": [],
+        "actions": [ { "type": "shop", "id": "friendly_shop" } ] }
+    ],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "rewards": [],
+    "experience": 0,
+    "behavior": { "wander": false, "wanderRadius": 5.0, "engage": false, "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true }
+  }
+}

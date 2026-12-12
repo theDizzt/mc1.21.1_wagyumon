@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "type_move_tutor",
+  "name": "[유형] 기술 가르침 NPC",
+  "trainer": {
+    "name": "기술 가르침꾼",
+    "dialogue": ["기술을 가르쳐 줄까?"],
+    "events": [
+      { "trigger": "interact", "once": false, "conditions": [],
+        "actions": [
+          { "type": "message", "value": "3,000P를 내면 10만볼트를 가르쳐 주지." },
+          { "type": "teach_move", "id": "thunderbolt", "count": 3000 }
+        ] }
+    ],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "rewards": [],
+    "experience": 0,
+    "behavior": { "wander": false, "wanderRadius": 5.0, "engage": false, "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true }
+  }
+}

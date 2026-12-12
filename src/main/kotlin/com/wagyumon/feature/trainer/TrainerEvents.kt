@@ -210,7 +210,7 @@ object TrainerEvents {
                     "shop" -> require(a.id.matches(ID)) { "$ap: 상점 ID(shops.json)를 입력하세요." }
                     "quest_start", "quest_complete" -> require(a.id.matches(ID)) { "$ap: 퀘스트 ID(quests.json)를 입력하세요." }
                     "pokemon" -> {
-                        require(a.value.isNotBlank()) { "$ap: 지급할 포켓몬(속성 문자열 또는 sample:<ID>)을 입력하세요." }
+                        require(a.value.isNotBlank()) { "$ap: 지급할 포켓몬(속성 문자열 또는 @sample:<ID>)을 입력하세요." }
                         runCatching { pokemonCheck(a.value, true) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
                     }
                     "teach_move" -> {
@@ -220,7 +220,7 @@ object TrainerEvents {
                     }
                     "trade" -> {
                         require(a.id.isEmpty() || a.id.matches(SPECIES)) { "$ap: 받을 포켓몬 종 (예: pikachu, 빈칸: 아무 포켓몬)" }
-                        require(a.value.isNotBlank()) { "$ap: 줄 포켓몬(속성 문자열 또는 sample:<ID>)을 입력하세요." }
+                        require(a.value.isNotBlank()) { "$ap: 줄 포켓몬(속성 문자열 또는 @sample:<ID>)을 입력하세요." }
                         runCatching { pokemonCheck(a.value, true) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
                         if (a.id.isNotEmpty()) runCatching { pokemonCheck(a.id, false) }.onFailure { throw IllegalArgumentException("$ap: ${it.message}") }
                     }

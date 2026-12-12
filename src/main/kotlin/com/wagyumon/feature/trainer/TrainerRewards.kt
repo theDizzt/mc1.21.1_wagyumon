@@ -43,6 +43,11 @@ object TrainerRewards {
         return (if (amulet) amount * 2 else amount).coerceIn(0, com.wagyumon.feature.economy.MoneyRules.MAX)
     }
 
+    /** [11] 보상 포켓달러 × [multiplier] (반올림, 0~MoneyRules.MAX). 상금과 달리 부적금화는 적용하지 않는다. */
+    fun money(amount: Long, multiplier: Double): Long =
+        if (amount <= 0 || multiplier <= 0.0) 0L
+        else (amount * multiplier).roundToLong().coerceIn(0, com.wagyumon.feature.economy.MoneyRules.MAX)
+
     /** "1.5", "2", "0.25" */
     fun format(multiplier: Double): String =
         "%.2f".format(java.util.Locale.ROOT, multiplier).trimEnd('0').trimEnd('.')

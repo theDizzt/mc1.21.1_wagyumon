@@ -41,4 +41,13 @@ class TrainerRewardsTest {
         assertEquals(10000L, TrainerRewards.prize(5000, 16, 50, 3.0, true))
         assertEquals(com.wagyumon.feature.economy.MoneyRules.MAX, TrainerRewards.prize(com.wagyumon.feature.economy.MoneyRules.MAX, 0, 1, 1.0, true))
     }
+
+    @Test fun `reward money scales, rounds and caps without amulet coin`() {
+        assertEquals(0L, TrainerRewards.money(0, 2.0))
+        assertEquals(0L, TrainerRewards.money(1000, 0.0))
+        assertEquals(1000L, TrainerRewards.money(1000, 1.0))
+        assertEquals(1500L, TrainerRewards.money(1000, 1.5))
+        assertEquals(3L, TrainerRewards.money(5, 0.5)) // 2.5 → 3
+        assertEquals(com.wagyumon.feature.economy.MoneyRules.MAX, TrainerRewards.money(com.wagyumon.feature.economy.MoneyRules.MAX, 10.0))
+    }
 }

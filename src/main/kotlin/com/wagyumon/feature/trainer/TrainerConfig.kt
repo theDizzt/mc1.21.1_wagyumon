@@ -8,6 +8,8 @@ import net.minecraft.resources.ResourceLocation
 import java.nio.file.Files
 
 data class TrainerReward(var item: String = "minecraft:emerald", var count: Int = 1)
+/** [11] 기술머신 보상: technical_machines.json 번호와 수량 (기술머신은 번호가 붙은 한 아이템이라 일반 아이템 칸으로는 줄 수 없음). */
+data class TrainerTmReward(var number: Int = 1, var count: Int = 1)
 data class TrainerWaypoint(var x: Double = 0.0, var y: Double = 0.0, var z: Double = 0.0, var waitTicks: Int = 40)
 data class TrainerPatrolConfig(
     var enabled: Boolean = false, var speed: Double = 0.8, var mode: String = "loop",
@@ -79,8 +81,22 @@ data class TrainerDefinition(
     var prizeMoney: Long = 0,
     /** [17] 대화 전용 NPC: 배틀 대화창을 열지 않고 말 걸 때 이벤트만 실행 (실행된 이벤트가 없으면 대사를 채팅으로). 시선 감지도 안 함. */
     var talkOnly: Boolean = false,
+    /** [11] 첫 승리(rewardOnce 끔: 매 승리) 보상 포켓달러 — 상금과 별도, × 보상 배율. */
+    var rewardMoney: Long = 0,
+    /** [11] 반복 승리 보상 포켓달러 (× 보상 배율). */
+    var repeatRewardMoney: Long = 0,
+    /** [11] 첫 승리 / 반복 승리 기술머신 (수량 × 보상 배율). */
+    var rewardTms: List<TrainerTmReward> = emptyList(),
+    var repeatRewardTms: List<TrainerTmReward> = emptyList(),
+    /** [11] 첫 승리 / 반복 승리 포켓몬 (속성 문자열 또는 `@sample:<ID>`, 배율 미적용). 파티가 차면 PC, 둘 다 차면 안내. */
+    var rewardPokemon: List<String> = emptyList(),
+    var repeatRewardPokemon: List<String> = emptyList(),
 ) {
-    companion object { val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day") }
+    companion object {
+        val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day")
+        const val MAX_TM_REWARDS = 16
+        const val MAX_POKEMON_REWARDS = 3
+    }
 }
 data class TrainerSettings(var trainers: List<TrainerDefinition> = listOf(TrainerDefinition()))
 
@@ -171,6 +187,23 @@ object TrainerConfig {
                 val dx = a.x-b.x; val dy = a.y-b.y; val dz = a.z-b.z
                 dx*dx+dy*dy+dz*dz <= 32.0*32.0
             }) { "${t.id}: 인접 경로 지점 사이는 최대 32블록" }
+            for ((kind, money) in listOf("첫 승리" to t.rewardMoney, "반복 승리" to t.repeatRewardMoney))
+                require(money in 0..com.wagyumon.feature.economy.MoneyRules.MAX) { "${t.id}: $kind 보상 포켓달러는 0~999,999,999" }
+            for ((kind, tms) in listOf("첫 승리" to t.rewardTms, "반복 승리" to t.repeatRewardTms)) {
+                requireNotNull(tms) { "${t.id}: $kind 기술머신 보상이 비었습니다." }
+                require(tms.size <= TrainerDefinition.MAX_TM_REWARDS) { "${t.id}: $kind 기술머신 보상은 최대 ${TrainerDefinition.MAX_TM_REWARDS}종" }
+                // 번호가 기술머신 목록에 있는지는 지급할 때 확인 (목록은 서버 시작 뒤에 불러오고 따로 바뀔 수 있음).
+                tms.forEach { require(it.number in 1..9999 && it.count in 1..64) { "${t.id}: $kind 기술머신 번호 1~9999, 수량 1~64: TM${it.number}" } }
+            }
+            for ((kind, list) in listOf("첫 승리" to t.rewardPokemon, "반복 승리" to t.repeatRewardPokemon)) {
+                requireNotNull(list) { "${t.id}: $kind 포켓몬 보상이 비었습니다." }
+                require(list.size <= TrainerDefinition.MAX_POKEMON_REWARDS) { "${t.id}: $kind 포켓몬 보상은 최대 ${TrainerDefinition.MAX_POKEMON_REWARDS}마리" }
+                list.forEachIndexed { i, value ->
+                    require(value.isNotBlank() && value.length <= 512) { "${t.id}: $kind 포켓몬 ${i + 1}을(를) 입력하세요 (최대 512자)." }
+                    try { pokemonCheck(value, true) }
+                    catch (e: Exception) { throw IllegalArgumentException("${t.id}: $kind 포켓몬 ${i + 1}: ${e.message}", e) }
+                }
+            }
             (t.rewards + t.repeatRewards).forEach { reward ->
                 val key = ResourceLocation.parse(reward.item)
                 require(BuiltInRegistries.ITEM.containsKey(key) && key != ResourceLocation.withDefaultNamespace("air") && reward.count in 1..64) {

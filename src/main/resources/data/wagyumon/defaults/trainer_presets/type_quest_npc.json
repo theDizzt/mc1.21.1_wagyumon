@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "type_quest_npc",
+  "name": "[유형] 퀘스트 NPC",
+  "trainer": {
+    "name": "의뢰인",
+    "dialogue": ["부탁할 일이 생기면 다시 말을 걸게요."],
+    "clearedDialogue": ["지난번엔 정말 고마웠어요!"],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "rewards": [],
+    "experience": 0,
+    "behavior": { "wander": false, "wanderRadius": 5.0, "engage": false, "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true }
+  }
+}

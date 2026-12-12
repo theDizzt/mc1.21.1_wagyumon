@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "type_heal_npc",
+  "name": "[유형] 포켓몬 회복 NPC",
+  "trainer": {
+    "name": "간호사",
+    "dialogue": ["포켓몬센터에 어서 오세요."],
+    "events": [
+      { "trigger": "interact", "once": false, "conditions": [],
+        "actions": [
+          { "type": "message", "value": "맡겨 주신 포켓몬을 회복시켜 드릴게요." },
+          { "type": "heal" },
+          { "type": "message", "value": "포켓몬이 모두 건강해졌어요! 또 오세요." }
+        ] }
+    ],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "rewards": [],
+    "experience": 0,
+    "behavior": { "wander": false, "wanderRadius": 5.0, "engage": false, "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true }
+  }
+}

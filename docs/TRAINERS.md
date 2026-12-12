@@ -155,10 +155,13 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 
 **보상**
 
-- 첫 보상: `rewards`(아이템), `experience`, `rewardCommands`(명령어). 반복 보상: `repeatRewards`, `repeatExperience`, `repeatRewardCommands`.
+- 첫 보상: `rewards`(아이템), `experience`, `rewardMoney`(포켓달러), `rewardTms`(기술머신), `rewardPokemon`(포켓몬), `rewardCommands`(명령어). 반복 보상: 같은 이름 앞에 `repeat` — `repeatRewards`, `repeatExperience`, `repeatRewardMoney`, `repeatRewardTms`, `repeatRewardPokemon`, `repeatRewardCommands`.
+- **보상 포켓달러** (`rewardMoney`, 0~999,999,999): 상금(`prizeBase`·`prizeMoney`, 매 승리)과 별도로 첫/반복 보상에서 주는 금액입니다. 보상 배율을 곱하고, 부적금화 2배는 적용하지 않습니다.
+- **기술머신** (`rewardTms`, 최대 16종): `{"number": 24, "count": 1}`처럼 `technical_machines.json`의 번호와 수량. 수량에 보상 배율을 곱합니다. 편집기 보상 탭의 **+ 기술머신**으로 목록에서 고르고, 이미 넣은 칸의 버튼을 누르면 다른 기술머신으로 바꿉니다. 지급할 때 목록에 없는 번호는 건너뛰고 서버 로그에 남깁니다.
+- **포켓몬** (`rewardPokemon`, 최대 3마리): 속성 문자열(`eevee level=10 shiny=yes`) 또는 샘플 참조(`@sample:<샘플 ID>`). 배율과 관계없이 적은 그대로 주며 파티가 차면 PC로 보냅니다. 둘 다 가득 차면 그 포켓몬만 받지 못했다고 알립니다. 편집기에서 **+ 포켓몬 샘플**(샘플 목록에서 선택)·**+ 포켓몬 직접**으로 추가합니다.
 - `rewardOnce: true`(첫 보상: 1회만): 첫 승리에 첫 보상, 그 뒤 승리마다 반복 보상. 반복 보상을 비워 두면 기존처럼 아무것도 주지 않습니다.
 - `rewardOnce: false`(첫 보상: 매 승리): 모든 승리에 첫 보상. 반복 보상은 쓰지 않습니다.
-- 보상 명령어는 목록당 최대 8개, 각 256자. 서버 권한(레벨 4)으로 출력 없이 실행하며 `{player}`는 플레이어 이름, `{uuid}`는 UUID로 바뀝니다. 앞의 `/`는 있어도 됩니다. 실패한 명령은 서버 로그에 남고 나머지 보상은 계속 지급합니다. 포켓몬 지급(예: Cobblemon `givepokemonother {player} pikachu level=10`)은 명령어로 연결하세요.
+- 보상 명령어는 목록당 최대 8개, 각 256자. 서버 권한(레벨 4)으로 출력 없이 실행하며 `{player}`는 플레이어 이름, `{uuid}`는 UUID로 바뀝니다. 앞의 `/`는 있어도 됩니다. 실패한 명령은 서버 로그에 남고 나머지 보상은 계속 지급합니다. 포켓몬·기술머신·포켓달러는 위 전용 칸을 쓰는 편이 안전합니다(저장할 때 검증).
 - 보상 명령어는 `trainers.json`을 수정할 수 있는 관리자만 설정할 수 있지만 서버 최고 권한으로 실행되므로 신뢰할 수 있는 명령만 넣으세요.
 - **보상 배율** (`rewardMultiplier`, 0~10, 기본 1): 보상 탭 "보상 배율". 아이템 수량과 경험치에 곱합니다(반올림, 주던 아이템은 최소 1개). 명령어에서는 `{x:500}`처럼 쓰면 500 × 배율(반올림)로 바뀝니다. 예: `cobbledollars give {player} {x:500}`.
 - **레벨 보정 추가 배율** (`levelRewardBonus`): 켜면 레벨 보정(`rules.levelMode`)을 쓸 때 1 + 보정치/50 배를 더 곱합니다(+5 ×1.1, +20 ×1.4, +50 ×2, +75 ×2.5). 고정 레벨이면 영향 없음.
@@ -175,6 +178,10 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
   "rewardOnce": true,
   "rewards": [{"item": "minecraft:diamond", "count": 1}],
   "rewardCommands": ["give {player} minecraft:experience_bottle 4"],
+  "rewardMoney": 3000,
+  "rewardTms": [{"number": 24, "count": 1}],
+  "rewardPokemon": ["@sample:starter_eevee"],
+  "repeatRewardMoney": 500,
   "repeatRewards": [{"item": "minecraft:emerald", "count": 2}],
   "repeatExperience": 20
 }
@@ -331,9 +338,9 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 | `shop` | `id` | 와규몬 상점 열기 (`shops.json` 상점 ID). 말 걸 때(interact) 시점에서 열리면 도전 대화창 대신 상점이 열립니다 ([경제](ECONOMY.md#와규몬-상점)) |
 | `quest_start` | `id` | 퀘스트 시작. 받을 수 없으면 이유를 알리고 남은 결과 중단 ([퀘스트](QUESTS.md)) |
 | `quest_complete` | `id` | 퀘스트 완료(보고). 목표 미달이면 진행도를 알리고 남은 결과 중단 |
-| `pokemon` | `value` | 포켓몬 지급. 속성 문자열(`eevee level=5 shiny=yes`) 또는 `sample:<샘플 ID>`(포켓몬 샘플), 크기 접미사 ` #scale=1.5` 사용 가능. 파티가 차면 PC, 둘 다 가득 차면 남은 결과 중단 |
+| `pokemon` | `value` | 포켓몬 지급. 속성 문자열(`eevee level=5 shiny=yes`) 또는 `@sample:<샘플 ID>`(포켓몬 샘플), 크기 접미사 ` #scale=1.5` 사용 가능. 파티가 차면 PC, 둘 다 가득 차면 남은 결과 중단 |
 | `teach_move` | `id` = 기술 ID, `count` = 가격(P, 0 무료), `value` | 기술 가르치기. Cobblemon 파티 선택 화면에서 포켓몬을 고르고, 기술이 4개면 잊을 기술을 고릅니다. 잊은 기술은 Cobblemon 기술 교체 목록에 남습니다. `value` 빈칸: 배울 수 있는 포켓몬(레벨업·기술머신·가르침·알·특수 기술 목록)만, `any`: 아무 포켓몬 |
-| `trade` | `id` = 받을 종(빈칸: 아무 포켓몬), `value` = 줄 포켓몬 | 포켓몬 교환. 파티에서 받을 종의 포켓몬(교환 불가 표시 제외)을 고르면 그 포켓몬을 가져가고 `value` 포켓몬(속성 문자열·`sample:<ID>`)을 줍니다 |
+| `trade` | `id` = 받을 종(빈칸: 아무 포켓몬), `value` = 줄 포켓몬 | 포켓몬 교환. 파티에서 받을 종의 포켓몬(교환 불가 표시 제외)을 고르면 그 포켓몬을 가져가고 `value` 포켓몬(속성 문자열·`@sample:<ID>`)을 줍니다 |
 | `story` | `count` | 스토리 진행 단계를 N으로 설정 (낮추기도 함) |
 | `hall_of_fame` | 없음 | 전당 등록. 처음이면 트레이너 카드의 "첫 전당 등록" 날짜를 남기고, 이후에는 횟수(`hall_of_fame.count`)만 늘립니다. 챔피언 NPC의 `win` 이벤트에 쓰세요 |
 
@@ -415,7 +422,20 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 - 파티는 샘플 없이도 동작하도록 속성 문자열로 넣었습니다. 스킨·배틀 음악·보상 명령어는 비어 있고, 보상은 바닐라 아이템과 트레이너 경험치만 사용합니다.
 - **배지**는 프리셋에 들어가지 않습니다. 체육관 관장을 만든 뒤 `badges.json`에서 해당 트레이너 ID를 배지 지급 트레이너로 연결하세요.
 - 기본 프리셋은 **처음 한 번만** 설치되고 기존 파일을 덮어쓰지 않습니다. 수정한 내용은 유지되고, 삭제한 프리셋은 다시 생기지 않습니다(설치 기록: `trainer_presets/.defaults_installed`). 지운 기본 프리셋을 되살리려면 `/wm trainer presets restore_defaults`를 사용하세요(이미 있는 파일은 그대로 둡니다).
-- 레이드 보스와 배틀 타워 트레이너는 각각 레이드 기능·배틀 타워 설정에서 다루므로 포함하지 않았습니다. 상점·회복·교환·기술 가르침·퀘스트 같은 비전투 NPC 유형은 조건·결과·이벤트([12]~[14]) 구현 후 추가합니다.
+- 레이드 보스와 배틀 타워 트레이너는 각각 레이드 기능·배틀 타워 설정에서 다루므로 포함하지 않았습니다.
+
+**비전투 NPC 유형**: 모두 대화 전용(`talkOnly`)이며 제자리에서 플레이어를 바라보고, 감지·상금·보상이 없습니다. 파티 `pidgey level=5`는 형식상 필요한 자리 채움이라 배틀에 쓰이지 않습니다. 말 걸기(`interact`) 이벤트가 실행되면 기본 대사는 생략되고, 실행된 이벤트가 없을 때만 기본 대사를 채팅으로 보여 줍니다.
+
+| ID | 유형 | 말 걸면 |
+|---|---|---|
+| `type_story_npc` | 스토리 진행 NPC | 스토리 0단계면 안내 대사 후 스토리 1단계로 설정, 그 뒤로는 기본 대사 |
+| `type_quest_npc` | 퀘스트 NPC | 이벤트 없음. `quests.json`의 `giver`·`reporter`에 이 NPC의 트레이너 ID를 넣으면 의뢰·보고를 자동 처리 |
+| `type_shop_npc` | 상점 NPC | 상점 `friendly_shop` 열기 (다른 상점이면 결과의 ID를 `shops.json` ID로 변경) |
+| `type_heal_npc` | 포켓몬 회복 NPC | 안내 대사 → 파티 회복 → 완료 대사 (매번) |
+| `type_trade_npc` | 포켓몬 교환 NPC | 구구를 받고 이브이 Lv.10을 줌, 플레이어당 1회. 교환 후에는 기본 대사 |
+| `type_move_tutor` | 기술 가르침 NPC | 3,000P에 10만볼트를 배울 수 있는 포켓몬에게 가르침 (매번) |
+
+이 6종은 기존 서버에도 다음 시작 때 추가됩니다(설치 기록에 없는 ID만).
 
 프리셋 파일에는 트레이너 ID와 월드 배치 정보가 들어가지 않습니다. 이동 경로는 배치 지점 기준 상대 좌표입니다. 그래서 파일을 그대로 다른 서버의 `trainer_presets/`로 복사해 쓸 수 있습니다. 샘플·스킨·음악 파일은 따로 함께 복사해야 합니다.
 
