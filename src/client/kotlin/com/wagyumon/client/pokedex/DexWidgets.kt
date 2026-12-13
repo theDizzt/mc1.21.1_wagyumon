@@ -295,7 +295,7 @@ object DexModels {
             stack.scale(matrixScale, matrixScale, matrixScale)
             state.currentAspects = aspects
             state.updateAge(ticks.toInt())
-            state.updatePartialTicks(ticks - ticks.toInt())
+            val partialTickDelta = (ticks - ticks.toInt()) - state.currentPartialTicks
             val shade = if (silhouette) 0f else 1f
             drawProfilePokemon(
                 renderablePokemon = RenderablePokemon(species, aspects, ItemStack.EMPTY),
@@ -303,7 +303,7 @@ object DexModels {
                 rotation = rotation,
                 poseType = pose,
                 state = state,
-                partialTicks = ticks - ticks.toInt(),
+                partialTicks = partialTickDelta,
                 scale = modelScale,
                 r = shade, g = shade, b = shade,
             )
