@@ -18,6 +18,8 @@ import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.sounds.SoundEvent
 import org.joml.Quaternionf
 import org.lwjgl.glfw.GLFW
 
@@ -45,6 +47,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private var posesKnown = false
     private var modelState = FloatingState()
     private var pendingCry = true
+    private var playingCry: SimpleSoundInstance? = null
     private val clickable = ArrayList<Pair<IntArray, () -> Unit>>()
 
     private val row get() = list[index]
@@ -79,6 +82,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     }
 
     private fun refreshForm() {
+        stopCry()
         val f = form
         genders = if (f == null) emptyList() else runCatching { manager.getSeenGenders(row.entry, f) }.getOrDefault(emptySet())
             .filter { it != Gender.GENDERLESS }.sortedBy { it.ordinal }
@@ -685,10 +689,33 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val list = listOf(PoseType.PROFILE) + POSE_NAMES.keys.filter { it != PoseType.PROFILE && it in found }
             if (list.size > 1) { poses = list; rebuildWidgets() }
         }
-        if (pendingCry && modelState.currentModel != null) {
+        if (pendingCry) {
             pendingCry = false
-            runCatching { modelState.activeAnimations.clear(); modelState.addFirstAnimation(setOf("cry")) }
+            playCry()
         }
+    }
+
+    private fun playCry() {
+        val manager = minecraft?.soundManager ?: return
+        stopCry()
+        val species = row.species.resourceIdentifier
+        val base = "pokemon.${species.path}"
+        val id = listOf("${base}_${formData.name.lowercase()}.cry", "$base.cry")
+            .mapNotNull { ResourceLocation.tryParse("${species.namespace}:$it") }
+            .firstOrNull { manager.getSoundEvent(it) != null } ?: return
+        val sound = SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id), 1f)
+        playingCry = sound
+        manager.play(sound)
+    }
+
+    private fun stopCry() {
+        playingCry?.let { minecraft?.soundManager?.stop(it) }
+        playingCry = null
+    }
+
+    override fun removed() {
+        stopCry()
+        super.removed()
     }
 
     // ---------- 입력 ----------

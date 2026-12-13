@@ -20,7 +20,7 @@ import net.minecraft.network.chat.Component
  * [draft] returns the editor's current draft; [onApply] receives a preset trainer (without ID) and a status message.
  */
 class TrainerPresetScreen(private val parent: Screen, private val draft: () -> JsonObject,
-    private val onApply: (JsonObject, String) -> Unit) : Screen(Component.literal("트레이너 프리셋")), com.wagyumon.client.editor.LightEditor {
+    private val onApply: (JsonObject, String) -> Unit, private val removeOnSelect: Boolean = false) : Screen(Component.literal(if (removeOnSelect) "제거할 프리셋 선택" else "트레이너 프리셋")), com.wagyumon.client.editor.LightEditor {
     private var presets: List<TrainerPresetSummary> = emptyList()
     private var focused = ""
     private var query = ""
@@ -66,9 +66,7 @@ class TrainerPresetScreen(private val parent: Screen, private val draft: () -> J
         }.active = !waiting && selected != null
         button("삭제", sideX, height - 68) {
             val target = selected ?: return@button
-            confirm("프리셋 삭제", "'${target.name}' (${target.id}) 프리셋을 삭제할까요? 트레이너 정의와 배치된 NPC에는 영향이 없습니다.") {
-                send(TrainerPresetRequest(0, "delete", target.id, target.revision))
-            }
+            confirmRemoval(target)
         }.active = !waiting && selected != null
         button("목록 새로고침", sideX, height - 45) { send(TrainerPresetRequest(0, "list")) }.active = !waiting
         button("돌아가기", sideX, height - 22) { onClose() }
@@ -93,10 +91,17 @@ class TrainerPresetScreen(private val parent: Screen, private val draft: () -> J
             val warn = if (p.missing.isEmpty()) "" else " ⚠"
             choice("${if (p.id == focused) "▶ " else ""}${p.name} · ${p.id}$warn", 55 + i * 23, details(p)) {
                 focused = p.id; rebuildWidgets()
+                if (removeOnSelect) confirmRemoval(p)
             }.active = !waiting
         }
         choice("이전 페이지 (${listPage + 1}/$pages)", height - 45, null) { listPage--; results() }.active = listPage > 0
         choice("다음 페이지", height - 22, null) { listPage++; results() }.active = listPage + 1 < pages
+    }
+
+    private fun confirmRemoval(target: TrainerPresetSummary) {
+        confirm("프리셋 삭제", "'${target.name}' (${target.id}) 프리셋을 삭제할까요? 트레이너 정의와 배치된 NPC에는 영향이 없습니다.") {
+            send(TrainerPresetRequest(0, "delete", target.id, target.revision))
+        }
     }
 
     private fun details(p: TrainerPresetSummary) = buildString {

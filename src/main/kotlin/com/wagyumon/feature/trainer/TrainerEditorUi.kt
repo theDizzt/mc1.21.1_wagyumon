@@ -21,7 +21,7 @@ data class TrainerNpcInfo(val uuid: String, val trainerId: String, val x: Double
 data class TrainerEditorView(val trainers: List<TrainerSummary>, val originalId: String, val revision: String,
     val draft: TrainerDefinition, val message: String = "", val result: String = "open",
     val music: List<TrainerMusicChoice> = emptyList(), val defaultMusic: String = "",
-    val npc: TrainerNpcInfo? = null)
+    val npc: TrainerNpcInfo? = null, val nameTag: String? = null)
 
 data class TrainerEditorViewPayload(val json: String) : CustomPacketPayload {
     override fun type() = TYPE
@@ -57,7 +57,13 @@ object TrainerEditorUi {
         WagyumonNetwork.s2c(TrainerEditorViewPayload.TYPE, TrainerEditorViewPayload.CODEC)
         WagyumonNetwork.c2s(TrainerEditorRequest.TYPE, TrainerEditorRequest.CODEC) { request, admin ->
             if (!admin.createCommandSourceStack().hasPermission(2)) return@c2s
-            if (request.json.isEmpty()) open(admin, request.id) else save(admin, request)
+            if (request.revision == "name_tag") {
+                val result = runCatching { TrainerModule.changeNameTag(request.id, request.json) }
+                val reply = TrainerEditorView(emptyList(), request.id, "", TrainerDefinition(),
+                    result.exceptionOrNull()?.message ?: "네 자리 태그를 변경했습니다.",
+                    if (result.isSuccess) "tag_changed" else "error", nameTag = TrainerModule.nameTag(request.id))
+                WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(reply)))
+            } else if (request.json.isEmpty()) open(admin, request.id) else save(admin, request)
         }
     }
     @JvmStatic @JvmOverloads fun open(admin: ServerPlayer, id: String, npc: TrainerNpcInfo? = null, note: String = "") {
@@ -68,7 +74,7 @@ object TrainerEditorUi {
             val view = TrainerEditorView(definitions.values.map { TrainerSummary(it.id, it.name) }, id,
                 revision(Files.readAllBytes(TrainerConfig.file)), draft,
                 music = musicChoices(), defaultMusic = com.wagyumon.feature.region.RegionModule.defaultTrainerMusic(),
-                npc = npc, message = note)
+                npc = npc, message = note, nameTag = TrainerModule.nameTag(id))
             if (!WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(view)))) Messages.error(admin.createCommandSourceStack(), "클라이언트를 업데이트해야 편집 화면을 열 수 있습니다.")
         } catch (e: Exception) {
             val message = "트레이너 편집기 열기 실패: ${e.message}"
@@ -115,7 +121,7 @@ object TrainerEditorUi {
                 revision(Files.readAllBytes(TrainerConfig.file)), draft,
                 "저장했습니다. 같은 ID의 모든 NPC에 반영됩니다." + com.wagyumon.feature.species.HoehwaDexAudit.warning(
                     com.wagyumon.feature.species.HoehwaDexAudit.partyIssues(draft.party)), "saved",
-                musicChoices(), com.wagyumon.feature.region.RegionModule.defaultTrainerMusic())
+                musicChoices(), com.wagyumon.feature.region.RegionModule.defaultTrainerMusic(), nameTag = TrainerModule.nameTag(draft.id))
             WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(view)))
         } else {
             val view = TrainerEditorView(emptyList(), request.id, request.revision, TrainerDefinition(), problem.take(500), "error")

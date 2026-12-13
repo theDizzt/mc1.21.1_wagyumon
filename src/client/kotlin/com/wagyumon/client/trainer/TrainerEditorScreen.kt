@@ -234,6 +234,21 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         section("기본 정보")
         text("ID (소문자·숫자·_·-, 저장 후 변경 불가)", draft, "id", 48, editable = view.originalId.isEmpty())
         text("이름 (유저 닉네임 규칙)", draft, "name", 64)
+        if (view.originalId.isEmpty()) note("네 자리 태그는 트레이너를 저장한 뒤 지정할 수 있습니다.")
+        else if (view.nameTag == null) note("네 자리 태그를 사용하려면 닉네임 모듈을 활성화하세요.")
+        else {
+            if (!placementInput.has("basicTag")) placementInput.addProperty("basicTag", view.nameTag)
+            text("네 자리 태그 (현재 #${view.nameTag})", placementInput, "basicTag", 4)
+            buttons(Btn("태그 적용") {
+                val digits = placementInput.get("basicTag").asString
+                if (WagyumonClientNetwork.send(TrainerEditorRequest(view.originalId, "name_tag", digits))) {
+                    waiting = true; waitTicks = 0; rebuildWidgets()
+                }
+            })
+        }
+        buttons(Btn("프리셋 제거") {
+            minecraft!!.setScreen(TrainerPresetScreen(this, { draft.deepCopy() }, ::applyPreset, removeOnSelect = true))
+        })
         text("NPC 클래스", draft, "npcClass", 128)
         val talkOnly = flag(draft, "talkOnly")
         buttons(Btn(if (talkOnly) "대화 전용 NPC: 켬 (배틀 없음)" else "대화 전용 NPC: 끔 (트레이너)",
@@ -1071,6 +1086,14 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     }
     fun accept(next: TrainerEditorView) {
         waiting = false
+        if (next.result == "tag_changed") {
+            view = view.copy(nameTag = next.nameTag, npc = view.npc?.copy(nameTag = next.nameTag))
+            placementInput.addProperty("nameTag", next.nameTag)
+            message = next.message
+            rebuildWidgets()
+            return
+        }
+        if (next.result != "error") placementInput.remove("basicTag")
         if (next.result != "error") {
             if (next.originalId != view.originalId) content.reset()
             // Save replies do not carry the NPC: keep the 배치 tab while editing the same trainer.
@@ -1086,7 +1109,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         waiting = false
         val npc = view.npc
         val updated = reply.npc
-        if (updated != null) { view = view.copy(npc = updated); fillPlacementInput(updated) }
+        if (updated != null) { view = view.copy(npc = updated, nameTag = updated.nameTag); placementInput.remove("basicTag"); fillPlacementInput(updated) }
         else if (reply.ok && npc != null) { view = view.copy(npc = null); tab = 0; content.reset() }
         message = reply.message
         rebuildWidgets()

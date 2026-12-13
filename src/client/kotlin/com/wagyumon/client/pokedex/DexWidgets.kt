@@ -266,6 +266,7 @@ object DexDraw {
  */
 object DexModels {
     private val states = HashMap<String, FloatingState>()
+    private val lastPartialTicks = java.util.WeakHashMap<FloatingState, Float>()
     private val failed = HashSet<String>()
 
     fun stateFor(key: String, aspects: Set<String>): FloatingState =
@@ -295,7 +296,8 @@ object DexModels {
             stack.scale(matrixScale, matrixScale, matrixScale)
             state.currentAspects = aspects
             state.updateAge(ticks.toInt())
-            val partialTickDelta = (ticks - ticks.toInt()) - state.currentPartialTicks
+            val partialTick = ticks - ticks.toInt()
+            val partialTickDelta = partialTick - (lastPartialTicks.put(state, partialTick) ?: 0f)
             val shade = if (silhouette) 0f else 1f
             drawProfilePokemon(
                 renderablePokemon = RenderablePokemon(species, aspects, ItemStack.EMPTY),

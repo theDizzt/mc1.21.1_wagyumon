@@ -925,9 +925,9 @@ object TrainerModule : WagyumonModule {
 
     internal fun nameTag(id: String) = definitions[id]?.let(::identity)?.tag?.toString()?.padStart(4, '0')
 
-    internal fun changeNameTag(npc: NPCEntity, digits: String) {
+    internal fun changeNameTag(id: String, digits: String) {
         require(digits.matches(Regex("[0-9]{4}")) && digits != "0000") { "0001~9999 사이의 네 자리 숫자를 입력하세요." }
-        val trainer = requireNotNull(definitions[trainerId(npc)]) { "트레이너 설정이 없습니다." }
+        val trainer = requireNotNull(definitions[id]) { "트레이너 설정이 없습니다." }
         val current = requireNotNull(identity(trainer)) { "닉네임 기능을 사용할 수 없습니다." }
         val entry = com.wagyumon.feature.nickname.NicknameRegistry.set(current.owner, trainer.name, digits.toInt())
         val name = com.wagyumon.feature.nickname.NicknameModule.nameComponent(entry)

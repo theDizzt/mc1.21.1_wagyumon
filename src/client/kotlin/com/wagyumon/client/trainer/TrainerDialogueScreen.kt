@@ -3,6 +3,8 @@ package com.wagyumon.client.trainer
 import com.mojang.blaze3d.platform.NativeImage
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.client.pokedex.DexButton
+import com.wagyumon.client.pokedex.DexDraw
 import com.wagyumon.feature.trainer.DialogueLine
 import com.wagyumon.feature.trainer.DialogueLines
 import com.wagyumon.feature.trainer.PortraitPayload
@@ -90,12 +92,14 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private var backlogScroll = 0
     private val animated = HashSet<Int>()
     private var boxX = 0
-    private var boxY = 0
+    private val boxY get() = height - boxH - 10
     private var boxW = 0
-    private val boxH = 74
+    private var rewardLines = emptyList<FormattedCharSequence>()
+    private val boxH get() = if (challengeRow) 92 + rewardLines.size * (font.lineHeight + 2) else 74
     private val challengeRow get() = view.mode == "challenge" && last
-    private val challengeY get() = boxY - 42
-    private val buttons = mutableListOf<Button>()
+    private val challengeY get() = boxY + boxH - 25
+    private val buttons = mutableListOf<DexButton>()
+    private val accent = 0xFF416CA8.toInt()
 
     private val replay get() = view.mode == "replay"
     private val current get() = pages.getOrNull(page)
@@ -106,8 +110,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     override fun init() {
         boxW = min(width - 24, 560).coerceAtLeast(160)
         boxX = (width - boxW) / 2
-        boxY = height - boxH - 10
         val textW = boxW - 28
+        rewardLines = font.split(Component.literal(view.status), textW)
         val linesPerPage = 4
         // Each line becomes one or more pages of up to 4 wrapped rows; the header stays with every page of the line.
         pages = view.lines.flatMapIndexed { i, raw ->
@@ -123,8 +127,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private fun layoutButtons() {
         buttons.forEach(::removeWidget); buttons.clear()
         fun small(label: String, x: Int, tip: String, action: () -> Unit) {
-            val b = Button.builder(Component.literal(label)) { action() }.bounds(x, boxY - 16, 34, 14)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tip))).build()
+            val b = DexButton(x, boxY - 16, 34, 14, label, { accent }, onPress = action)
+            b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(tip))
             buttons += addRenderableWidget(b)
         }
         val right = boxX + boxW
@@ -132,12 +136,12 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         small(if (auto) "자동■" else "자동", right - 72, "다 나오면 잠시 뒤 자동으로 넘깁니다 (A)") { auto = !auto; layoutButtons() }
         small("끝으로", right - 36, "남은 대사를 건너뜁니다") { skipToEnd() }
         if (challengeRow && !typing()) {
-            val w = (boxW - 12) / 2
+            val w = (boxW - 36) / 2
             val y = challengeY
-            val accept = Button.builder(Component.literal("배틀 도전")) { answer(true) }.bounds(boxX, y, w, 20).build()
+            val accept = DexButton(boxX + 14, y, w, 18, "배틀 도전", { accent }, filled = true) { answer(true) }
             accept.active = view.canChallenge
             buttons += addRenderableWidget(accept)
-            buttons += addRenderableWidget(Button.builder(Component.literal("다음에 할게요")) { answer(false) }.bounds(boxX + w + 12, y, w, 20).build())
+            buttons += addRenderableWidget(DexButton(boxX + 22 + w, y, w, 18, "다음에 할게요", { accent }) { answer(false) })
         }
     }
 
@@ -227,6 +231,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     /** No blur: the world (and the NPC) stays visible behind the text box. */
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         g.fillGradient(0, height / 2, width, height, 0x00000000, 0xA0000000.toInt())
+        DexDraw.roundRect(g, boxX, boxY, boxW, boxH, 0xFFB4C9E1.toInt())
+        DexDraw.roundRect(g, boxX + 1, boxY + 1, boxW - 2, boxH - 2, 0xFFF6F9FD.toInt())
     }
 
     private fun speakerName(line: DialogueLine): String = when (line.speaker) {
@@ -241,8 +247,6 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         val p = current
         if (!backlog && p != null) portrait(g, p.line, mouseX, mouseY)
         // Text box.
-        g.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0xE8141C26.toInt())
-        g.fill(boxX, boxY, boxX + boxW, boxY + 2, 0xFFEDC36A.toInt())
         if (p != null) {
             val pageLabel = if (pages.size > 1) "${page + 1}/${pages.size}" else ""
             val headerRight = boxX + boxW - 112
@@ -251,8 +255,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             if (name.isNotEmpty()) {
                 val w = font.width(name) + 16
                 val x = if (side(p.line) == "right") pageX - 4 - w else boxX + 8
-                g.fill(x, boxY - 13, x + w, boxY, 0xF0EDC36A.toInt())
-                g.drawString(font, name, x + 8, boxY - 10, 0xFF1B2430.toInt(), false)
+                DexDraw.roundRect(g, x, boxY - 14, w, 14, accent)
+                g.drawString(font, name, x + 8, boxY - 11, -1, false)
             }
             if (pageLabel.isNotEmpty()) g.drawString(font, pageLabel, pageX, boxY - 12, 0xFFFFFFFF.toInt(), false)
             var left = shown.toInt()
@@ -260,14 +264,14 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             for (row in p.text) {
                 if (left <= 0) break
                 val visible = if (left >= row.length) row else row.substring(0, left)
-                g.drawString(font, visible, boxX + 14, y, if (p.line.speaker == "narrator") 0xFFC9D3DE.toInt() else 0xFFF1F4F8.toInt(), false)
+                g.drawString(font, visible, boxX + 14, y, if (p.line.speaker == "narrator") 0xFF50657B.toInt() else 0xFF253449.toInt(), false)
                 left -= row.length
                 y += font.lineHeight + 4
             }
             if (!typing()) {
                 if (view.mode == "challenge" && last) {
-                    font.split(Component.literal(view.status), boxW - 28).take(1).forEach {
-                        g.drawString(font, it, boxX + 14, boxY + boxH - 13, if (view.canChallenge) 0xFFAFC7BD.toInt() else 0xFFFFBD91.toInt(), false)
+                    rewardLines.forEachIndexed { index, line ->
+                        g.drawString(font, line, boxX + 14, boxY + 62 + index * (font.lineHeight + 2), if (view.canChallenge) accent else 0xFF944622.toInt(), false)
                     }
                 } else if ((System.currentTimeMillis() / 400) % 2 == 0L) {
                     g.drawString(font, if (last) "■" else "▼", boxX + boxW - 16, boxY + boxH - 14, 0xFFEDC36A.toInt(), false)
@@ -287,7 +291,7 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             val hash = view.portraits[id]
             if (hash != null || replay) PortraitTextures.get(id, hash.orEmpty()) else null
         }
-        val bottom = if (challengeRow) challengeY - 4 else boxY - 20
+        val bottom = boxY - 20
         val maxH = (bottom - 4).coerceAtMost(200)
         if (maxH <= 0) return
         if (tex != null) {

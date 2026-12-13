@@ -256,7 +256,7 @@ object TrainerPlacement {
                     "NPC 태그를 변경했습니다."
                 }
                 "name_tag" -> {
-                    TrainerModule.changeNameTag(npc, request.id)
+                    TrainerModule.changeNameTag(requireNotNull(TrainerModule.trainerOf(npc)), request.id)
                     "트레이너의 이름표 번호를 변경했습니다."
                 }
                 "purge" -> {
