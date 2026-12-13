@@ -19,6 +19,44 @@ data class RegionDefinition(
     val properties: JsonObject = JsonObject(),
     val fly: FlyDestination? = null,
 ) {
+    @delegate:Transient
+    val footprintArea: Double by lazy {
+        val footprint = java.awt.geom.Area()
+        for (shape in shapes) {
+            val outline = if (shape.type == "cuboid") {
+                java.awt.geom.Rectangle2D.Double(shape.min[0], shape.min[2], shape.max[0] - shape.min[0], shape.max[2] - shape.min[2])
+            } else java.awt.geom.Path2D.Double().apply {
+                moveTo(shape.points.first()[0], shape.points.first()[1])
+                for (point in shape.points.drop(1)) lineTo(point[0], point[1])
+                closePath()
+            }
+            footprint.add(java.awt.geom.Area(outline))
+        }
+        val path = footprint.getPathIterator(null)
+        val coordinates = DoubleArray(6)
+        var originX = 0.0
+        var originZ = 0.0
+        var previousX = 0.0
+        var previousZ = 0.0
+        var twiceArea = 0.0
+        while (!path.isDone) {
+            when (path.currentSegment(coordinates)) {
+                java.awt.geom.PathIterator.SEG_MOVETO -> {
+                    originX = coordinates[0]; originZ = coordinates[1]
+                    previousX = 0.0; previousZ = 0.0
+                }
+                java.awt.geom.PathIterator.SEG_LINETO -> {
+                    val nextX = coordinates[0] - originX
+                    val nextZ = coordinates[1] - originZ
+                    twiceArea += previousX * nextZ - previousZ * nextX
+                    previousX = nextX; previousZ = nextZ
+                }
+            }
+            path.next()
+        }
+        abs(twiceArea) / 2
+    }
+
     fun contains(dimension: String, x: Double, y: Double, z: Double, bounds: AABB): Boolean =
         this.dimension == dimension && shapes.any { it.contains(x, y, z, bounds) }
 }

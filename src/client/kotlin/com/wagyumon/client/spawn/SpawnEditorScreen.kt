@@ -188,7 +188,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             g.drawString(font, "생성 간격 (초)", left, 81, 0xFFFFFF, false)
             val status = state["populationStatus"].asString
             g.drawString(font, font.plainSubstrByWidth(status, 260), left, 108, 0xCCDDFF, false)
-            g.drawString(font, "영역 32 · 인당 8 · 무인 30초 후 정리", left, 126, 0xCCDDFF, false)
+            g.drawString(font, "16×16당 2마리 · 최대 32 · 인당 8", left, 126, 0xCCDDFF, false)
             if (my in 104..121) g.renderTooltip(font, font.split(Component.literal(status), 260), mx, my)
             g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
         }

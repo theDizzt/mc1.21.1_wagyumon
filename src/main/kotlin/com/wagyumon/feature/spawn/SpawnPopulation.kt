@@ -34,8 +34,11 @@ internal object SpawnPopulation {
         return Wagyumon.server?.playerList?.players?.count { p -> p.isAlive && !p.isSpectator &&
             region.contains(p.level().dimension().location().toString(), p.x, p.y, p.z, p.boundingBox) } ?: 0
     }
+    private fun areaCap(id: String): Int = region(id)?.let {
+        kotlin.math.ceil(it.footprintArea / 128.0).toInt().coerceIn(1, 32)
+    } ?: 0
     private fun effectiveMax(id: String, configured: Int): Int =
-        minOf(32, players(id).coerceAtMost(4) * 8, if (configured < 0) 32 else configured)
+        minOf(areaCap(id), players(id).coerceAtMost(4) * 8, if (configured < 0) 32 else configured)
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0) {
         pending.remove(position)
@@ -63,7 +66,7 @@ internal object SpawnPopulation {
             left > 0 -> "생성 간격 대기 ${left}초"
             else -> "개체 수·간격 제한 없음"
         }
-        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (영역 32·인당 8) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
+        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 8) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
     }
     fun clear(id: String): Pair<Int, Int> {
         require(RegionModule.allRegions().any { it.id == id }) { "없는 영역입니다." }
@@ -122,7 +125,7 @@ internal object SpawnPopulation {
             if (event.isCanceled) { note(limit.region, "공중 공간/비행 조건 또는 다른 생성 제한"); return@subscribe }
             val entity = event.entity as? PokemonEntity ?: return@subscribe
             val reason = when {
-                count(limit.region) >= effectiveMax(limit.region, limit.max) -> "영역 32 / 인당 8 한도 또는 설정 한도 도달"
+                count(limit.region) >= effectiveMax(limit.region, limit.max) -> "면적·인원 또는 설정 한도 도달"
                 remaining(limit.region, limit.seconds) > 0 -> "생성 간격 대기"
                 else -> null
             }
