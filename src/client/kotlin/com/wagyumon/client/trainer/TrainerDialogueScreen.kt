@@ -93,6 +93,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private var boxY = 0
     private var boxW = 0
     private val boxH = 74
+    private val challengeRow get() = view.mode == "challenge" && last
+    private val challengeY get() = boxY - 42
     private val buttons = mutableListOf<Button>()
 
     private val replay get() = view.mode == "replay"
@@ -129,9 +131,9 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         small("기록", right - 108, "지난 대사 보기 (L)") { backlog = !backlog; backlogScroll = 0 }
         small(if (auto) "자동■" else "자동", right - 72, "다 나오면 잠시 뒤 자동으로 넘깁니다 (A)") { auto = !auto; layoutButtons() }
         small("끝으로", right - 36, "남은 대사를 건너뜁니다") { skipToEnd() }
-        if (view.mode == "challenge" && last && !typing()) {
+        if (challengeRow && !typing()) {
             val w = (boxW - 12) / 2
-            val y = boxY - 42
+            val y = challengeY
             val accept = Button.builder(Component.literal("배틀 도전")) { answer(true) }.bounds(boxX, y, w, 20).build()
             accept.active = view.canChallenge
             buttons += addRenderableWidget(accept)
@@ -242,13 +244,17 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         g.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0xE8141C26.toInt())
         g.fill(boxX, boxY, boxX + boxW, boxY + 2, 0xFFEDC36A.toInt())
         if (p != null) {
-            val name = speakerName(p.line)
+            val pageLabel = if (pages.size > 1) "${page + 1}/${pages.size}" else ""
+            val headerRight = boxX + boxW - 112
+            val pageX = headerRight - font.width(pageLabel)
+            val name = font.plainSubstrByWidth(speakerName(p.line), (pageX - boxX - 28).coerceAtLeast(0))
             if (name.isNotEmpty()) {
                 val w = font.width(name) + 16
-                val x = if (side(p.line) == "right") boxX + boxW - w - 8 else boxX + 8
+                val x = if (side(p.line) == "right") pageX - 4 - w else boxX + 8
                 g.fill(x, boxY - 13, x + w, boxY, 0xF0EDC36A.toInt())
                 g.drawString(font, name, x + 8, boxY - 10, 0xFF1B2430.toInt(), false)
             }
+            if (pageLabel.isNotEmpty()) g.drawString(font, pageLabel, pageX, boxY - 12, 0xFFFFFFFF.toInt(), false)
             var left = shown.toInt()
             var y = boxY + 10
             for (row in p.text) {
@@ -268,7 +274,6 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
                 }
             }
         }
-        if (pages.size > 1) g.drawString(font, "${page + 1}/${pages.size}", boxX + 4, boxY - 12, 0x99FFFFFF.toInt(), false)
         if (backlog) { g.fill(0, 0, width, height, 0xE0101418.toInt()); renderBacklog(g) }
     }
 
@@ -282,12 +287,15 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             val hash = view.portraits[id]
             if (hash != null || replay) PortraitTextures.get(id, hash.orEmpty()) else null
         }
-        val maxH = (boxY - 20).coerceAtMost(200)
+        val bottom = if (challengeRow) challengeY - 4 else boxY - 20
+        val maxH = (bottom - 4).coerceAtMost(200)
+        if (maxH <= 0) return
         if (tex != null) {
-            val h = min(maxH, tex.height.coerceAtLeast(1) * 2)
-            val w = tex.width * h / tex.height.coerceAtLeast(1)
+            val scale = minOf(2.0, maxH.toDouble() / tex.height, (boxW - 8).toDouble() / tex.width)
+            val h = (tex.height * scale).toInt().coerceAtLeast(1)
+            val w = (tex.width * scale).toInt().coerceAtLeast(1)
             val x = if (right) boxX + boxW - w - 4 else boxX + 4
-            g.blit(tex.location, x, boxY - h, w, h, 0f, 0f, tex.width, tex.height, tex.width, tex.height)
+            g.blit(tex.location, x, bottom - h, w, h, 0f, 0f, tex.width, tex.height, tex.width, tex.height)
             return
         }
         val entity: LivingEntity? = when (line.speaker) {
@@ -299,7 +307,7 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         val x1 = if (right) boxX + boxW - size else boxX
         // Upper body: the model is drawn large and the box clips its legs.
         val scale = (size / entity.bbHeight.coerceIn(0.5f, 4f) * 0.95f).toInt().coerceIn(10, 160)
-        InventoryScreen.renderEntityInInventoryFollowsMouse(g, x1, boxY - size, x1 + size, boxY, scale, 0.0625f + 0.25f,
+        InventoryScreen.renderEntityInInventoryFollowsMouse(g, x1, bottom - size, x1 + size, bottom, scale, 0.0625f + 0.25f,
             mouseX.toFloat(), mouseY.toFloat(), entity)
     }
 

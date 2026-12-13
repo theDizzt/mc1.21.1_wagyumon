@@ -101,7 +101,7 @@ object TrainerPlacement {
         val id = TrainerModule.trainerOf(npc).orEmpty()
         val (home, yaw) = TrainerPatrol.home(npc) ?: (npc.position() to null)
         return TrainerNpcInfo(npc.uuid.toString(), id, home.x, home.y, home.z, yaw, npc.level().dimension().location().toString(),
-            TrainerModule.loadedUsing(id))
+            TrainerModule.loadedUsing(id), npc.tags.filterNot { it.startsWith("wagyumon.") }.sorted(), TrainerModule.nameTag(id))
     }
     private fun mark(admin: ServerPlayer, npc: Entity) {
         admin.serverLevel().sendParticles(admin, ParticleTypes.HAPPY_VILLAGER, true, npc.x, npc.y + npc.bbHeight + 0.3, npc.z,
@@ -246,6 +246,35 @@ object TrainerPlacement {
                     "같은 트레이너를 내 위치에 하나 더 배치했습니다."
                 }
                 "remove" -> { TrainerModule.remove(npc); reply(admin, null, "NPC를 제거했습니다. 트레이너 설정은 남아 있습니다."); return }
+                "tag_add", "tag_remove" -> {
+                    TrainerModule.editable(npc)
+                    val tag = request.id.trim()
+                    require(tag.isNotEmpty() && tag.none { it.isWhitespace() || it.isISOControl() } && !tag.startsWith("wagyumon.")) { "공백 없는 태그를 입력하세요. wagyumon.은 예약된 접두사입니다." }
+                    if (request.kind == "tag_add") {
+                        check(npc.addTag(tag)) { "이미 있거나 추가할 수 없는 태그입니다." }
+                    } else check(npc.removeTag(tag)) { "NPC에 해당 태그가 없습니다." }
+                    "NPC 태그를 변경했습니다."
+                }
+                "name_tag" -> {
+                    TrainerModule.changeNameTag(npc, request.id)
+                    "트레이너의 이름표 번호를 변경했습니다."
+                }
+                "purge" -> {
+                    TrainerModule.editable(npc)
+                    val id = requireNotNull(TrainerModule.trainerOf(npc))
+                    check(id == request.id && TrainerModule.loadedUsing(id) == 1) { "트레이너가 변경되었거나 다른 NPC가 같은 설정을 사용합니다." }
+                    var problem = ""
+                    val result = TrainerEditor.save(admin.createCommandSourceStack(), { problem = it }) { root ->
+                        val trainers = root.getAsJsonArray("trainers")
+                        val entry = trainers.firstOrNull { it.asJsonObject.get("id").asString == id }
+                        require(entry != null) { "트레이너 설정이 없습니다." }
+                        trainers.remove(entry)
+                    }
+                    check(result == 1) { problem }
+                    TrainerModule.remove(npc)
+                    TrainerEditorUi.open(admin, "", note = "NPC와 트레이너 설정을 완전삭제했습니다.")
+                    return
+                }
                 "retag" -> {
                     TrainerModule.retag(npc, request.id)
                     TrainerEditorUi.open(admin, request.id, info(npc), "이 NPC를 '${request.id}' 트레이너로 바꿨습니다.")

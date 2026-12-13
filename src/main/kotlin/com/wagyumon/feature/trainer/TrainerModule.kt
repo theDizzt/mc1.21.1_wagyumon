@@ -922,13 +922,24 @@ object TrainerModule : WagyumonModule {
 
     internal fun npc(uuid: UUID): NPCEntity? = npcs[uuid]?.takeIf { !it.isRemoved }
     internal fun trainerOf(npc: NPCEntity): String? = trainerId(npc)
+
+    internal fun nameTag(id: String) = definitions[id]?.let(::identity)?.tag?.toString()?.padStart(4, '0')
+
+    internal fun changeNameTag(npc: NPCEntity, digits: String) {
+        require(digits.matches(Regex("[0-9]{4}")) && digits != "0000") { "0001~9999 사이의 네 자리 숫자를 입력하세요." }
+        val trainer = requireNotNull(definitions[trainerId(npc)]) { "트레이너 설정이 없습니다." }
+        val current = requireNotNull(identity(trainer)) { "닉네임 기능을 사용할 수 없습니다." }
+        val entry = com.wagyumon.feature.nickname.NicknameRegistry.set(current.owner, trainer.name, digits.toInt())
+        val name = com.wagyumon.feature.nickname.NicknameModule.nameComponent(entry)
+        npcs.values.filter { trainerId(it) == trainer.id }.forEach { it.customName = name }
+    }
     internal fun selectedNpc(admin: ServerPlayer): NPCEntity? = selected[admin.uuid]?.let(::npc)
     internal fun select(admin: ServerPlayer, npc: NPCEntity) { selected[admin.uuid] = npc.uuid }
     /** Loaded NPCs using trainer [id] (NPCs in unloaded chunks are not counted). */
     internal fun loadedUsing(id: String): Int = npcs.values.count { !it.isRemoved && trainerId(it) == id }
     internal fun describe(npc: NPCEntity): String = placement(npc)
     internal fun yawToward(npc: NPCEntity, player: ServerPlayer): Float = TrainerPlacementRules.yawToward(npc.x, npc.z, player.x, player.z)
-    private fun editable(npc: NPCEntity) {
+    internal fun editable(npc: NPCEntity) {
         check(!npc.isRemoved) { "NPC가 이미 제거되었습니다." }
         check(!busy(npc)) { "배틀 중인 트레이너는 바꿀 수 없습니다. 배틀이 끝난 뒤 다시 시도하세요." }
     }

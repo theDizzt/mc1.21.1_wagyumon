@@ -1075,6 +1075,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             if (next.originalId != view.originalId) content.reset()
             // Save replies do not carry the NPC: keep the 배치 tab while editing the same trainer.
             val npc = next.npc ?: view.npc?.takeIf { it.trainerId == next.originalId }
+            if (npc == null && tab == 7) tab = 0
             view = next.copy(npc = npc); draft = gson.toJsonTree(next.draft).asJsonObject; baseline = draft.toString()
         }
         message = next.message
@@ -1091,6 +1092,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         rebuildWidgets()
     }
     private fun fillPlacementInput(npc: TrainerNpcInfo) {
+        placementInput.addProperty("nameTag", npc.nameTag.orEmpty())
         placementInput.addProperty("pos", "%.2f %.2f %.2f".format(java.util.Locale.ROOT, npc.x, npc.y, npc.z))
         placementInput.addProperty("yaw", npc.yaw?.let { "%.0f".format(java.util.Locale.ROOT, it) }.orEmpty())
     }
@@ -1130,6 +1132,18 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         )
         note("§7방향: 0 남 · 90 서 · 180 북 · -90 동. 제자리 NPC는 아무도 없을 때 이 방향으로 돌아섭니다.")
         section("NPC 관리")
+        npc.nameTag?.let { currentTag ->
+            text("이름표 번호 (현재 #$currentTag)", placementInput, "nameTag", 4)
+            buttons(Btn("번호 적용", "같은 트레이너 ID를 쓰는 모든 NPC의 이름 뒤 네 자리 번호를 변경합니다.") {
+                act("name_tag", placementInput.get("nameTag")?.asString.orEmpty())
+            })
+        }
+        note("현재 태그: " + npc.tags.orEmpty().joinToString(", ").ifEmpty { "없음" })
+        text("NPC 태그", placementInput, "tag", 96)
+        buttons(
+            Btn("태그 추가") { act("tag_add", placementInput.get("tag")?.asString.orEmpty()) },
+            Btn("태그 제거") { act("tag_remove", placementInput.get("tag")?.asString.orEmpty()) },
+        )
         buttons(
             Btn("내 위치에 하나 더", "같은 트레이너 NPC를 내 위치에 하나 더 세웁니다 (나를 바라봄).") { act("clone_here") },
             Btn("다른 트레이너로", "이 NPC가 쓸 트레이너 설정을 다른 ID로 바꿉니다. 위치는 그대로입니다.") { pickRetag(npc) },
@@ -1142,6 +1156,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 ask("이 NPC를 제거할까요? 트레이너 설정은 남습니다.") { act("remove") }
             },
         )
+        buttons(Btn("§c완전삭제") {
+            ask("이 NPC와 저장된 트레이너 설정 '${npc.trainerId}'을 영구 삭제할까요? 불러오지 않은 NPC가 이 설정을 사용하면 연결이 끊깁니다.") {
+                act("purge", npc.trainerId)
+            }
+        })
     }
     private fun pickRetag(npc: TrainerNpcInfo) = discard {
         minecraft?.setScreen(com.wagyumon.client.editor.OptionPickerScreen(this, Component.literal("이 NPC가 쓸 트레이너"),

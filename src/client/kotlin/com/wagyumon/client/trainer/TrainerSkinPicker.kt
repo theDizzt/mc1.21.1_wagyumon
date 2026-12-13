@@ -91,7 +91,10 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
     private var loaded = false
     private var requested = false
     private var query = ""
-    private var listPage = 0
+    private var firstRow = 0
+    private var maxFirstRow = 0
+    private var wheelRemainder = 0.0
+    private val visibleRows get() = ((height - 55) / 23).coerceAtLeast(1)
     private var focused = current
     private var message = "스킨 목록을 불러오는 중…"
     private val resultButtons = mutableListOf<Button>()
@@ -106,7 +109,7 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
         }
         val search = addRenderableWidget(EditBox(font, panelX, 30, listW, 20, Component.literal("스킨 ID 검색")))
         search.setMaxLength(48); search.value = query; search.setHint(Component.literal("스킨 ID 검색"))
-        search.setResponder { query = it; listPage = 0; results() }
+        search.setResponder { query = it; firstRow = 0; wheelRemainder = 0.0; results() }
         val px = panelX + listW + 8
         val pw = panelW - listW - 8
         button(if (model == "slim") "모델: 슬림 (3px 팔)" else "모델: 기본 (4px 팔)", px, height - 114, pw) {
@@ -131,15 +134,27 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
             resultButtons.add(addRenderableWidget(b)); return b
         }
         val matches = skins.filter { it.id.contains(query, true) }
-        val rows = ((height - 132) / 23).coerceAtLeast(1)
-        val pages = ((matches.size + rows - 1) / rows).coerceAtLeast(1)
-        listPage = listPage.coerceIn(0, pages - 1)
-        matches.drop(listPage * rows).take(rows).forEachIndexed { i, skin ->
+        maxFirstRow = (matches.size - visibleRows).coerceAtLeast(0)
+        firstRow = firstRow.coerceIn(0, maxFirstRow)
+        matches.drop(firstRow).take(visibleRows).forEachIndexed { i, skin ->
             val mark = when (skin.id) { focused -> "▶ "; current -> "✓ "; else -> "" }
             choice("$mark${skin.id} · ${(skin.size + 1023) / 1024} KB", 55 + i * 23) { focus(skin.id) }
         }
-        choice("이전 페이지 (${listPage + 1}/$pages)", height - 45) { listPage--; results() }.active = listPage > 0
-        choice("다음 페이지", height - 22) { listPage++; results() }.active = listPage + 1 < pages
+    }
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        if (mouseX < panelX || mouseX >= panelX + listW + 6 || mouseY < 55 || mouseY >= height || maxFirstRow == 0) {
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        }
+        wheelRemainder += scrollY
+        val steps = wheelRemainder.toInt()
+        wheelRemainder -= steps
+        val next = (firstRow - steps).coerceIn(0, maxFirstRow)
+        if (next != firstRow) {
+            firstRow = next
+            results()
+        }
+        return true
     }
 
     private fun focus(id: String) {
@@ -178,6 +193,14 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
     }
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.render(g, mx, my, delta)
+        if (maxFirstRow > 0) {
+            val track = visibleRows * 23 - 3
+            val thumb = (track * visibleRows / (maxFirstRow + visibleRows)).coerceAtLeast(4)
+            val top = 55 + (track - thumb) * firstRow / maxFirstRow
+            val left = panelX + listW + 2
+            g.fill(left, 55, left + 3, 55 + track, 0xFFD4D9DF.toInt())
+            g.fill(left, top, left + 3, top + thumb, 0xFF609FE8.toInt())
+        }
         g.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF)
         val px = panelX + listW + 8
         val pw = panelW - listW - 8

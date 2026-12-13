@@ -17,7 +17,7 @@ data class TrainerSummary(val id: String, val name: String)
 data class TrainerMusicChoice(val id: String, val title: String)
 /** [01] The placed NPC an editor was opened from (wand right-click): shown in the 배치 tab. */
 data class TrainerNpcInfo(val uuid: String, val trainerId: String, val x: Double, val y: Double, val z: Double,
-    val yaw: Float?, val dimension: String, val sharing: Int)
+    val yaw: Float?, val dimension: String, val sharing: Int, val tags: List<String> = emptyList(), val nameTag: String? = null)
 data class TrainerEditorView(val trainers: List<TrainerSummary>, val originalId: String, val revision: String,
     val draft: TrainerDefinition, val message: String = "", val result: String = "open",
     val music: List<TrainerMusicChoice> = emptyList(), val defaultMusic: String = "",
