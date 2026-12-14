@@ -1,19 +1,19 @@
 {
   "variants": {
     "facing=south": {
-      "model": "wagyumon:block/station_sign",
+      "model": "wagyumon:block/station_sign_mount",
       "y": 0
     },
     "facing=west": {
-      "model": "wagyumon:block/station_sign",
+      "model": "wagyumon:block/station_sign_mount",
       "y": 90
     },
     "facing=north": {
-      "model": "wagyumon:block/station_sign",
+      "model": "wagyumon:block/station_sign_mount",
       "y": 180
     },
     "facing=east": {
-      "model": "wagyumon:block/station_sign",
+      "model": "wagyumon:block/station_sign_mount",
       "y": 270
     }
   }

@@ -22,21 +22,48 @@ public final class StationSignRenderer implements BlockEntityRenderer<StationSig
 
     public StationSignRenderer(BlockEntityRendererProvider.Context context) { font = context.getFont(); }
 
+    @Override public boolean shouldRenderOffScreen(StationSignEntity sign) { return true; }
+
     @Override public void render(StationSignEntity sign, float tick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         boolean entrance = sign.getEntrance();
         boolean vertical = entrance && sign.getBlockState().getValue(StationSignBlock.VERTICAL);
         int width = vertical ? 80 : 320;
         int height = vertical ? 320 : entrance ? 40 : 100;
         pose.pushPose();
-        pose.translate(.5, entrance ? .5 : 7.5 / 16, .5);
+        pose.translate(.5, .5, .5);
         pose.mulPose(Axis.YP.rotationDegrees(-sign.getBlockState().getValue(StationSignBlock.FACING).toYRot()));
-        pose.translate(-width / 640.0, height / 640.0, .0635);
-        pose.scale(1f / 320, -1f / 320, 1f / 320);
+        var layout = sign.getPlacement();
+        float boardWidth = vertical ? layout.getHeight() : layout.getWidth();
+        float boardHeight = vertical ? layout.getWidth() : layout.getHeight();
+        pose.translate(layout.getHorizontal(), layout.getElevation(), -.5 + layout.getGap());
+        board(pose, buffers, boardWidth / 2, boardHeight / 2);
+        float scale = Math.min(boardWidth / width, boardHeight / height);
+        pose.translate(-width * scale / 2, height * scale / 2, .064);
+        pose.scale(scale, -scale, 1f / 320);
         Face face = new Face(pose, buffers, light);
-        face.rect(0, 0, width, height, 0, BLUE);
         if (entrance) entrance(face, sign, vertical);
         else platform(face, sign);
         pose.popPose();
+    }
+
+    private static void board(PoseStack pose, MultiBufferSource buffers, float x, float y) {
+        VertexConsumer v = buffers.getBuffer(RenderType.debugQuads());
+        // Wind each face outward. The back sits on the clicked wall plane.
+        float front = 1f / 16;
+        for (int side = 0; side < 4; side++) {
+            float ax = side == 0 || side == 3 ? -x : x;
+            float ay = side < 2 ? -y : y;
+            float bx = side < 2 ? x : -x;
+            float by = side == 0 || side == 3 ? -y : y;
+            v.addVertex(pose.last(), ax, ay, 0).setColor(BLUE);
+            v.addVertex(pose.last(), bx, by, 0).setColor(BLUE);
+            v.addVertex(pose.last(), bx, by, front).setColor(BLUE);
+            v.addVertex(pose.last(), ax, ay, front).setColor(BLUE);
+        }
+        for (int i = 0; i < 4; i++)
+            v.addVertex(pose.last(), i == 0 || i == 3 ? -x : x, i < 2 ? -y : y, front).setColor(BLUE);
+        for (int i = 3; i >= 0; i--)
+            v.addVertex(pose.last(), i == 0 || i == 3 ? -x : x, i < 2 ? -y : y, .0001f).setColor(BLUE);
     }
 
     private void platform(Face f, StationSignEntity sign) {

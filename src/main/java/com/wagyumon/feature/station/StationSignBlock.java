@@ -28,21 +28,19 @@ public final class StationSignBlock extends BaseEntityBlock {
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new StationSignEntity(pos, state); }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
-        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite())
+        Direction face = context.getClickedFace();
+        return defaultBlockState().setValue(FACING, face.getAxis().isHorizontal() ? face : context.getHorizontalDirection().getOpposite())
                 .setValue(VERTICAL, this == StationSigns.ENTRANCE && context.isSecondaryUseActive());
     }
 
-    private static final net.minecraft.world.phys.shapes.VoxelShape NS = Block.box(0, 5, 7, 16, 10, 9);
-    private static final net.minecraft.world.phys.shapes.VoxelShape EW = Block.box(7, 5, 0, 9, 10, 16);
-
     @Override protected net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state,
             net.minecraft.world.level.BlockGetter level, BlockPos pos, net.minecraft.world.phys.shapes.CollisionContext context) {
-        boolean ns = state.getValue(FACING).getAxis() == Direction.Axis.Z;
-        if (this == StationSigns.ENTRANCE) {
-            if (state.getValue(VERTICAL)) return ns ? Block.box(6, 0, 7, 10, 16, 9) : Block.box(7, 0, 6, 9, 16, 10);
-            return ns ? Block.box(0, 7, 7, 16, 9, 9) : Block.box(7, 7, 0, 9, 9, 16);
-        }
-        return ns ? NS : EW;
+        return switch (state.getValue(FACING)) {
+            case SOUTH -> Block.box(4, 4, 0, 12, 12, 1);
+            case NORTH -> Block.box(4, 4, 15, 12, 12, 16);
+            case EAST -> Block.box(0, 4, 4, 1, 12, 12);
+            default -> Block.box(15, 4, 4, 16, 12, 12);
+        };
     }
 
     @Override protected BlockState rotate(BlockState state, Rotation rotation) { return state.setValue(FACING, rotation.rotate(state.getValue(FACING))); }

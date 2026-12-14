@@ -109,6 +109,13 @@ object BlockForms {
                     hint = "wagyumon:textures/polesign/banner_1.png, ..."),
             ))
             is StationSignEntity -> form(if (entity.entrance) "entrance" else "station", if (entity.entrance) "역 입구 역명판 편집" else "역명판 편집", buildList {
+                val layout = entity.placement
+                add(FormField("", "크기와 위치 (블록 단위 · 세로 설치 시 가로와 세로를 교환)", "header", ""))
+                add(FormField("width", "가로 크기 (0.25~16)", "text", layout.width.toString()))
+                add(FormField("height", "세로 크기 (0.25~16)", "text", layout.height.toString()))
+                add(FormField("horizontal", "좌우 이동 (−4~4, 오른쪽 +)", "text", layout.horizontal.toString()))
+                add(FormField("elevation", "높이 이동 (−4~4, 위쪽 +)", "text", layout.elevation.toString()))
+                add(FormField("gap", "벽과의 간격 (0~0.75, 0이면 밀착)", "text", layout.gap.toString()))
                 if (entity.entrance) {
                     val vertical = entity.blockState.getValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL)
                     add(FormField("orientation", "설치 방향", "choice", if (vertical) "v" else "h", listOf(listOf("h", "가로"), listOf("v", "세로"))))
@@ -332,6 +339,9 @@ object BlockForms {
             }
             is StationSignEntity -> {
                 val entrance = entity.entrance
+                val layout = com.wagyumon.feature.station.SignPlacement(number("width", "가로", 0.25f, 16f),
+                    number("height", "세로", 0.25f, 16f), number("horizontal", "좌우 이동", -4f, 4f),
+                    number("elevation", "높이 이동", -4f, 4f), number("gap", "벽과의 간격", 0f, 0.75f))
                 if (r.kind != (if (entrance) "entrance" else "station")) throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
                 fun field(key: String, limit: Int): String {
                     val value = text(key)
@@ -347,12 +357,12 @@ object BlockForms {
                 if (entrance) {
                     val orientation = text("orientation")
                     if (orientation !in listOf("h", "v")) throw Invalid("설치 방향을 선택하세요.")
-                    entity.update(stations, false, field("line", 40), field("lineEnglish", 40), field("exit", 10))
+                    entity.update(stations, false, layout, field("line", 40), field("lineEnglish", 40), field("exit", 10))
                     level.setBlockAndUpdate(pos, entity.blockState.setValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL, orientation == "v"))
                 } else {
                     val direction = text("direction")
                     if (direction !in listOf("left", "right")) throw Invalid("다음 역 방향을 선택하세요.")
-                    entity.update(stations, direction == "left")
+                    entity.update(stations, direction == "left", layout)
                 }
                 "역명판에 저장했습니다."
             }

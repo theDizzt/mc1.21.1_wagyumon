@@ -9,6 +9,9 @@ import net.minecraft.world.level.block.state.BlockState
 
 data class Station(val name: String, val number: String, val english: String, val hanja: String, val color: Int)
 
+data class SignPlacement(val width: Float, val height: Float = 1f, val horizontal: Float = 0f,
+                         val elevation: Float = 0f, val gap: Float = 0f)
+
 class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationSigns.ENTITY, pos, state) {
     companion object {
         val defaults = listOf(
@@ -26,6 +29,9 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
     var leftward = false
         private set
     val entrance get() = blockState.block === StationSigns.ENTRANCE
+    private val defaultPlacement = SignPlacement(if (state.block === StationSigns.ENTRANCE) 5f else 3f)
+    var placement = defaultPlacement
+        private set
     var line = "1호선"
         private set
     var lineEnglish = "Line 1"
@@ -33,7 +39,8 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
     var exitNumber = "2"
         private set
 
-    fun update(values: List<Station>, left: Boolean, route: String = line, english: String = lineEnglish, exit: String = exitNumber) {
+    fun update(values: List<Station>, left: Boolean, layout: SignPlacement, route: String = line, english: String = lineEnglish, exit: String = exitNumber) {
+        placement = layout
         line = route
         lineEnglish = english
         exitNumber = exit
@@ -46,6 +53,11 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
     override fun saveAdditional(tag: CompoundTag, registries: HolderLookup.Provider) {
         super.saveAdditional(tag, registries)
         tag.putBoolean("Leftward", leftward)
+        tag.putFloat("Width", placement.width)
+        tag.putFloat("Height", placement.height)
+        tag.putFloat("Horizontal", placement.horizontal)
+        tag.putFloat("Elevation", placement.elevation)
+        tag.putFloat("WallGap", placement.gap)
         tag.putString("Line", line)
         tag.putString("LineEnglish", lineEnglish)
         tag.putString("Exit", exitNumber)
@@ -63,6 +75,10 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
     override fun loadAdditional(tag: CompoundTag, registries: HolderLookup.Provider) {
         super.loadAdditional(tag, registries)
         leftward = tag.getBoolean("Leftward")
+        fun read(key: String, fallback: Float, range: ClosedFloatingPointRange<Float>) =
+            if (tag.contains(key, 99)) tag.getFloat(key).takeIf { it in range } ?: fallback else fallback
+        placement = SignPlacement(read("Width", defaultPlacement.width, 0.25f..16f), read("Height", 1f, 0.25f..16f),
+            read("Horizontal", 0f, -4f..4f), read("Elevation", 0f, -4f..4f), read("WallGap", 0f, 0f..0.75f))
         if (tag.contains("Line")) line = tag.getString("Line").take(40)
         if (tag.contains("LineEnglish")) lineEnglish = tag.getString("LineEnglish").take(40)
         if (tag.contains("Exit")) exitNumber = tag.getString("Exit").take(10)
