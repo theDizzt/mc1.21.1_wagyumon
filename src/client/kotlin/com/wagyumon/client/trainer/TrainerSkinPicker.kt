@@ -96,6 +96,7 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
     private var wheelRemainder = 0.0
     private val visibleRows get() = ((height - 55) / 23).coerceAtLeast(1)
     private var focused = current
+    private val legacy get() = skins.firstOrNull { it.id == focused }?.legacy == true
     private var message = "스킨 목록을 불러오는 중…"
     private val resultButtons = mutableListOf<Button>()
     private val panelW get() = minOf(width - 24, 460)
@@ -112,9 +113,9 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
         search.setResponder { query = it; firstRow = 0; wheelRemainder = 0.0; results() }
         val px = panelX + listW + 8
         val pw = panelW - listW - 8
-        button(if (model == "slim") "모델: 슬림 (3px 팔)" else "모델: 기본 (4px 팔)", px, height - 114, pw) {
+        button(if (legacy) "레거시 (4px 팔)" else if (model == "slim") "모델: 슬림 (3px 팔)" else "모델: 기본 (4px 팔)", px, height - 114, pw) {
             model = if (model == "slim") "default" else "slim"; rebuildWidgets()
-        }
+        }.active = !legacy
         button("이 스킨 사용", px, height - 91, pw) { choose(focused) }.active = skins.any { it.id == focused }
         button("파일 스킨 사용 안 함", px, height - 68, pw) { choose("") }
         button("폴더 새로고침", px, height - 45, pw) {
@@ -165,7 +166,7 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
     }
 
     private fun choose(id: String) {
-        select(id, model)
+        select(id, if (id.isNotEmpty() && legacy) "default" else model)
         minecraft!!.setScreen(parent)
     }
 
@@ -174,7 +175,7 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
         loaded = true
         skins = view.skins
         message = view.message.ifEmpty {
-            if (skins.isEmpty()) "스킨이 없습니다. config/wagyumon/trainer_skins/에 64×64 PNG를 넣고 새로고침하세요."
+            if (skins.isEmpty()) "스킨이 없습니다. config/wagyumon/trainer_skins/에 64×32 또는 64×64 PNG를 넣고 새로고침하세요."
             else "스킨 ${skins.size}개 · 목록을 눌러 미리보기"
         }
         // First list (or a rescan) may carry a new hash for the focused file: fetch its preview.
@@ -208,7 +209,7 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
         val texture = skin?.let { TrainerSkinTextures[it.hash] }
         val scale = ((height - 190) / 32).coerceIn(2, 4)
         val previewX = px + (pw - 16 * scale) / 2
-        if (texture != null) TrainerSkinTextures.drawFront(g, texture, previewX, 36, scale, model == "slim")
+        if (texture != null) TrainerSkinTextures.drawFront(g, texture, previewX, 36, scale, !legacy && model == "slim")
         else g.drawCenteredString(font, if (skin == null) "미리보기 없음" else "불러오는 중…", px + pw / 2, 36 + 16 * scale, 0x9AA8B4)
         g.drawCenteredString(font, font.plainSubstrByWidth(focused.ifEmpty { "파일 스킨 없음" }, pw), px + pw / 2, 40 + 32 * scale, 0xE7C48C)
         val lines = font.split(Component.literal(message), pw)

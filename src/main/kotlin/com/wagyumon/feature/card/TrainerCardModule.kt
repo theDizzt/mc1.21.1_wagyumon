@@ -101,6 +101,7 @@ object TrainerCardModule : WagyumonModule {
             }
             return WagyumonNetwork.send(viewer, TrainerCardPayload(
                 owner = ownerId,
+                trainerExp = UserDatabase.trainerExp(ownerId),
                 name = (nick?.name?.takeIf { it.isNotEmpty() } ?: online?.gameProfile?.name ?: data.lastKnownName).take(64),
                 tag = nick?.tag ?: 0,
                 money = Money.balance(ownerId),

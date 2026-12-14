@@ -118,6 +118,8 @@ public final class EditorTools {
     private static boolean editable(net.minecraft.world.level.block.state.BlockState state) {
         return state.is(PoleSigns.BLOCK) || state.is(SignBoards.BLOCK) || state.getBlock() instanceof StatueBlock
                 || state.is(com.wagyumon.feature.gatedisplay.GateDisplays.BLOCK)
+                || state.is(com.wagyumon.feature.station.StationSigns.BLOCK)
+                || state.is(com.wagyumon.feature.station.StationSigns.ENTRANCE)
                 || (state.getBlock() instanceof com.wagyumon.feature.water.WaterEffectBlock nozzle
                     && nozzle.kind() != com.wagyumon.feature.water.WaterEffectBlock.Kind.MIST);
     }

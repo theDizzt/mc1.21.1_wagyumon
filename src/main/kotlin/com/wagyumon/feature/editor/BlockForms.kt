@@ -5,6 +5,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.wagyumon.core.network.WagyumonNetwork
 import com.wagyumon.feature.gatedisplay.GateDisplayEntity
+import com.wagyumon.feature.station.Station
+import com.wagyumon.feature.station.StationSignEntity
 import com.wagyumon.feature.gatedisplay.GateDisplayLayout
 import com.wagyumon.feature.polesign.PoleSignBlock
 import com.wagyumon.feature.polesign.PoleSignBlockEntity
@@ -106,6 +108,25 @@ object BlockForms {
                     if (entity.usesFolderImages()) "" else entity.banners().joinToString(", "),
                     hint = "wagyumon:textures/polesign/banner_1.png, ..."),
             ))
+            is StationSignEntity -> form(if (entity.entrance) "entrance" else "station", if (entity.entrance) "역 입구 역명판 편집" else "역명판 편집", buildList {
+                if (entity.entrance) {
+                    val vertical = entity.blockState.getValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL)
+                    add(FormField("orientation", "설치 방향", "choice", if (vertical) "v" else "h", listOf(listOf("h", "가로"), listOf("v", "세로"))))
+                    add(FormField("line", "호선", "text", entity.line, maxLength = 40))
+                    add(FormField("lineEnglish", "호선 영문명", "text", entity.lineEnglish, maxLength = 40))
+                    add(FormField("exit", "출입구 번호", "text", entity.exitNumber, maxLength = 10))
+                } else add(FormField("direction", "다음 역 방향", "choice", if (entity.leftward) "left" else "right",
+                    listOf(listOf("left", "← 왼쪽"), listOf("right", "오른쪽 →"))))
+                entity.stations.forEachIndexed { i, s ->
+                    if (entity.entrance && i != 1) return@forEachIndexed
+                    add(FormField("", listOf("이전 역", "현재 역", "다음 역")[i], "header", ""))
+                    add(FormField("name$i", "역 이름", "text", s.name, maxLength = 40))
+                    add(FormField("number$i", "역번호", "text", s.number, maxLength = 10))
+                    add(FormField("color$i", "역번호 원 색상", "text", "#%06X".format(s.color), hint = "#RRGGBB", maxLength = 7))
+                    add(FormField("english$i", "영문명", "text", s.english, maxLength = 40))
+                    add(FormField("hanja$i", "한자명", "text", s.hanja, maxLength = 40))
+                }
+            })
             is GateDisplayEntity -> {
                 val layout = GateDisplayLayout.of(level, pos)
                 form("gatedisplay", "게이트 전광판 편집", listOf(
@@ -308,6 +329,32 @@ object BlockForms {
                 entity.setNumber(number); entity.setInterval(interval); entity.setTransition(transition)
                 if (banners != null) entity.setBanners(banners) else if (!entity.usesFolderImages()) entity.resetBanners()
                 "폴사인을 저장했습니다."
+            }
+            is StationSignEntity -> {
+                val entrance = entity.entrance
+                if (r.kind != (if (entrance) "entrance" else "station")) throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
+                fun field(key: String, limit: Int): String {
+                    val value = text(key)
+                    if (value.length > limit || value.any { it.isISOControl() }) throw Invalid("입력 길이와 줄바꿈을 확인하세요.")
+                    return value
+                }
+                val stations = entity.stations.mapIndexed { i, old ->
+                    if (entrance && i != 1) return@mapIndexed old
+                    val color = field("color$i", 7).removePrefix("#")
+                    if (!color.matches(Regex("[0-9a-fA-F]{6}"))) throw Invalid("원 색상을 #RRGGBB 형식으로 입력하세요.")
+                    Station(field("name$i", 40), field("number$i", 10), field("english$i", 40), field("hanja$i", 40), color.toInt(16))
+                }
+                if (entrance) {
+                    val orientation = text("orientation")
+                    if (orientation !in listOf("h", "v")) throw Invalid("설치 방향을 선택하세요.")
+                    entity.update(stations, false, field("line", 40), field("lineEnglish", 40), field("exit", 10))
+                    level.setBlockAndUpdate(pos, entity.blockState.setValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL, orientation == "v"))
+                } else {
+                    val direction = text("direction")
+                    if (direction !in listOf("left", "right")) throw Invalid("다음 역 방향을 선택하세요.")
+                    entity.update(stations, direction == "left")
+                }
+                "역명판에 저장했습니다."
             }
             is GateDisplayEntity -> {
                 if (r.kind != "gatedisplay") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")

@@ -40,7 +40,7 @@ object ClientMusicPlayer {
             ClientBattleMusic.trainerTheme(payload.battle, payload.track)
             if (payload.battle != null && payload.track != null) finished = false
         }
-        WagyumonClientNetwork.receive(BattleVictoryPayload.TYPE) { payload, _ -> ClientBattleMusic.won(payload.battleId) }
+        WagyumonClientNetwork.receive(BattleVictoryPayload.TYPE) { payload, _ -> ClientBattleMusic.won(payload.battleId, payload.capture) }
         ClientTickEvents.END_CLIENT_TICK.register(::tick)
         ClientPlayConnectionEvents.DISCONNECT.register { _, client -> clear(client) }
     }

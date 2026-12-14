@@ -18,8 +18,8 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
 
 /** One validated skin file from `config/wagyumon/trainer_skins/`. */
-class TrainerSkin(val id: String, val path: Path, val bytes: ByteArray, val hash: String)
-data class TrainerSkinChoice(val id: String, val hash: String, val size: Int)
+class TrainerSkin(val id: String, val path: Path, val bytes: ByteArray, val hash: String, val legacy: Boolean)
+data class TrainerSkinChoice(val id: String, val hash: String, val size: Int, val legacy: Boolean = false)
 /** Server → editor: current skin list, optional notice and optional preview PNG (base64). */
 data class TrainerSkinView(val skins: List<TrainerSkinChoice>, val message: String = "",
     val previewId: String = "", val previewHash: String = "", val preview: String = "")
@@ -58,7 +58,7 @@ object TrainerSkins {
     @Volatile private var skins: Map<String, TrainerSkin> = emptyMap()
 
     operator fun get(id: String): TrainerSkin? = skins[id]
-    fun choices() = skins.values.map { TrainerSkinChoice(it.id, it.hash, it.bytes.size) }
+    fun choices() = skins.values.map { TrainerSkinChoice(it.id, it.hash, it.bytes.size, it.legacy) }
 
     /** Rescans the folder. Invalid files are skipped with a reason; returns the problems found. */
     fun reload(): List<String> {
@@ -68,14 +68,24 @@ object TrainerSkins {
             Files.createDirectories(dir)
             val files = Files.list(dir).use { s -> s.filter { it.isRegularFile() && it.extension.equals("png", true) }.sorted().toList() }
             for (file in files) {
-                val id = file.nameWithoutExtension
+                val id = file.nameWithoutExtension.lowercase()
                 try {
+                    require(id !in next) { "같은 스킨 ID가 이미 있습니다: $id" }
                     require(id.matches(ID)) { "파일 이름은 소문자·숫자·_·- 1~48자여야 합니다" }
                     require(next.size < MAX_FILES) { "최대 ${MAX_FILES}개까지 읽습니다" }
                     require(Files.size(file) <= MAX_BYTES) { "최대 64 KiB" }
                     val bytes = Files.readAllBytes(file)
-                    check(bytes)
-                    next[id] = TrainerSkin(id, file, bytes, hash(bytes))
+                    val image = readSkin(bytes)
+                    val legacy = image.height == 32 || (32 until 64).all { y ->
+                        (0 until 64).all { x -> image.getRGB(x, y) ushr 24 == 0 }
+                    }
+                    val texture = if (legacy) expandLegacy(image) else bytes
+                    val digest = hash(texture)
+                    val path = if (legacy) {
+                        val cache = Files.createDirectories(dir.resolve(".converted")).resolve("$digest.png")
+                        Files.write(cache, texture)
+                    } else file
+                    next[id] = TrainerSkin(id, path, texture, digest, legacy)
                 } catch (e: Exception) { problems += "${file.fileName}: ${e.message}" }
             }
         } catch (e: Exception) { problems += "trainer_skins 폴더를 읽지 못했습니다: ${e.message}" }
@@ -85,13 +95,39 @@ object TrainerSkins {
         return problems
     }
 
-    /** PNG signature plus 64×64 dimensions (modern player skin layout with overlay layers). */
-    fun check(bytes: ByteArray) {
+    private fun readSkin(bytes: ByteArray): java.awt.image.BufferedImage {
         require(bytes.size in 8..MAX_BYTES) { "최대 64 KiB" }
         val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         require(bytes.copyOfRange(0, 8).contentEquals(signature)) { "PNG 파일이 아닙니다" }
-        val image = requireNotNull(ImageIO.read(ByteArrayInputStream(bytes))) { "이미지를 읽을 수 없습니다" }
-        require(image.width == 64 && image.height == 64) { "64×64 스킨만 지원합니다 (현재 ${image.width}×${image.height})" }
+        val header = java.nio.ByteBuffer.wrap(bytes)
+        require(bytes.size >= 24 && header.getInt(16) == 64 && header.getInt(20) in setOf(32, 64)) { "64×32 또는 64×64 PNG가 필요합니다" }
+        return requireNotNull(ImageIO.read(ByteArrayInputStream(bytes))) { "이미지를 읽을 수 없습니다" }
+    }
+
+    private fun expandLegacy(source: java.awt.image.BufferedImage): ByteArray {
+        val skin = java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        skin.setRGB(0, 0, 64, 32, source.getRGB(0, 0, 64, 32, null, 0, 64), 0, 64)
+        if ((0 until 32).all { y -> (32 until 64).all { x -> source.getRGB(x, y) ushr 24 >= 128 } }) {
+            for (y in 0 until 16) for (x in 32 until 64) skin.setRGB(x, y, 0)
+        }
+        fun mirrorFace(fromX: Int, fromY: Int, toX: Int, toY: Int, height: Int) {
+            for (row in 0 until height) for (column in 0 until 4) {
+                skin.setRGB(toX + column, toY + row, source.getRGB(fromX + 3 - column, fromY + row))
+            }
+        }
+        fun mirrorLimb(fromX: Int, toX: Int) {
+            mirrorFace(fromX + 4, 16, toX + 4, 48, 4)
+            mirrorFace(fromX + 8, 16, toX + 8, 48, 4)
+            for ((side, sourceSide) in listOf(2, 1, 0, 3).withIndex()) {
+                mirrorFace(fromX + sourceSide * 4, 20, toX + side * 4, 52, 12)
+            }
+        }
+        mirrorLimb(0, 16)
+        mirrorLimb(40, 32)
+        return java.io.ByteArrayOutputStream().use { output ->
+            ImageIO.write(skin, "png", output)
+            output.toByteArray()
+        }
     }
 
     private fun hash(bytes: ByteArray) =

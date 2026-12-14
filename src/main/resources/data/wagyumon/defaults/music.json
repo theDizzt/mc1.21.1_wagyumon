@@ -305,7 +305,7 @@
   "battle": {
     "wild": "bgm52",
     "victory": "bgm53",
-    "victoryOnCapture": false,
+    "victoryOnCapture": true,
     "trainer": ""
   }
 }

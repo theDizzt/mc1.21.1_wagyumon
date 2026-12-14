@@ -309,9 +309,9 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         if (entity == null) return
         val size = 130.coerceAtMost(maxH)
         val x1 = if (right) boxX + boxW - size else boxX
-        // Upper body: the model is drawn large and the box clips its legs.
-        val scale = (size / entity.bbHeight.coerceIn(0.5f, 4f) * 0.95f).toInt().coerceIn(10, 160)
-        InventoryScreen.renderEntityInInventoryFollowsMouse(g, x1, bottom - size, x1 + size, bottom, scale, 0.0625f + 0.25f,
+        val modelExtent = maxOf(entity.bbHeight, entity.bbWidth, 0.5f)
+        val scale = (size * 0.80f / modelExtent).toInt().coerceIn(1, 160)
+        InventoryScreen.renderEntityInInventoryFollowsMouse(g, x1, bottom - size, x1 + size, bottom, scale, 0f,
             mouseX.toFloat(), mouseY.toFloat(), entity)
     }
 

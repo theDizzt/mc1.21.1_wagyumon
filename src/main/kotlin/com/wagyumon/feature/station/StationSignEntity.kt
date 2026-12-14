@@ -1,0 +1,79 @@
+package com.wagyumon.feature.station
+
+import net.minecraft.core.BlockPos
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.level.block.state.BlockState
+
+data class Station(val name: String, val number: String, val english: String, val hanja: String, val color: Int)
+
+class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationSigns.ENTITY, pos, state) {
+    companion object {
+        val defaults = listOf(
+            Station("사상", "K000", "Sasang", "沙上", 0x808080),
+            Station("부전", "K001", "Bujeon", "釜田", 0x808080),
+            Station("남문구", "K002", "Nammungu", "南門口", 0x808080),
+        )
+    }
+
+    private val initialStations = if (state.block === StationSigns.ENTRANCE)
+        defaults.toMutableList().apply { this[1] = Station("지축", "319", "Jichuk", "紙杻", 0x188DBE) }
+    else defaults
+    var stations: List<Station> = initialStations
+        private set
+    var leftward = false
+        private set
+    val entrance get() = blockState.block === StationSigns.ENTRANCE
+    var line = "1호선"
+        private set
+    var lineEnglish = "Line 1"
+        private set
+    var exitNumber = "2"
+        private set
+
+    fun update(values: List<Station>, left: Boolean, route: String = line, english: String = lineEnglish, exit: String = exitNumber) {
+        line = route
+        lineEnglish = english
+        exitNumber = exit
+        stations = values
+        leftward = left
+        setChanged()
+        level?.sendBlockUpdated(blockPos, blockState, blockState, 3)
+    }
+
+    override fun saveAdditional(tag: CompoundTag, registries: HolderLookup.Provider) {
+        super.saveAdditional(tag, registries)
+        tag.putBoolean("Leftward", leftward)
+        tag.putString("Line", line)
+        tag.putString("LineEnglish", lineEnglish)
+        tag.putString("Exit", exitNumber)
+        stations.forEachIndexed { i, s ->
+            tag.put("Station$i", CompoundTag().apply {
+                putString("Name", s.name)
+                putString("Number", s.number)
+                putString("English", s.english)
+                putString("Hanja", s.hanja)
+                putInt("Color", s.color)
+            })
+        }
+    }
+
+    override fun loadAdditional(tag: CompoundTag, registries: HolderLookup.Provider) {
+        super.loadAdditional(tag, registries)
+        leftward = tag.getBoolean("Leftward")
+        if (tag.contains("Line")) line = tag.getString("Line").take(40)
+        if (tag.contains("LineEnglish")) lineEnglish = tag.getString("LineEnglish").take(40)
+        if (tag.contains("Exit")) exitNumber = tag.getString("Exit").take(10)
+        stations = initialStations.mapIndexed { i, fallback ->
+            if (!tag.contains("Station$i")) fallback else tag.getCompound("Station$i").run {
+                Station(getString("Name").take(40), getString("Number").take(10),
+                    getString("English").take(40), getString("Hanja").take(40), getInt("Color") and 0xFFFFFF)
+            }
+        }
+    }
+
+    override fun getUpdateTag(registries: HolderLookup.Provider) = saveWithoutMetadata(registries)
+    override fun getUpdatePacket() = ClientboundBlockEntityDataPacket.create(this)
+}

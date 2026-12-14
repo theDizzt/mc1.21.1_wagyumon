@@ -1,0 +1,7 @@
+{
+  "providers": [
+    {"type": "ttf", "file": "wagyumon:korail_b.ttf", "shift": [0, 0], "size": 9, "oversample": 4},
+    {"type": "reference", "id": "minecraft:include/default"},
+    {"type": "reference", "id": "minecraft:include/unifont"}
+  ]
+}

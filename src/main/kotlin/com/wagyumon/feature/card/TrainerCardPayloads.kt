@@ -153,6 +153,7 @@ data class TrainerCardPayload(
     val partnerScale: Int = 100,
     /** 등번호·이름 뒤 아래 띠를 그릴지 */
     val band: Boolean = true,
+    val trainerExp: Long = 0L,
 ) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
@@ -176,6 +177,7 @@ data class TrainerCardPayload(
                 b.writeVarInt(v.frame); b.writeVarInt(v.signPos); b.writeVarInt(v.signColor)
                 b.writeInt(v.signX); b.writeInt(v.signY); b.writeInt(v.partnerX); b.writeInt(v.partnerY); b.writeVarInt(v.partnerScale)
                 b.writeBoolean(v.band)
+                b.writeVarLong(v.trainerExp)
             }
             override fun decode(b: RegistryFriendlyByteBuf): TrainerCardPayload {
                 val owner = b.readUUID(); val name = b.readUtf(64); val tag = b.readVarInt(); val money = b.readVarLong()
@@ -197,7 +199,7 @@ data class TrainerCardPayload(
                     wins, losses, trades, signature, editable, jersey, design, pose, species, aspects, relation, since, skin,
                     b.readVarInt().coerceIn(CardRole.NONE, CardRole.CONTRIBUTOR), b.readUtf(64),
                     b.readVarInt(), b.readVarInt(), b.readVarInt(),
-                    b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readVarInt(), b.readBoolean())
+                    b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readVarInt(), b.readBoolean(), b.readVarLong())
             }
         }
     }

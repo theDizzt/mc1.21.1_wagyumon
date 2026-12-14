@@ -196,7 +196,7 @@ object TrainerModule : WagyumonModule {
         if (appliedSkins[npc.uuid] == key) return
         when {
             file != null -> try {
-                npc.loadTexture(file.path.toUri(), if (t.skinModel == "slim") NPCPlayerModelType.SLIM else NPCPlayerModelType.DEFAULT)
+                npc.loadTexture(file.path.toUri(), if (!file.legacy && t.skinModel == "slim") NPCPlayerModelType.SLIM else NPCPlayerModelType.DEFAULT)
             } catch (e: Exception) {
                 // File removed/locked after the scan: never break patrol/config over a cosmetic.
                 Wagyumon.LOGGER.warn("트레이너 {}: 스킨 파일 '{}' 읽기 실패 ({})", t.id, file.id, e.message)

@@ -6,7 +6,7 @@ import com.wagyumon.feature.music.MusicTrack
 import net.minecraft.client.Minecraft
 import java.util.UUID
 
-/** Themes are prefetched; victory is a one-shot triggered only by the server's winners list. */
+/** Themes are prefetched; the server identifies the winning participants. */
 object ClientBattleMusic {
     data class Choice(val track: MusicTrack? = null, val key: String = "", val blockAmbient: Boolean = false)
     private var wild: MusicTrack? = null
@@ -14,6 +14,7 @@ object ClientBattleMusic {
     private var pendingVictory: UUID? = null
     private var lastVictory: UUID? = null
     private var waitingTicks = 0
+    private var captureTicksLeft = 0
     private var victoryStarted = false
     private var victoryDone: UUID? = null
     private var trainerBattle: UUID? = null
@@ -42,18 +43,19 @@ object ClientBattleMusic {
     fun theme(layer: String, track: MusicTrack?) {
         if (layer == "wild") wild = track
         if (layer == "victory_theme") {
-            victory = track?.copy(loop = false, loopStartSeconds = 0.0, loopEndSeconds = 0.0)
+            victory = track?.copy(loop = true)
             if (track == null) pendingVictory = null
         }
     }
 
-    fun won(battleId: UUID) {
+    fun won(battleId: UUID, capture: Boolean) {
         if (battleId == lastVictory || victory == null) return
         val current = CobblemonClient.battle
         if (current != null && (current.battleId != battleId || current.spectating)) return
         lastVictory = battleId
         pendingVictory = battleId
         waitingTicks = 0
+        captureTicksLeft = if (capture) 60 else 0
         victoryStarted = false
     }
 
@@ -67,6 +69,14 @@ object ClientBattleMusic {
         if (trainerBattle != null) {
             if (current != null && current.battleId == trainerBattle && !current.spectating) trainerSeen = true
             else if (trainerSeen || ++trainerAge > 600) clearTrainer()
+        }
+        val captureId = pendingVictory
+        if (captureId != null && captureTicksLeft > 0 && (current == null || current.battleId == captureId)) {
+            if (victoryStarted) captureTicksLeft--
+            if (captureTicksLeft > 0 && (victoryStarted || ++waitingTicks <= 60) && victory != null)
+                return Choice(victory, "victory:$captureId", true)
+            pendingVictory = null
+            victoryDone = captureId
         }
         if (current == null) {
             pendingVictory = null; victoryDone = null

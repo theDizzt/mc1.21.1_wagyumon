@@ -4,7 +4,7 @@ package com.wagyumon.feature.music
 data class BattleMusicConfig(
     val wild: String = "",
     val victory: String = "",
-    val victoryOnCapture: Boolean = false,
+    val victoryOnCapture: Boolean = true,
     val trainer: String = "",
 ) {
     fun validate(trackIds: Set<String>) {

@@ -12,7 +12,6 @@ import com.wagyumon.feature.music.MusicPayload
 import com.wagyumon.feature.music.MusicTrack
 import com.wagyumon.feature.music.ServerAudioLibrary
 import com.wagyumon.feature.music.BattleVictoryPayload
-import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -115,13 +114,13 @@ object RegionModule : WagyumonModule {
         ServerAudioLibrary.send(player, "victory_theme", if (enabled) tracks[config.battleMusic.victory] else null)
     }
 
-    override fun onBattleVictory(event: BattleVictoryEvent) {
-        if (!config.enabled || !config.musicEnabled || config.battleMusic.victory.isEmpty()) return
-        if (event.wasWildCapture && !config.battleMusic.victoryOnCapture) return
+    fun sendVictoryMusic(battleId: java.util.UUID, winners: List<com.cobblemon.mod.common.api.battles.model.actor.BattleActor>, capture: Boolean) {
+        if (!battleMusicEnabled() || config.battleMusic.victory.isEmpty()) return
+        if (capture && !config.battleMusic.victoryOnCapture) return
         // Actual winning players only: no spectators, defeated players, or flee events.
         val server = Wagyumon.server ?: return
-        event.winners.flatMap { it.getPlayerUUIDs() }.distinct().forEach { uuid ->
-            server.playerList.getPlayer(uuid)?.let { WagyumonNetwork.send(it, BattleVictoryPayload(event.battle.battleId)) }
+        winners.flatMap { it.getPlayerUUIDs() }.distinct().forEach { uuid ->
+            server.playerList.getPlayer(uuid)?.let { WagyumonNetwork.send(it, BattleVictoryPayload(battleId, capture)) }
         }
     }
 

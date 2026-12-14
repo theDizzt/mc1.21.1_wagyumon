@@ -10,7 +10,7 @@ import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class NicknameScreen(private val data: NicknameScreenPayload) : Screen(Component.literal("닉네임 설정")) {
+class NicknameScreen(private val data: NicknameScreenPayload, val card: com.wagyumon.client.card.TrainerCardScreen? = null) : Screen(Component.literal("닉네임 설정")) {
     private lateinit var input: EditBox
     private lateinit var save: Button
     private var message = data.message
@@ -33,7 +33,7 @@ class NicknameScreen(private val data: NicknameScreenPayload) : Screen(Component
                 waiting = false; message = "서버가 닉네임 설정을 지원하지 않습니다."; update()
             }
         }.bounds(left + 16, top + 145, (panelWidth - 40) / 2, 20).build())
-        addRenderableWidget(Button.builder(Component.literal("나중에")) { onClose() }
+        addRenderableWidget(Button.builder(Component.literal(if (card == null) "나중에" else "취소")) { onClose() }
             .bounds(left + panelWidth / 2 + 4, top + 145, (panelWidth - 40) / 2, 20).build())
         input.setResponder { update() }
         input.value = previous
@@ -49,6 +49,7 @@ class NicknameScreen(private val data: NicknameScreenPayload) : Screen(Component
         if (waiting && ++waitTicks > 100) { waiting = false; message = "응답을 기다리지 못했습니다. 다시 시도해 주세요."; update() }
     }
     override fun isPauseScreen() = false
+    override fun onClose() { minecraft?.setScreen(card) }
     // 블러는 renderBackground 에서 걸리므로, 패널은 여기서 그리고 글자는 super.render 뒤에 그린다.
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.renderBackground(g, mouseX, mouseY, partialTick)
@@ -70,8 +71,14 @@ object NicknameClient {
     fun register() {
         WagyumonClientNetwork.receive(NicknameScreenPayload.TYPE) { payload, client ->
             if (client.player != null && client.level != null) {
-                if (payload.saved) { if (client.screen is NicknameScreen) client.setScreen(null) }
-                else client.setScreen(NicknameScreen(payload))
+                val current = client.screen
+                val editor = current as? NicknameScreen
+                if (payload.saved) {
+                    if (editor != null) {
+                        client.setScreen(null)
+                        if (editor.card != null) client.connection?.sendCommand("wm card")
+                    }
+                } else client.setScreen(NicknameScreen(payload, editor?.card ?: (current as? com.wagyumon.client.card.TrainerCardScreen)))
             }
         }
     }

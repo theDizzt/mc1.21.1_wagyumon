@@ -81,6 +81,11 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
     private var flipStart = 0L
     private var cardScale = 1f
     private val cx get() = width / 2
+    private val levelText = com.wagyumon.feature.economy.LevelCurve.run {
+        val (earned, required) = progress(data.trainerExp)
+        val percent = if (required == 0L) 100.0 else earned * 100.0 / required
+        "Lv. %d (%.2f%%)".format(java.util.Locale.ROOT, level(data.trainerExp), percent)
+    }
     private val cy get() = (height - 22) / 2
 
     private val partner = CardPartner.of(data.partnerSpecies, data.partnerAspects)
@@ -91,7 +96,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         if (signature == null && data.signature.isNotEmpty()) signature = SignatureTexture.create().also { it.update(data.signature) }
         val bottom = cy + (H * cardScale / 2).toInt() + 6
         val labels = when (data.relation) {
-            CardRelation.SELF -> listOf("뒤집기", "꾸미기", "서명하기", "카드첩", "닫기")
+            CardRelation.SELF -> listOf("뒤집기", "꾸미기", "닉네임 변경", "서명하기", "카드첩", "닫기")
             CardRelation.STRANGER -> listOf("뒤집기", "카드 교환 신청", "닫기")
             CardRelation.SENT -> listOf("뒤집기", "신청 보냄", "닫기")
             CardRelation.RECEIVED -> listOf("뒤집기", "교환 수락", "거절", "닫기")
@@ -103,6 +108,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
             val button = Button.builder(Component.literal(label)) {
                 when (label) {
                     "뒤집기" -> flip()
+                    "닉네임 변경" -> minecraft?.connection?.sendCommand("wm nickname")
                     "서명하기" -> minecraft?.setScreen(SignatureScreen(this, data.signature))
                     "꾸미기" -> minecraft?.setScreen(CardCustomizeScreen(this, data))
                     "카드첩" -> friendAction(CardFriendActionPayload.LIST)
@@ -208,6 +214,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
 
         val rows = listOf(
             "이름" to data.name,
+            "트레이너 레벨" to levelText,
             "MCID" to data.account.ifEmpty { "-" },
             "소지금" to "%,dP".format(data.money),
             "도감" to if (data.dexOwned < 0) "불러오지 못함" else "획득 ${data.dexOwned} · 발견 ${data.dexSeen}",
@@ -223,7 +230,7 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
             val v = font.plainSubstrByWidth(value, W - 24 - font.width(label))
             g.drawString(font, v, W - 8 - font.width(v), y, 0xFF2A2833.toInt(), false)
             g.fill(8, y + 10, W - 8, y + 11, 0xFFE3DED2.toInt())
-            y += 13
+            y += 12
         }
 
         y += 2

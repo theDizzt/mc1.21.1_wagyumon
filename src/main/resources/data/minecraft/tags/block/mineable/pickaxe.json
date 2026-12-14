@@ -3,6 +3,9 @@
     "values": [
         "wagyumon:pole_sign",
         "wagyumon:sign_board",
+        "wagyumon:turnstile",
+        "wagyumon:station_sign",
+        "wagyumon:station_entrance_sign",
         "wagyumon:gate_display"
     ]
 }

@@ -109,6 +109,16 @@ object RegionSpawnModule : WagyumonModule {
         SpawnEditorGui.register()
         AirSpawns.register()
         SpawnPopulation.register()
+        com.wagyumon.feature.region.RegionEvents.CHANGE.register { player, previous, current ->
+            val config = snapshot
+            if (config.enabled && player.isAlive && !player.isSpectator && current.any { region ->
+                    val table = config.tables[region.id]
+                    table != null && table.details.isNotEmpty() && table.maxWild != 0 &&
+                        previous.none { it.id == region.id } && SpawnPopulation.remaining(region.id, table.interval) == 0
+                }) {
+                com.wagyumon.compat.cobblemon.SpawnPopulationAccess.requestSpawnAttempt(player)
+            }
+        }
         DexHabitats.register()
         // Builders run when a player's spawner is created (on join), so register once at startup.
         PlayerSpawnerFactory.influenceBuilders.add { _ -> Influence }

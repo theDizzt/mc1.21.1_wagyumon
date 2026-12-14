@@ -146,6 +146,7 @@ object RegionSpawnFormat {
         val moving = runCatching { com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByName(name)?.behaviour?.moving }.getOrNull() ?: return "land"
         return when {
             moving.fly.canFly -> "air"
+            moving.swim.canWalkOnWater -> "surface"
             moving.walk.avoidsLand && moving.swim.canSwimInWater -> "water"
             else -> "land"
         }

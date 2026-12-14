@@ -16,7 +16,7 @@ import java.util.UUID
  * - 노력치는 원래대로 쌓인다 (쓰러뜨리기, 노력치 아이템). 능력치마다 최대 [MAX_EV], 합계 최대 [MAX_TOTAL].
  * - 능력치마다 "포인트" 저장소가 있다. 포인트는 실능을 올리지 않는다.
  *   - 회수(WITHDRAW): 그 능력치의 노력치 → 같은 능력치 포인트
- *   - 투자(INVEST): 그 능력치 포인트 → 노력치 (능력치별 252, 합계 510 제한)
+ *   - 투자(INVEST): 해당 능력치 포인트부터 사용하고 부족하면 다른 능력치 포인트를 사용한다.
  *   - 전환(TRANSFER): 한 능력치 포인트 → 다른 능력치 포인트. 받는 쪽은 노력치 + 포인트가 [MAX_EV] 를 넘을 수 없다.
  * - 버튼 한 번에 [STEP] 씩, 4 의 배수 칸에 맞춘다 (6 에서 감소 → 4, 2 에서 감소 → 0, 508 에서 증가 → 510).
  *   Shift 를 누르면 가능한 만큼 전부 옮긴다.
@@ -78,16 +78,25 @@ object EvPoints {
         val message: String
         when (payload.action) {
             EvPointAction.INVEST -> {
-                val room = minOf(pts[i], MAX_EV - ev[i], MAX_TOTAL - ev.sum())
+                val available = pts.sumOf { it.toLong() }.coerceAtMost(MAX_EV.toLong()).toInt()
+                val room = minOf(available, MAX_EV - ev[i], MAX_TOTAL - ev.sum())
                 val amount = if (payload.all) room else minOf(stepUp(ev[i]), room)
                 message = when {
                     amount > 0 -> ""
-                    pts[i] <= 0 -> "${NAMES[i]} 포인트가 없습니다."
+                    available == 0 -> "사용할 포인트가 없습니다."
                     ev[i] >= MAX_EV -> "${NAMES[i]} 노력치가 최대($MAX_EV)입니다."
                     else -> "노력치 합계가 최대($MAX_TOTAL)입니다."
                 }
                 if (amount > 0) {
-                    pts[i] -= amount
+                    val own = minOf(pts[i], amount)
+                    pts[i] -= own
+                    var remaining = amount - own
+                    for (stat in pts.indices) {
+                        if (remaining == 0) break
+                        val used = minOf(pts[stat], remaining)
+                        pts[stat] -= used
+                        remaining -= used
+                    }
                     setPoints(pokemon, pts)
                     pokemon.setEV(STATS[i], ev[i] + amount)
                 }

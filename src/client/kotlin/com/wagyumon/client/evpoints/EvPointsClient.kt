@@ -126,7 +126,7 @@ object EvPointsClient {
                 graphics.fill(box.x0.toInt(), box.y0.toInt(), box.x1.toInt(), box.y1.toInt(), if (hover) BUTTON_HOVER else BUTTON_COLOR)
                 text(graphics, Component.literal(sign), box.x0 + BUTTON / 2 - font.width(sign) * SCALE / 2, box.y0 + 0.5, 0xFFFFFF)
                 if (hover) tooltip = Component.literal(
-                    if (sign == "+") "${EvPoints.NAMES[i]} 포인트를 노력치로 투자 (4씩, Shift: 최대)"
+                    if (sign == "+") "모든 능력치의 포인트를 ${EvPoints.NAMES[i]}에 투자 (4씩, Shift: 최대)"
                     else "${EvPoints.NAMES[i]} 노력치를 포인트로 회수 (4씩, Shift: 전부)",
                 )
             }
@@ -151,7 +151,7 @@ object EvPointsClient {
             else -> ""
         }
         if (status.isNotEmpty()) text(graphics, Component.literal(status), x + 1.0, y + 0.5, if (now < messageUntil) 0xFF8080 else POINT_COLOR)
-        else text(graphics, Component.literal("합계 $total/${EvPoints.MAX_TOTAL}"), x + 1.0, y + 0.5, 0xFFFFFF)
+        else text(graphics, Component.literal("합계 $total/${EvPoints.MAX_TOTAL} · 잔여 P ${points?.sumOf { it.toLong() } ?: "-"}"), x + 1.0, y + 0.5, 0xFFFFFF)
         tooltip?.let { graphics.renderTooltip(font, it, mouseX, mouseY) }
     }
 

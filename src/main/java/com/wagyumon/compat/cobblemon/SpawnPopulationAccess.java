@@ -1,9 +1,15 @@
 package com.wagyumon.compat.cobblemon;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.util.PlayerExtensionsKt;
+import net.minecraft.server.level.ServerPlayer;
 
 public final class SpawnPopulationAccess {
     private SpawnPopulationAccess() {}
+    public static void requestSpawnAttempt(ServerPlayer player) {
+        var spawner = PlayerExtensionsKt.getSpawner(player);
+        if (spawner != null && spawner.getActive()) spawner.setTicksUntilNextSpawn(0f);
+    }
     public static boolean wild(PokemonEntity entity) {
         return !entity.isRemoved() && entity.isAlive() && unowned(entity);
     }

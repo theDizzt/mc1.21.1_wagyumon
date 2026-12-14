@@ -1,0 +1,36 @@
+{
+  "variants": {
+    "facing=south,vertical=false": {
+      "model": "wagyumon:block/station_entrance_sign",
+      "y": 0
+    },
+    "facing=west,vertical=false": {
+      "model": "wagyumon:block/station_entrance_sign",
+      "y": 90
+    },
+    "facing=north,vertical=false": {
+      "model": "wagyumon:block/station_entrance_sign",
+      "y": 180
+    },
+    "facing=east,vertical=false": {
+      "model": "wagyumon:block/station_entrance_sign",
+      "y": 270
+    },
+    "facing=south,vertical=true": {
+      "model": "wagyumon:block/station_entrance_sign_vertical",
+      "y": 0
+    },
+    "facing=west,vertical=true": {
+      "model": "wagyumon:block/station_entrance_sign_vertical",
+      "y": 90
+    },
+    "facing=north,vertical=true": {
+      "model": "wagyumon:block/station_entrance_sign_vertical",
+      "y": 180
+    },
+    "facing=east,vertical=true": {
+      "model": "wagyumon:block/station_entrance_sign_vertical",
+      "y": 270
+    }
+  }
+}
