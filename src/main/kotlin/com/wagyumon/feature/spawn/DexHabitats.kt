@@ -56,6 +56,8 @@ object DexHabitats {
     }
 
     @Volatile private var current: List<Entry> = emptyList()
+    // Keep the region ID until publishing so renames and region-only reloads use the latest definitions.
+    private var byRegionId: List<Entry> = emptyList()
 
     fun register() {
         WagyumonNetwork.s2c(Payload.TYPE, Payload.CODEC)
@@ -63,21 +65,33 @@ object DexHabitats {
 
     /** 스폰 설정을 새로 읽은 뒤 (형식 검사를 통과한 [root] 로) 다시 만들어 모두에게 보낸다. */
     fun update(server: MinecraftServer, root: JsonObject, enabled: Boolean) {
-        current = if (enabled) runCatching { build(root) }.getOrDefault(emptyList()) else emptyList()
-        WagyumonNetwork.broadcast(server, Payload(current))
+        byRegionId = if (enabled) build(root) else emptyList()
+        refreshRegions(server)
     }
 
-    fun clear() { current = emptyList() }
+    fun refreshRegions(server: MinecraftServer) {
+        val regions = RegionModule.definitions()
+        val repeated = regions.groupingBy { it.name.ifBlank { it.id } }.eachCount()
+        val names = regions.associate { region ->
+            val name = region.name.ifBlank { region.id }
+            region.id to if (repeated.getValue(name) == 1) name else "$name (${region.id})"
+        }
+        val entries = byRegionId.mapNotNull { entry -> names[entry.region]?.let { entry.copy(region = it) } }
+        if (entries == current) return
+        current = entries
+        WagyumonNetwork.broadcast(server, Payload(entries))
+    }
+
+    fun clear() { byRegionId = emptyList(); current = emptyList() }
 
     fun send(player: ServerPlayer) { WagyumonNetwork.send(player, Payload(current)) }
 
     private fun build(root: JsonObject): List<Entry> {
-        val names = RegionModule.definitions().associate { it.id to it.name.ifBlank { it.id } }
         val regions = root.getAsJsonObject("regions") ?: return emptyList()
         val out = ArrayList<Entry>()
         for ((regionId, value) in regions.entrySet()) {
-            val regionName = names[regionId] ?: continue // 서버에 없는(또는 꺼진) 영역
             val table = value.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            if (table.get("maxWild")?.asInt == 0) continue
             val spawns = table.getAsJsonArray("spawns") ?: continue
             val rarity = rarities(table, spawns)
             val levels = runCatching { RegionSpawnFormat.stageLevels(table.get("levels"), regionId) }.getOrDefault(emptyList())
@@ -98,11 +112,11 @@ object DexHabitats {
                 out += Entry(
                     species = species,
                     form = tokens.drop(1).joinToString(" "),
-                    region = regionName,
+                    region = regionId,
                     habitat = habitat,
                     level = e.get("level")?.asString ?: RegionSpawnFormat.autoLevel(levels, e.get("pokemon").asString).orEmpty(),
                     bucket = rarity[index] ?: (e.get("bucket")?.asString ?: "common"),
-                    time = condition?.get("timeRange")?.asString.orEmpty(),
+                    time = condition?.get("timeRange")?.let { if (it.isJsonPrimitive) it.asString else it.toString() }.orEmpty(),
                     weather = weather.joinToString(","),
                 )
             }

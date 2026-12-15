@@ -68,6 +68,7 @@ object RegionModule : WagyumonModule {
         states.clear()
         ServerAudioLibrary.clear()
         lookupActive = false
+        Wagyumon.server?.let(com.wagyumon.feature.spawn.DexHabitats::refreshRegions)
         Wagyumon.server?.let(com.wagyumon.feature.music.TrainerBattleMusic::refresh)
     }
 
@@ -88,6 +89,7 @@ object RegionModule : WagyumonModule {
         index = RegionIndex(ordered)
         tracks = next.tracks.associateBy { it.id }
         lookupActive = next.enabled && ModuleManager.isEnabled(this)
+        Wagyumon.server?.let(com.wagyumon.feature.spawn.DexHabitats::refreshRegions)
         Wagyumon.server?.playerList?.players?.forEach {
             WagyumonNetwork.send(it, MusicPayload("preview", null))
             update(it, force = true)

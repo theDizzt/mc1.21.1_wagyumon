@@ -127,7 +127,10 @@ object RegionSpawnModule : WagyumonModule {
     override fun onServerStarted(server: MinecraftServer) { reload(server) }
     override fun onReload() { Wagyumon.server?.let { reload(it) } }
     override fun onServerStopping(server: MinecraftServer) { snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
-    override fun onDisabled() { snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
+    override fun onDisabled() {
+        snapshot = Snapshot(false, emptyMap(), emptySet())
+        Wagyumon.server?.let { DexHabitats.update(it, JsonObject(), false) } ?: DexHabitats.clear()
+    }
     /** 도감 서식지 탭 데이터 */
     override fun onPlayerJoin(player: net.minecraft.server.level.ServerPlayer) { DexHabitats.send(player) }
 
