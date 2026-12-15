@@ -86,7 +86,7 @@ object TrainerEditor {
             rules.then(Commands.literal(key).then(Commands.argument("value", IntegerArgumentType.integer(0, maximum))
                 .executes(rule(key) { com.google.gson.JsonPrimitive(IntegerArgumentType.getInteger(it, "value")) })))
         }
-        for (key in listOf("raiseToCap", "fullHeal", "teamPreview")) {
+        for (key in listOf("raiseToCap", "fullHeal", "teamPreview", "exitable")) {
             rules.then(Commands.literal(key).then(Commands.argument("value", BoolArgumentType.bool())
                 .executes(rule(key) { com.google.gson.JsonPrimitive(BoolArgumentType.getBool(it, "value")) })))
         }

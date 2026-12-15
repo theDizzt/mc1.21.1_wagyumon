@@ -14,6 +14,7 @@
     "PlayerNicknameTabMixin",
     "BattleActorNicknameMixin",
     "BattleVictoryMusicMixin",
+    "TrainerExitChoiceMixin",
     "FormGenderAccessor",
     "ModPackOrderMixin",
     "SpeciesGenderAccessor",

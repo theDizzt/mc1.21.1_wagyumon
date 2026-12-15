@@ -25,6 +25,7 @@ data class TrainerBattleRules(
     var clauses: MutableList<String> = mutableListOf(),
     var teamPreview: Boolean = false,
     var turnTime: Int = 0,
+    var exitable: Boolean = true,
 ) {
     /** True when the player's team must be copied before the battle. */
     fun usesCopies() = partySize > 0 || levelCap > 0

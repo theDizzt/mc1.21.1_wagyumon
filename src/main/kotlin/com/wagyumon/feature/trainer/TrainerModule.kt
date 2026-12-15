@@ -70,6 +70,10 @@ object TrainerModule : WagyumonModule {
     private val dialogues = mutableMapOf<UUID, Dialogue>()
     private val lastOpen = mutableMapOf<UUID, Int>()
     private val matches = mutableMapOf<UUID, Match>()
+    @JvmStatic fun blocksVoluntaryExit(battle: UUID, challenger: UUID): Boolean {
+        val match = matches[battle] ?: return false
+        return match.player == challenger && !match.trainer.rules.exitable
+    }
     private val refreshAfterBattle = mutableSetOf<UUID>()
     private var authorizedStart: Pair<UUID, UUID>? = null
     private fun trainerId(npc: NPCEntity): String? = npc.tags.firstOrNull { it.startsWith(TAG) }?.removePrefix(TAG)
@@ -615,6 +619,7 @@ object TrainerModule : WagyumonModule {
         if (r.levelCap > 0) (if (r.raiseToCap) "모두 Lv.${r.levelCap}" else "Lv.${r.levelCap} 상한") else null,
         if (r.fullHeal) "시작 시 회복" else null,
         if (r.turnTime > 0) "선택 ${r.turnTime}초 · 초과 시 기권패" else null,
+        if (!r.exitable) "도중 이탈 불가" else null,
         if (r.usesCopies()) "경험치 없음" else null,
         if (r.clauses.isEmpty()) null else "규칙: " + r.clauses.mapNotNull { TrainerBattleRules.CLAUSE_LABELS[it] }.joinToString(", "),
     )

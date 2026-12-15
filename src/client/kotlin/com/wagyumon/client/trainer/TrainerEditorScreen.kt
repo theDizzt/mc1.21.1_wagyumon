@@ -496,6 +496,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         val heal = flag(r, "fullHeal")
         val raise = flag(r, "raiseToCap")
         val preview = flag(r, "teamPreview")
+        val exitable = !r.has("exitable") || flag(r, "exitable")
+        buttons(Btn("도중 이탈 허용: ${if (exitable) "켬" else "끔"}", "끄면 도전자는 배틀 도중 기권하거나 도망칠 수 없습니다. 시간 초과 시에는 기권패합니다.") {
+            r.addProperty("exitable", !exitable); rebuildWidgets()
+        })
         buttons(Btn("상대 파티 공개: ${if (preview) "켬" else "끔"}", "도전자가 배틀 전에 상대 포켓몬의 종류를 확인합니다.") {
             r.addProperty("teamPreview", !preview); rebuildWidgets()
         })
