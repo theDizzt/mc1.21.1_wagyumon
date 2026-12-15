@@ -270,15 +270,18 @@ object TrainerModule : WagyumonModule {
         if (variant(player, t)?.bypassRematch != true) rematchBlock(player, t)?.let { return it }
         requirementBlock(player, t)?.let { return it }
         if (!t.rules.fullHeal && CobblemonBridge.party(player).none { it.currentHealth > 0 }) return "싸울 수 있는 포켓몬이 없습니다. 먼저 파티를 회복해 주세요."
-        return clauseBlock(player, t.rules)
+        if (t.rules.partySize > 0) {
+            return if (eligible(player, t.rules).isEmpty()) "참가할 수 있는 포켓몬이 없습니다." else null
+        }
+        return clauseBlock(CobblemonBridge.party(player).toList(), t.rules)
     }
     /** [07] team clauses on the Pokémon that would take part (same selection as the battle team). */
-    private fun clauseBlock(player: ServerPlayer, rules: TrainerBattleRules): String? {
+    private fun eligible(player: ServerPlayer, rules: TrainerBattleRules) =
+        CobblemonBridge.party(player).filter { rules.fullHeal || it.currentHealth > 0 }
+
+    private fun clauseBlock(party: List<com.cobblemon.mod.common.pokemon.Pokemon>, rules: TrainerBattleRules): String? {
         if (rules.clauses.none { it !in TrainerBattleRules.FORMAT_RULES }) return null
-        val party = CobblemonBridge.party(player).toList()
-        val picks = TrainerBattleRules.participants(party.map { it.currentHealth > 0 }, rules.partySize, rules.fullHeal)
-        val team = picks.map { index ->
-            val p = party[index]
+        val team = party.map { p ->
             val held = p.heldItem()
             TrainerBattleRules.Member(
                 name = CobblemonBridge.displayName(p),
@@ -549,8 +552,11 @@ object TrainerModule : WagyumonModule {
         val statusText = status?.let { speak(player, it).take(256) } ?: (listOf("상대 파티 ${t.party.size}마리") + rulesText(t.rules) +
             listOfNotNull(if (t.healItems > 0 && "bag" !in t.rules.clauses) "상대 회복 아이템 ${t.healItems}회" else null) + rewardText +
             listOfNotNull(prizeText(t))).joinToString(" · ")
+        val candidates = if (status == null && t.rules.partySize > 0) eligible(player, t.rules).associate {
+            it.uuid to "${CobblemonBridge.displayName(it)}  Lv.${it.level}"
+        } else emptyMap()
         if (!TrainerTalk.challenge(player, session.token, t.id, display(t), npc.id, t.portrait,
-                prefix + lines.map { speak(player, it) }, statusText, status == null)) {
+                prefix + lines.map { speak(player, it) }, statusText, status == null, t.rules.partySize, candidates)) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
     }
@@ -612,6 +618,16 @@ object TrainerModule : WagyumonModule {
         val npc = npcs[session.npc] ?: return
         val t = definitions[trainerId(npc)] ?: return
         unavailable(player, npc, t, session.reach)?.let { tell(player, it); return }
+        val selected = if (t.rules.partySize > 0) {
+            val available = eligible(player, t.rules).associateBy { it.uuid }
+            val team = TrainerBattleRules.selectedTeam(available, payload.selection, t.rules.partySize)
+            if (team == null) {
+                tell(player, "참가 명단을 확인할 수 없습니다. 다시 대화해 포켓몬을 선택하세요.")
+                return
+            }
+            clauseBlock(team, t.rules)?.let { tell(player, it); return }
+            team
+        } else CobblemonBridge.party(player).toList()
         try {
             TrainerPatrol.stop(npc)
             // A fresh NPC party for each challenge; it never replaces or heals the player's party.
@@ -640,7 +656,7 @@ object TrainerModule : WagyumonModule {
             val format = if (extra.isEmpty()) base else base.copy(ruleSet = (base.ruleSet + extra).toMutableSet())
             authorizedStart = player.uuid to npc.uuid
             val result = try {
-                if (rules.usesCopies()) BattleBuilder.pvn(player, npc, null, format, true, false, battleCopies(player, rules))
+                if (rules.usesCopies()) BattleBuilder.pvn(player, npc, null, format, true, false, battleCopies(player, rules, selected))
                 else BattleBuilder.pvn(player, npc, null, format, false, rules.fullHeal)
             } finally { authorizedStart = null }
             when (result) {
@@ -663,12 +679,11 @@ object TrainerModule : WagyumonModule {
      * Battle-facility team for party size / level cap rules: copies of the chosen party members in a detached store,
      * the same way Cobblemon applies its own adjustLevel. The real party is never changed by the battle.
      */
-    private fun battleCopies(player: ServerPlayer, rules: TrainerBattleRules): PlayerPartyStore {
-        val team = CobblemonBridge.party(player).toBattleTeam(true, rules.fullHeal, null)
-        val picks = TrainerBattleRules.participants(team.map { it.effectedPokemon.currentHealth > 0 }, rules.partySize, rules.fullHeal)
+    private fun battleCopies(player: ServerPlayer, rules: TrainerBattleRules, team: List<com.cobblemon.mod.common.pokemon.Pokemon>): PlayerPartyStore {
         val store = PlayerPartyStore(player.uuid)
-        picks.forEachIndexed { slot, index ->
-            val pokemon = team[index].effectedPokemon
+        team.forEachIndexed { slot, original ->
+            val pokemon = com.cobblemon.mod.common.battles.pokemon.BattlePokemon.safeCopyOf(original).effectedPokemon
+            if (rules.fullHeal) pokemon.heal()
             val level = TrainerBattleRules.cappedLevel(pokemon.level, rules.levelCap, rules.raiseToCap)
             if (level != pokemon.level) {
                 val ratio = if (pokemon.maxHealth > 0) pokemon.currentHealth.toDouble() / pokemon.maxHealth else 0.0

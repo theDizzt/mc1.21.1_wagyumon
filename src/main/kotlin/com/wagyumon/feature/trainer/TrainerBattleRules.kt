@@ -6,7 +6,7 @@ package com.wagyumon.feature.trainer
  * - [levelMode] `fixed` keeps the party's written levels. Any other mode moves the NPC party so its highest member
  *   sits at (player's highest party level + offset), keeping the gaps between members, clamped to 1..100.
  * - [format] singles / doubles / triples.
- * - [partySize] 0 = whole party, otherwise the first N Pokémon able to battle (party order).
+ * - [partySize] 0 = whole party, otherwise the challenger selects up to N eligible Pokémon in deployment order.
  * - [levelCap] 0 = none. Player Pokémon above it battle at the cap; with [raiseToCap] lower ones are raised to it.
  * - [fullHeal] heals the player's battle team at the start.
  * - [clauses] [07] restrictions. Team rules (species/item/legendary/monotype/ohko/evasion/batonpass) are checked on
@@ -117,13 +117,9 @@ data class TrainerBattleRules(
             else -> level
         }
 
-        /**
-         * Indices of the player's party that take part, in party order. Without [heal] fainted Pokémon are skipped
-         * when a size limit applies (they could not battle anyway).
-         */
-        fun participants(alive: List<Boolean>, size: Int, heal: Boolean): List<Int> {
-            val usable = alive.indices.filter { heal || alive[it] || size == 0 }
-            return if (size > 0) usable.take(size) else usable
+        fun <K, V : Any> selectedTeam(available: Map<K, V>, picks: List<K>, limit: Int): List<V>? {
+            if (picks.isEmpty() || picks.size != minOf(limit, available.size) || picks.distinct().size != picks.size) return null
+            return picks.map { available[it] ?: return null }
         }
     }
 }

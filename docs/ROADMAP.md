@@ -23,7 +23,7 @@
 본문을 대조해 "부분 구현"으로 남아 있던 항목 중 목록이 모두 구현된 것은 `[x]`로 바꿨습니다([01]·[02]·[05]·[08]·[09]·[10]·[15]·[17]). 실제로 남은 일은 아래뿐입니다.
 
 **미구현**
-- **[06] 배틀 방식 남은 범위**: 턴 제한 시간(Turn Time), 도중 이탈 허용(Exitable), 참가 포켓몬 선택(Team Selection), 상대 파티 미리 공개(Team Preview — 서버의 `cobblemon-team-preview` 모드가 와규몬 트레이너 배틀에서 되는지 먼저 확인). Rotation은 보류.
+- **[06] 배틀 방식 남은 범위**: 턴 제한 시간(Turn Time), 도중 이탈 허용(Exitable), 상대 파티 미리 공개(Team Preview — 서버의 `cobblemon-team-preview` 모드가 와규몬 트레이너 배틀에서 되는지 먼저 확인). Rotation은 보류.
 - **스폰 보충 (B안, 필요 시)**: 와일드 존 안 땅을 직접 골라 목표 수까지 보충·존 안에서는 사라지지 않게 보호. 스폰 설정 조정(A안) 체감을 보고 결정.
 - **확장 인벤토리**: 방식(플레이어 인벤토리 확장 / 별도 가방) 결정 필요 → [확인이 필요한 것](#확인이-필요한-것).
 - **콘텐츠 데이터**: 와일드 존 04~23 스폰 목록(현재 01~03만), 음악이 없는 지역 연결.
@@ -299,8 +299,8 @@
 - [ ] **[06] 배틀 방식 설정** `서버` `데이터`
   - Single / Double / Triple / Rotation Battle (트리플·로테이션은 Cobblemon/설치 모드 미지원 시 보류)
   - Monotype(같은 타입 공유 포켓몬만), Team Selection(참가 포켓몬 선택), Team Preview(상대 파티 사전 공개), Party Size(참가 수 제한), Level Cap(최대 레벨 제한), Raise to Cap(지정 레벨까지 상향), Full Heal(시작 시 완전 회복), Turn Time(턴당 선택 시간 제한), Exitable(도중 이탈 가능 여부)
-  - **남은 일 (2026-12-12 정리)**: Turn Time, Exitable, Team Selection, Team Preview(설치된 `cobblemon-team-preview` 모드 연동 가능 여부 먼저 확인). Rotation 보류.
-  - **부분 구현**: Single/Double/Triple, Party Size(파티 앞에서부터 N마리), Level Cap, Raise to Cap, Full Heal, Monotype([07] 제한 규칙). 참가 수·레벨 상한은 복사본 배틀(경험치·HP 미반영, 대화창 표시). `/wm trainer edit rules`. 남음: Team Selection·Team Preview(Cobblemon 선택 화면 없음), Turn Time, Exitable. Rotation 보류. 단위 테스트 7개 추가. 테스트·빌드는 사용자 확인 예정.
+  - **남은 일 (2026-12-12 정리)**: Turn Time, Exitable, Team Preview(설치된 모드는 플레이어 도전 수락을 가로채며 와규몬 NPC는 별도 배틀 시작 경로 사용). Rotation 보류.
+  - **부분 구현**: Single/Double/Triple, Party Size·Team Selection(도전자가 참가 포켓몬과 출전 순서를 선택), Level Cap, Raise to Cap, Full Heal, Monotype([07] 제한 규칙). 참가 수·레벨 상한은 복사본 배틀(경험치·HP 미반영, 대화창 표시). `/wm trainer edit rules`. 남음: Team Preview, Turn Time, Exitable. Rotation 보류. 단위 테스트 7개 추가. 테스트·빌드는 사용자 확인 예정.
 - [x] **[07] 배틀 제한 규칙** `서버` `데이터`
   - Bag Clause(가방 아이템 금지), Item Clause(지닌 물건 중복 금지), Species Clause(같은 포켓몬 중복 금지), Legendary Clause(전설 금지), Sleep Clause(여러 마리 재우기 제한), OHKO Clause(일격필살 제한), Evasion Clause(회피율 상승 제한), Baton Pass Clause(배턴터치 제한), No Dynamax, No Terastallization
   - 사용자 지정 배틀 규칙 세트 (저장해 여러 트레이너에 재사용)
@@ -399,7 +399,7 @@
 
 배틀 AI 사용자 확인 항목: 실제 jar에서 `AIBattleActorAccessor` 믹스인 적용(시작 크래시 없음), AI별 행동(공격형이 상성 좋은 기술을 고르는지, 관장형이 스스로 교체하지 않고 쓰러지면 순서대로 내보내는지), 더블 배틀에서 대상 선택, AI 변경 후 다음 배틀부터 반영.
 
-레벨 보정·배틀 규칙 사용자 확인 항목: 레벨 보정 시 상대 레벨·기술 변화, 더블·트리플 배틀 시작과 NPC 행동, 참가 수 제한 시 앞에서부터 N마리만 출전, 레벨 상한·상향 적용, 복사본 배틀 후 실제 파티의 HP·경험치·레벨 변화 없음, 복사본 배틀 승리 시 보상·배지 정상 지급, `fullHeal`만 켰을 때 실제 파티 회복과 기절 파티 도전 가능, 대화창 규칙 표시.
+레벨 보정·배틀 규칙 사용자 확인 항목: 레벨 보정 시 상대 레벨·기술 변화, 더블·트리플 배틀 시작과 NPC 행동, 참가 수 제한 시 선택한 N마리가 지정 순서로 출전하고 취소 시 실제 파티 순서 유지, 레벨 상한·상향 적용, 복사본 배틀 후 실제 파티의 HP·경험치·레벨 변화 없음, 복사본 배틀 승리 시 보상·배지 정상 지급, `fullHeal`만 켰을 때 실제 파티 회복과 기절 파티 도전 가능, 대화창 규칙 표시.
 
 NPC 모델 사용자 확인 항목: 포켓몬 모델(대기·걷기·고개, 이로치·리전폼 aspects, 크기 배율), 몹 모델(주민·동물·좀비 등 걷기·고개), 이름표 높이·숨김, 히트박스 자동 크기(우클릭 범위)·직접 지정, 모델 변경 저장 즉시 반영·플레이어형으로 되돌리기, 재접속·다른 차원 다녀온 뒤 유지, 다른 플레이어 화면에도 같은 모델, 없는 종·몹 저장 거절, 대화·배틀·경로 이동 정상. 실제 jar에서 `TrainerModelRenderMixin`·`EntityRendererNameTagInvoker` 적용(refmap 항목, 시작 크래시 없음).
 

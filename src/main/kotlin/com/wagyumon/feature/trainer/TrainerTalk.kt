@@ -18,7 +18,8 @@ import java.util.UUID
  */
 data class TalkView(val token: String, val mode: String, val name: String, val npc: Int, val portrait: String,
     val lines: List<String>, val status: String = "", val canChallenge: Boolean = false,
-    val portraits: Map<String, String> = emptyMap(), val trainer: String = "")
+    val portraits: Map<String, String> = emptyMap(), val trainer: String = "",
+    val selectionCount: Int = 0, val candidates: Map<UUID, String> = emptyMap())
 
 data class TrainerTalkPayload(val json: String) : CustomPacketPayload {
     override fun type() = TYPE
@@ -82,9 +83,10 @@ object TrainerTalk {
 
     /** Challenge dialogue (answered through TrainerChallengePayload); only remembered for the dialogue log. */
     fun challenge(player: ServerPlayer, token: UUID, trainer: String, name: String, npc: Int, portrait: String,
-                  lines: List<String>, status: String, canChallenge: Boolean): Boolean {
+                  lines: List<String>, status: String, canChallenge: Boolean, partySize: Int, candidates: Map<UUID, String>): Boolean {
         val shown = lines.take(MAX_LINES).map { it.take(512) }
-        val view = TalkView(token.toString(), "challenge", name, npc, portrait, shown, status, canChallenge, portraits(portrait, shown), trainer)
+        val view = TalkView(token.toString(), "challenge", name, npc, portrait, shown, status, canChallenge,
+            portraits(portrait, shown), trainer, minOf(partySize, candidates.size), candidates)
         if (!WagyumonNetwork.send(player, TrainerTalkPayload(gson.toJson(view)))) return false
         replace(player, Pending(token, System.currentTimeMillis() + 600_000, trainer, name, shown, null))
         return true

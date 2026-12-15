@@ -197,8 +197,13 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private fun answer(accept: Boolean) {
         if (sent) return
         sendDone()
-        runCatching { UUID.fromString(view.token) }.getOrNull()?.let { WagyumonClientNetwork.send(TrainerChallengePayload(it, accept)) }
-        minecraft?.setScreen(null)
+        val token = UUID.fromString(view.token)
+        if (accept && view.selectionCount > 0) {
+            minecraft?.setScreen(TrainerTeamScreen(view, token))
+        } else {
+            WagyumonClientNetwork.send(TrainerChallengePayload(token, accept))
+            minecraft?.setScreen(null)
+        }
     }
     override fun onClose() { if (view.mode == "challenge") answer(false) else finish() }
     override fun isPauseScreen() = false

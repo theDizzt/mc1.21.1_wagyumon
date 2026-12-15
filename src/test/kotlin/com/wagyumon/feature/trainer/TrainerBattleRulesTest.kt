@@ -25,11 +25,13 @@ class TrainerBattleRulesTest {
         assertEquals(72, TrainerBattleRules.cappedLevel(72, 0, raise = true))
     }
 
-    @Test fun `participants skip fainted members only when limited and not healed`() {
-        val alive = listOf(false, true, true, false, true)
-        assertEquals(listOf(1, 2), TrainerBattleRules.participants(alive, 2, heal = false))
-        assertEquals(listOf(0, 1), TrainerBattleRules.participants(alive, 2, heal = true))
-        assertEquals(alive.indices.toList(), TrainerBattleRules.participants(alive, 0, heal = false))
+    @Test fun `selection preserves order and rejects stale duplicate or incomplete lists`() {
+        val available = mapOf(1 to "A", 2 to "B", 3 to "C")
+        assertEquals(listOf("C", "A"), TrainerBattleRules.selectedTeam(available, listOf(3, 1), 2))
+        assertEquals(null, TrainerBattleRules.selectedTeam(available, listOf(1, 1), 2))
+        assertEquals(null, TrainerBattleRules.selectedTeam(available, listOf(1, 4), 2))
+        assertEquals(null, TrainerBattleRules.selectedTeam(available, listOf(1), 2))
+        assertEquals(listOf("B", "C", "A"), TrainerBattleRules.selectedTeam(available, listOf(2, 3, 1), 6))
     }
 
     @Test fun `copies are used only for party size or level cap`() {
