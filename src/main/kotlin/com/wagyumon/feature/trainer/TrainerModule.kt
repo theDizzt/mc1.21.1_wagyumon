@@ -9,6 +9,8 @@ import com.cobblemon.mod.common.battles.BattleBuilder
 import com.cobblemon.mod.common.battles.BattleFormat
 import com.cobblemon.mod.common.battles.BattleRegistry
 import com.cobblemon.mod.common.battles.ErroredBattleStart
+import com.cobblemon.mod.common.battles.ForfeitActionResponse
+import com.cobblemon.mod.common.battles.ShowdownActionRequest
 import com.cobblemon.mod.common.battles.SuccessfulBattleStart
 import com.cobblemon.mod.common.entity.npc.NPCBattleActor
 import com.cobblemon.mod.common.entity.npc.NPCEntity
@@ -51,7 +53,11 @@ object TrainerModule : WagyumonModule {
     /** (npc, player) → last time this trainer engaged this player, for the re-engage delay. */
     private val engaged = mutableMapOf<Pair<UUID, UUID>, Long>()
     private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition,
-        val badges: List<com.wagyumon.feature.badges.BadgeDefinition>)
+        val badges: List<com.wagyumon.feature.badges.BadgeDefinition>) {
+        var timedRequest: ShowdownActionRequest? = null
+        var timedTurn = -1
+        var choiceStarted = 0
+    }
     private var definitions = emptyMap<String, TrainerDefinition>()
     /** Display name of trainer [id] (its ID when unknown). */
     fun trainerName(id: String): String = definitions[id]?.let(::display) ?: id
@@ -608,6 +614,7 @@ object TrainerModule : WagyumonModule {
         if (r.partySize > 0) "참가 ${r.partySize}마리" else null,
         if (r.levelCap > 0) (if (r.raiseToCap) "모두 Lv.${r.levelCap}" else "Lv.${r.levelCap} 상한") else null,
         if (r.fullHeal) "시작 시 회복" else null,
+        if (r.turnTime > 0) "선택 ${r.turnTime}초 · 초과 시 기권패" else null,
         if (r.usesCopies()) "경험치 없음" else null,
         if (r.clauses.isEmpty()) null else "규칙: " + r.clauses.mapNotNull { TrainerBattleRules.CLAUSE_LABELS[it] }.joinToString(", "),
     )
@@ -820,6 +827,9 @@ object TrainerModule : WagyumonModule {
         if (commands.isNotEmpty()) Wagyumon.LOGGER.info("[트레이너 보상] {} → {}: 명령 {}개 실행", t.id, player.gameProfile.name, commands.size)
     }
     override fun onServerTick(server: MinecraftServer) {
+        matches.forEach { (id, match) ->
+            if (match.trainer.rules.turnTime > 0) tickChoiceTimer(server, id, match)
+        }
         if (server.tickCount % 10 == 0 && active()) runCatching { spot(server) }.onFailure { Wagyumon.LOGGER.error("트레이너 감지 처리 실패", it) }
         if (server.tickCount % 20 != 0) return
         if (active()) runCatching { idleAnimations(server) }.onFailure { Wagyumon.LOGGER.error("트레이너 대기 동작 실패", it) }
@@ -838,6 +848,34 @@ object TrainerModule : WagyumonModule {
             if (npc == null || !busy(npc)) { refreshAfterBattle.remove(uuid); if (npc != null) apply(npc) }
         }
     }
+    private fun tickChoiceTimer(server: MinecraftServer, id: UUID, match: Match) {
+        val player = server.playerList.getPlayer(match.player) ?: return
+        val battle = BattleRegistry.getBattle(id) ?: return
+        if (battle.ended || battle.forfeitedBy != null) return
+        val actor = battle.getActor(player) ?: return
+        val request = actor.request
+        if (!actor.mustChoose || request == null || request.wait) {
+            match.timedRequest = null
+            return
+        }
+        val now = server.tickCount
+        if (match.timedRequest !== request || match.timedTurn != battle.turn) {
+            match.timedRequest = request
+            match.timedTurn = battle.turn
+            match.choiceStarted = now
+        }
+        val remaining = match.trainer.rules.turnTime * 20 - (now - match.choiceStarted)
+        if (remaining <= 0) {
+            // Cobblemon checks for a forfeit before dispatching moves, including in multi-slot battles.
+            actor.responses = mutableListOf(ForfeitActionResponse())
+            actor.mustChoose = false
+            battle.checkForInputDispatch()
+            tell(player, "선택 시간이 지나 기권패했습니다.")
+        } else if (remaining % 20 == 0) {
+            player.displayClientMessage(Component.literal("배틀 선택 시간 · ${remaining / 20}초"), true)
+        }
+    }
+
     /** Talk-only NPC "detect": a matching event would run for this player (so it does not call out for nothing). */
     private fun detectable(player: ServerPlayer, npc: NPCEntity, t: TrainerDefinition): Boolean {
         if (player.level() != npc.level() || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return false

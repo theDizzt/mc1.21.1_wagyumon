@@ -333,6 +333,7 @@ NPC 외형 변경은 배틀 종료 후 적용됩니다. 설정에서 ID를 삭�
 | `format` | `singles` / `doubles` / `triples` | 배틀 형식. 로테이션은 Cobblemon 미지원으로 보류 |
 | `partySize` | 0(제한 없음) ~ 6 | 도전자가 참가 가능한 포켓몬을 최대 N마리까지 누른 순서대로 선택. 후보가 N마리보다 적으면 후보 수만큼 선택. 다시 누르면 해제하며 취소해도 실제 파티 순서는 유지됩니다. |
 | `teamPreview` | `false` / `true` | 켜면 도전 대화와 참가 선택 화면에서 상대 포켓몬의 종을 파티 순서대로 공개합니다. `/wm trainer edit rules <id> teamPreview true` 또는 편집기의 **상대 파티 공개**로 설정합니다. |
+| `turnTime` | 0~600초 (기본 0, 무제한) | 도전자의 행동·교체 선택 요청마다 서버 틱으로 시간을 셉니다. 남은 초는 액션바에 표시하고, 만료되면 기권패 처리합니다. 예: `/wm trainer edit rules <id> turnTime 30` |
 | `levelCap` | 0(없음) ~ 100 | 상한을 넘는 도전자 포켓몬은 상한 레벨로 배틀 |
 | `raiseToCap` | true / false | 상한보다 낮은 포켓몬도 상한 레벨로 올려 배틀 (`levelCap` 필요) |
 | `fullHeal` | true / false | 시작 시 도전자 포켓몬 완전 회복 |

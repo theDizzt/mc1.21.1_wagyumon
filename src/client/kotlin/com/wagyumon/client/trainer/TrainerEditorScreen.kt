@@ -509,6 +509,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             },
         )
         cells(Cell("참가 수 (0: 제한 없음, 1~6)", r, "partySize", 1), Cell("도전자 레벨 상한 (0: 없음)", r, "levelCap", 3))
+        cells(Cell("턴 제한 시간 (초, 0: 무제한)", r, "turnTime", 3))
+        note("§7행동·교체 선택마다 1~${TrainerBattleRules.MAX_TURN_SECONDS}초를 부여합니다. 시간 초과 시 기권패합니다.")
         note("§7참가 수·레벨 상한을 쓰면 복사본으로 배틀합니다 (경험치·HP 변화 없음).")
 
         section("제한 규칙")

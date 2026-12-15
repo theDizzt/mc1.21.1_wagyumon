@@ -82,7 +82,7 @@ object TrainerEditor {
                 .suggests { _, builder -> SharedSuggestionProvider.suggest(options, builder) }
                 .executes(rule(key) { com.google.gson.JsonPrimitive(StringArgumentType.getString(it, "value")) })))
         }
-        for ((key, maximum) in listOf("partySize" to 6, "levelCap" to 100)) {
+        for ((key, maximum) in listOf("partySize" to 6, "levelCap" to 100, "turnTime" to TrainerBattleRules.MAX_TURN_SECONDS)) {
             rules.then(Commands.literal(key).then(Commands.argument("value", IntegerArgumentType.integer(0, maximum))
                 .executes(rule(key) { com.google.gson.JsonPrimitive(IntegerArgumentType.getInteger(it, "value")) })))
         }

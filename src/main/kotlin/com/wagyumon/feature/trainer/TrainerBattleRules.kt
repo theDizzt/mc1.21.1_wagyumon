@@ -24,6 +24,7 @@ data class TrainerBattleRules(
     var fullHeal: Boolean = false,
     var clauses: MutableList<String> = mutableListOf(),
     var teamPreview: Boolean = false,
+    var turnTime: Int = 0,
 ) {
     /** True when the player's team must be copied before the battle. */
     fun usesCopies() = partySize > 0 || levelCap > 0
@@ -33,6 +34,7 @@ data class TrainerBattleRules(
         require(format in FORMATS) { "$id: format은 ${FORMATS.joinToString("/")}" }
         require(partySize in 0..6) { "$id: 참가 수는 0(제한 없음)~6" }
         require(levelCap in 0..100) { "$id: 레벨 상한은 0(없음)~100" }
+        require(turnTime in 0..MAX_TURN_SECONDS) { "$id: 턴 제한 시간은 0(무제한)~${MAX_TURN_SECONDS}초" }
         require(!raiseToCap || levelCap > 0) { "$id: 레벨 상향은 레벨 상한을 정해야 사용할 수 있습니다." }
         val list = requireNotNull(clauses) { "$id: clauses가 비어 있습니다." }
         list.firstOrNull { it !in CLAUSES }?.let { throw IllegalArgumentException("$id: 알 수 없는 제한 규칙 $it (${CLAUSES.joinToString("/")})") }
@@ -53,6 +55,7 @@ data class TrainerBattleRules(
     )
 
     companion object {
+        const val MAX_TURN_SECONDS = 600
         val FORMATS = listOf("singles", "doubles", "triples")
         /** [07] clauses in editor order. */
         val CLAUSES = listOf("species", "item", "legendary", "monotype", "ohko", "evasion", "batonpass", "sleep", "bag", "no_tera")
