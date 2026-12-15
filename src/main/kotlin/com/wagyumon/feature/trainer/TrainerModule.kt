@@ -44,7 +44,7 @@ object TrainerModule : WagyumonModule {
     private const val TAG = "wagyumon.trainer."
     /** reach: max talking distance; larger for dialogues a trainer opened by spotting the player from afar. */
     private data class Dialogue(val token: UUID, val npc: UUID, val dimension: ResourceLocation, val expires: Long, val pausesRoute: Boolean,
-        val reach: Double = 6.0)
+        val reach: Double = 6.0, val opponentSpecies: List<String>? = null)
     /** A trainer walking toward a player it spotted; expires after [until] (server tick). */
     private data class Approach(val player: UUID, val until: Int)
     private val approaching = mutableMapOf<UUID, Approach>()
@@ -534,7 +534,16 @@ object TrainerModule : WagyumonModule {
             return
         }
         val status = unavailable(player, npc, t, reach)
-        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach)
+        val preview = if (status == null && t.rules.teamPreview) {
+            try {
+                TrainerParty.create(t.party).map { it.species.resourceIdentifier.toString() }
+            } catch (e: Exception) {
+                Wagyumon.LOGGER.warn("트레이너 {} 파티 미리보기 실패", t.id, e)
+                tell(player, "상대 파티를 불러올 수 없습니다. 관리자에게 알려 주세요.")
+                return
+            }
+        } else null
+        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach, preview)
         dialogues[player.uuid] = session
         if (session.pausesRoute) TrainerPatrol.stop(npc)
         if (status == null) com.wagyumon.feature.music.TrainerBattleMusic.prefetch(player, t.battleMusic)
@@ -556,7 +565,7 @@ object TrainerModule : WagyumonModule {
             it.uuid to "${CobblemonBridge.displayName(it)}  Lv.${it.level}"
         } else emptyMap()
         if (!TrainerTalk.challenge(player, session.token, t.id, display(t), npc.id, t.portrait,
-                prefix + lines.map { speak(player, it) }, statusText, status == null, t.rules.partySize, candidates)) {
+                prefix + lines.map { speak(player, it) }, statusText, status == null, t.rules.partySize, candidates, preview)) {
             dialogues.remove(player.uuid); tell(player, "클라이언트에 같은 버전의 Wagyumon을 설치해 주세요.")
         }
     }
@@ -633,6 +642,10 @@ object TrainerModule : WagyumonModule {
             // A fresh NPC party for each challenge; it never replaces or heals the player's party.
             val party = NPCPartyStore(npc)
             val members = TrainerParty.create(t.party)
+            if (t.rules.teamPreview && members.map { it.species.resourceIdentifier.toString() } != session.opponentSpecies) {
+                tell(player, "상대 명단이 변경되었습니다. 다시 대화해 확인하세요.")
+                return
+            }
             val rules = t.rules
             if (TrainerBattleRules.LEVEL_OFFSETS[rules.levelMode] != null) {
                 val playerTop = CobblemonBridge.party(player).maxOfOrNull { it.level } ?: 1

@@ -111,7 +111,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         boxW = min(width - 24, 560).coerceAtLeast(160)
         boxX = (width - boxW) / 2
         val textW = boxW - 28
-        rewardLines = font.split(Component.literal(view.status), textW)
+        rewardLines = font.split(Component.literal(view.status), textW) +
+            view.opponentLine()?.let { font.split(it, textW) }.orEmpty()
         val linesPerPage = 4
         // Each line becomes one or more pages of up to 4 wrapped rows; the header stays with every page of the line.
         pages = view.lines.flatMapIndexed { i, raw ->

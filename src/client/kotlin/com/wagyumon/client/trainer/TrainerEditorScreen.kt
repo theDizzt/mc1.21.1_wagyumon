@@ -495,6 +495,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         )
         val heal = flag(r, "fullHeal")
         val raise = flag(r, "raiseToCap")
+        val preview = flag(r, "teamPreview")
+        buttons(Btn("상대 파티 공개: ${if (preview) "켬" else "끔"}", "도전자가 배틀 전에 상대 포켓몬의 종류를 확인합니다.") {
+            r.addProperty("teamPreview", !preview); rebuildWidgets()
+        })
         buttons(
             Btn(if (heal) "시작 시 회복: 켬" else "시작 시 회복: 끔",
                 "켬: 배틀 시작 시 도전자의 포켓몬을 완전 회복합니다.\n참가 수·레벨 상한이 없으면 실제 파티가 회복됩니다.") {
