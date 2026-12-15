@@ -41,7 +41,9 @@ public final class TrainerNpcAccess {
     public static void appearance(NPCEntity npc, boolean nameTag, float scale, float width, float height) {
         npc.setCustomNameVisible(nameTag);
         npc.setHideNameTag(!nameTag);
-        npc.setRenderScale(scale);
+        // LivingEntityRenderer already applies NPCEntity.getScale(), which returns hitboxScale.
+        // Cobblemon multiplies that by renderScale when drawing the player-shaped body.
+        npc.setRenderScale(1.0F);
         npc.setHitbox(width > 0 && height > 0 ? EntityDimensions.scalable(width, height) : null);
         npc.setHitboxScale(scale); // refreshes dimensions after the hitbox change
     }

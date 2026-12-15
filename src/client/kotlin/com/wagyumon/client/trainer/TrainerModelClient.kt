@@ -131,7 +131,7 @@ object TrainerModelClient {
         // Same transform as Cobblemon's entity renderer: body rotation, flip, species scale, -1.501 lift.
         pose.mulPose(Axis.YP.rotationDegrees(180f - body))
         pose.scale(-1f, -1f, 1f)
-        val scale = species.getForm(entry.aspects).baseScale * npc.renderScale
+        val scale = species.getForm(entry.aspects).baseScale * npc.scale
         pose.scale(scale, scale, scale)
         pose.translate(0.0, -1.501, 0.0)
         val buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(VaryingModelRepository.getTexture(entry.id, state)))
@@ -151,7 +151,7 @@ object TrainerModelClient {
             checkNotNull(type.create(level)) { "몹을 만들 수 없음" }.also { entry.disguise = it }
         }
         follow(npc, disguise)
-        val scale = npc.renderScale
+        val scale = npc.scale
         if (scale != 1f) pose.scale(scale, scale, scale)
         Minecraft.getInstance().entityRenderDispatcher.getRenderer(disguise)
             .render(disguise, Mth.rotLerp(partialTick, npc.yRotO, npc.yRot), partialTick, pose, buffers, light)
