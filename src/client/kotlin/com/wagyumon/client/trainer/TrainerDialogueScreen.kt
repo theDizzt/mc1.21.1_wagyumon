@@ -95,7 +95,11 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private val boxY get() = height - boxH - 10
     private var boxW = 0
     private var rewardLines = emptyList<FormattedCharSequence>()
-    private val boxH get() = if (challengeRow) 92 + rewardLines.size * (font.lineHeight + 2) else 74
+    private var boxH = 74
+    private var infoRows = 1
+    private var infoPage = 0
+    private val infoPages get() = (rewardLines.size + infoRows - 1) / infoRows
+    private val infoY get() = boxY + 10 + 4 * (font.lineHeight + 4)
     private val challengeRow get() = view.mode == "challenge" && last
     private val challengeY get() = boxY + boxH - 25
     private val buttons = mutableListOf<DexButton>()
@@ -113,6 +117,17 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         val textW = boxW - 28
         rewardLines = font.split(Component.literal(view.status), textW) +
             view.opponentLine()?.let { font.split(it, textW) }.orEmpty()
+        if (view.mode == "challenge") {
+            // Reserve four dialogue rows and the action buttons on every page. Keep the header on screen.
+            val baseHeight = 10 + 4 * (font.lineHeight + 4) + 30
+            val available = (height - 30 - baseHeight).coerceAtLeast(0)
+            val rowHeight = font.lineHeight + 2
+            val needsPaging = rewardLines.size * rowHeight > available
+            val pagerHeight = if (needsPaging) 18 else 0
+            infoRows = ((available - pagerHeight) / rowHeight).coerceAtLeast(1)
+            infoPage = infoPage.coerceIn(0, (infoPages - 1).coerceAtLeast(0))
+            boxH = baseHeight + minOf(rewardLines.size, infoRows) * rowHeight + pagerHeight
+        }
         val linesPerPage = 4
         // Each line becomes one or more pages of up to 4 wrapped rows; the header stays with every page of the line.
         pages = view.lines.flatMapIndexed { i, raw ->
@@ -137,6 +152,14 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
         small(if (auto) "자동■" else "자동", right - 72, "다 나오면 잠시 뒤 자동으로 넘깁니다 (A)") { auto = !auto; layoutButtons() }
         small("끝으로", right - 36, "남은 대사를 건너뜁니다") { skipToEnd() }
         if (challengeRow && !typing()) {
+            if (infoPages > 1) {
+                val pager = DexButton(boxX + 14, challengeY - 17, boxW - 28, 14,
+                    "안내 ${infoPage + 1}/$infoPages  ▶", { accent }) {
+                    infoPage = (infoPage + 1) % infoPages
+                    layoutButtons()
+                }
+                buttons += addRenderableWidget(pager)
+            }
             val w = (boxW - 36) / 2
             val y = challengeY
             val accept = DexButton(boxX + 14, y, w, 18, "배틀 도전", { accent }, filled = true) { answer(true) }
@@ -276,8 +299,9 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             }
             if (!typing()) {
                 if (view.mode == "challenge" && last) {
-                    rewardLines.forEachIndexed { index, line ->
-                        g.drawString(font, line, boxX + 14, boxY + 62 + index * (font.lineHeight + 2), if (view.canChallenge) accent else 0xFF944622.toInt(), false)
+                    val start = infoPage * infoRows
+                    for (index in start until minOf(start + infoRows, rewardLines.size)) {
+                        g.drawString(font, rewardLines[index], boxX + 14, infoY + (index - start) * (font.lineHeight + 2), if (view.canChallenge) accent else 0xFF944622.toInt(), false)
                     }
                 } else if ((System.currentTimeMillis() / 400) % 2 == 0L) {
                     g.drawString(font, if (last) "■" else "▼", boxX + boxW - 16, boxY + boxH - 14, 0xFFEDC36A.toInt(), false)
