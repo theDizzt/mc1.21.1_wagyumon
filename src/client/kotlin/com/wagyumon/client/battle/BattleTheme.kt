@@ -135,8 +135,10 @@ object BattleTheme {
         val knee = (w * 0.30f).roundToInt()
         val amount = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
         val filled = ((w - 2) * amount).roundToInt().let { if (amount > 0f) it.coerceAtLeast(1) else 0 }
-        val tint = when { amount > 0.5f -> 0xAAF0B1; amount > 0.2f -> 0xF5D681; else -> 0xF298A0 }
+        val tint = hpColor(amount)
+        val highlight = mix(tint, 0xFFFFFF, 0.48f)
         for (row in 0 until h) {
+            val hpRow = mix(highlight, tint, row / (h - 1f))
             val start = if (!reversed) (cut - row).coerceAtLeast(0) else when {
                 row < split - cut -> 0
                 row < split -> row - (split - cut) + 1
@@ -167,7 +169,7 @@ object BattleTheme {
                         opacity = 0.8f
                     }
                 } else if (col <= filled) {
-                    color = mix(0xE1FADE, tint, row / (h - 1f))
+                    color = hpRow
                     opacity = 1f // 남은 체력은 불투명
                 } else {
                     // Lost HP: see-through, a faint dark tint keeps the empty part readable over bright scenes.
@@ -196,10 +198,11 @@ object BattleTheme {
         }
     }
 
-    fun hpColor(ratio: Float): Int = when {
-        ratio > 0.5f -> 0x4ED97A
-        ratio > 0.2f -> 0xFFC93C
-        else -> 0xFF4D5E
+    private fun hpColor(ratio: Float): Int = when {
+        ratio <= 0.2f -> 0xFF405A
+        ratio <= 0.5f -> mix(0xFF405A, 0xFFAA28, (ratio - 0.2f) / 0.3f)
+        ratio <= 0.75f -> mix(0xFFAA28, 0xBDFF40, (ratio - 0.5f) / 0.25f)
+        else -> mix(0xBDFF40, 0x39FF85, (ratio - 0.75f) / 0.25f)
     }
 
     /** 영역 안을 훑는 비스듬한 빛줄기. 한 주기 중 45% 동안만 움직이고 나머지는 쉰다. */

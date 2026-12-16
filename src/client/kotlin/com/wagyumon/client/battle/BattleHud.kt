@@ -138,7 +138,7 @@ object BattleHud {
         var cursor = headerX + chipW + 2
         if (gender == Gender.MALE || gender == Gender.FEMALE) {
             val male = gender == Gender.MALE
-            BattleTheme.text(g, Component.literal(if (male) "♂" else "♀"), cursor + chipH / 2f, chipY + 0.5f, chipScale,
+            BattleTheme.text(g, bold(if (male) "♂" else "♀"), cursor + chipH / 2f, chipY + 0.5f, chipScale,
                 if (male) 0x72BEFF else 0xFF788A, opacity, center = true)
             cursor += chipH + 2
         }
@@ -149,7 +149,7 @@ object BattleHud {
         val nameY = chipY + chipH + 1f
         var nameMax = b.iw.toFloat()
         if (status != null) {
-            val label = lang("ui.status.${status.showdownName}")
+            val label = hudLabel(lang("ui.status.${status.showdownName}"))
             val s = if (compact) 0.5f else 0.6f
             val w = BattleTheme.textWidth(label, s).toInt() + 5
             val sx = b.ix + b.iw - w
@@ -158,7 +158,7 @@ object BattleHud {
             BattleTheme.text(g, label, sx + 3f, sy + 1f, s, 0xFFFFFF, opacity)
             nameMax -= w + 3
         }
-        BattleTheme.text(g, name, if (reversed) b.ix + nameMax else b.ix.toFloat(), nameY, nameScale, 0xFFFFFF, opacity, right = reversed, maxWidth = nameMax)
+        BattleTheme.text(g, hudLabel(name), if (reversed) b.ix + nameMax else b.ix.toFloat(), nameY, nameScale, 0xFFFFFF, opacity, right = reversed, maxWidth = nameMax)
 
         // 체력바와 숫자. 내 포켓몬의 경험치는 돌출부 옆 빈 공간에 표시한다.
         val barH = if (compact) 7 else 11
@@ -214,8 +214,10 @@ object BattleHud {
         Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.NUMBER) }
 
     /** 굵은 Wagyumon 글꼴 (wght 900). */
-    private fun bold(text: String): Component =
-        Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD) }
+    private fun bold(text: String): Component = hudLabel(Component.literal(text))
+
+    private fun hudLabel(text: Component): Component =
+        text.copy().withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD_LARGE) }
 
     private fun statusColor(id: String) = when (id) {
         "par" -> 0xE0B51E
