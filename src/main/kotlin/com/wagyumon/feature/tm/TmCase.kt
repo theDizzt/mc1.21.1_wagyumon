@@ -39,7 +39,7 @@ object TmCase {
             lines += Component.literal("습득 성공 시 보관한 CD 1개 소모")
         }
     }
-    private data class Session(var token: String, val hand: InteractionHand, var expires: Int,
+    private data class Session(var token: String, val hand: InteractionHand?, var expires: Int,
         var selected: Int = 0, var revision: String = "")
     private val sessions = mutableMapOf<UUID, Session>()
     fun register() {
@@ -74,10 +74,23 @@ object TmCase {
             message, success, session.token, members, UserDatabase.tmCaseCounts(player.uuid), inventoryCounts(player))
         WagyumonNetwork.send(player, TmViewPayload(TmCatalog.gson.toJson(view)))
     }
+    private fun hasCase(player: ServerPlayer, hand: InteractionHand?): Boolean =
+        if (hand == null) slots.any { player.inventory.getItem(it).`is`(ITEM) }
+        else player.getItemInHand(hand).`is`(ITEM)
+
     fun handle(player: ServerPlayer, r: TmRequest) {
+        if (r.action == "case_open") {
+            if (!player.isAlive || player.isSpectator || !hasCase(player, null)) {
+                player.sendSystemMessage(Component.literal("기술머신 케이스를 소지한 상태에서 열 수 있습니다."))
+                return
+            }
+            sessions[player.uuid] = Session(UUID.randomUUID().toString(), null, player.server.tickCount + 6000)
+            show(player, message = "CD를 보관하거나 선택한 기술을 바로 배우세요.", opening = true)
+            return
+        }
         try {
             val session = requireNotNull(sessions[player.uuid]) { "케이스를 다시 여세요." }
-            require(!player.isSpectator && player.isAlive && player.getItemInHand(session.hand).`is`(ITEM)) { "케이스를 손에 들고 있어야 합니다." }
+            require(!player.isSpectator && player.isAlive && hasCase(player, session.hand)) { "기술머신 케이스를 확인하고 다시 여세요." }
             require(session.token == r.token && player.server.tickCount <= session.expires) { "오래된 요청입니다. 케이스를 다시 여세요." }
             // Consume the request token before any mutation: replayed clicks cannot debit/credit twice.
             session.token = UUID.randomUUID().toString(); session.expires = player.server.tickCount + 6000

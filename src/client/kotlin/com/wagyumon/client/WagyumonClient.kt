@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
         WagyumonFonts.register()
+        com.wagyumon.client.party.PartyHudScale.register()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
             com.wagyumon.feature.station.StationSigns.ENTITY,
             { context -> com.wagyumon.client.station.StationSignRenderer(context) }
@@ -39,6 +40,7 @@ object WagyumonClient : ClientModInitializer {
         WagyumonClientNetwork.register()
         com.wagyumon.client.clock.ClockHud.register()
         WagyumonKeys.register()
+        InventoryQuickMenu.register()
         com.wagyumon.client.tm.TmClient.register()
         com.wagyumon.client.trainer.TrainerClient.register()
         com.wagyumon.client.trainer.TrainerEditorClient.register()

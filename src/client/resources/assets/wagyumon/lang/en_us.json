@@ -1,4 +1,8 @@
 {
+  "gui.wagyumon.quick_menu.town_map": "Town Map",
+  "gui.wagyumon.quick_menu.pokedex": "Pokédex",
+  "gui.wagyumon.quick_menu.tm": "TMs",
+  "gui.wagyumon.quick_menu.party": "Pokémon",
   "block.wagyumon.station_entrance_sign": "Station Entrance Sign",
   "block.wagyumon.station_sign": "Station Sign",
   "block.wagyumon.turnstile": "Turnstile",
