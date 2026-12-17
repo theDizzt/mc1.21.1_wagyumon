@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "SurvivalHudMixin",
+    "PartyOverlayLayoutMixin",
     "TrainerModelRenderMixin",
     "ScreenOpenAnimationMixin",
     "MsdStatChangeMixin",
