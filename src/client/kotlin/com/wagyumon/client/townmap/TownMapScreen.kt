@@ -34,7 +34,12 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private var flying = false
     private var flightTicks = 0
     private var flightMessage = ""
+    private var numberedRoutes: Set<Int> = emptySet()
     private var labels: List<MapLabel> = emptyList()
+        set(value) {
+            field = value
+            numberedRoutes = value.filter { it.route }.mapTo(mutableSetOf()) { it.index }
+        }
     /** 줌 배율(1~[MAX_ZOOM])과 확대된 지도 안에서 보이는 칸의 왼쪽 위 (픽셀). */
     private var zoom = 1f
     private var panX = 0f; private var panY = 0f
@@ -242,9 +247,10 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         // 마커 위에 이름표, 고른 마커는 이웃보다 위에. 번호 있는 도로는 마커 대신 번호를 가운데에.
         places.indices.sortedBy { it == selected }.forEach { index ->
             val place = places[index]
-            if (routeNumber(place) != null) return@forEach
-            marker(g, place, index == selected)
+            if (index in numberedRoutes) return@forEach
             val x = markerX(place); val y = markerY(place)
+            if (!onMap(x, y)) return@forEach
+            marker(g, place, index == selected)
             if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = describe(place)
         }
         labels.sortedBy { it.index == selected }.forEach { label ->
@@ -421,7 +427,10 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             if (!onMap(x, y)) return@forEachIndexed
             val w = (font.width(DexDraw.bold(number)) * routeScale).roundToInt() + 3
             val rh = (font.lineHeight * routeScale).roundToInt() + 2
-            labels += MapLabel(index, number, x - w / 2, y - rh / 2, w, rh, routeScale, route = true)
+            val route = MapLabel(index, number, (x - w / 2).coerceIn(left, maxOf(left, left + mapWidth - w)),
+                (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, routeScale, route = true)
+            if (index == selected) labels.removeAll { route.overlap(it) > 0 }
+            if (labels.none { route.overlap(it) > 0 }) labels += route
         }
         // 2) 이름 (축척에 맞는 종류만, 우선순위 순)
         val markers = places.mapIndexedNotNull { index, place ->
@@ -436,12 +445,19 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             if (!onMap(x, y)) return@forEach
             val label = nameOf(place)
             val w = (font.width(DexDraw.bold(label)) * LABEL_SCALE).roundToInt() + 3
-            val candidates = listOf(x - w / 2 to y + 7, x - w / 2 to y - h - 6, x + 8 to y - h / 2, x - w - 7 to y - h / 2)
+            val candidates = listOf(
+                x - w / 2 to y + 7, x - w / 2 to y - h - 6,
+                x + 8 to y - h / 2, x - w - 7 to y - h / 2,
+                x + 6 to y - h - 5, x - w - 5 to y - h - 5,
+                x + 6 to y + 6, x - w - 5 to y + 6
+            )
             val best = candidates.map { (lx, ly) ->
                 MapLabel(index, label, lx.coerceIn(left, (left + mapWidth - w).coerceAtLeast(left)),
                     ly.coerceIn(top, (top + mapHeight - h).coerceAtLeast(top)), w, h)
             }.minBy { candidate -> labels.sumOf { candidate.overlap(it) } * 4 + markers.sumOf { candidate.overlap(it) } }
-            if (index == selected || labels.none { best.overlap(it) > 0 }) labels += best
+            if (index == selected) labels.removeAll { best.overlap(it) > 0 }
+            if (labels.none { best.overlap(it) > 0 } &&
+                (index == selected || markers.none { best.overlap(it) > 0 })) labels += best
         }
         return labels
     }
@@ -496,7 +512,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
         }?.let { select(it.index); if (editing) draggingMarker = it.index; return true }
         places.forEachIndexed { index, place ->
-            if (routeNumber(place) != null) return@forEachIndexed
+            if (index in numberedRoutes) return@forEachIndexed
             val x = markerX(place); val y = markerY(place)
             if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) {
                 select(index); if (editing) draggingMarker = index; return true

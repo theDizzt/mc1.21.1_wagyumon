@@ -15,6 +15,13 @@ enum class WeatherType(val id: String, val label: String, val raining: Boolean, 
     SANDSTORM("sandstorm", "모래바람", false, false),
     FOG("fog", "안개", false, false);
 
+    fun battleWeather(): String? = when (this) {
+        RAIN, THUNDER -> "raindance"
+        SNOW -> "snow"
+        SANDSTORM -> "sandstorm"
+        CLEAR, FOG -> null
+    }
+
     companion object {
         private val BY_ID = entries.associateBy { it.id }
         fun byId(id: String): WeatherType? = BY_ID[id]

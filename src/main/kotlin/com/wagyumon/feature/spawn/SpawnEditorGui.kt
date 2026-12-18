@@ -73,6 +73,13 @@ object SpawnEditorGui {
                                     val max = p["maxWild"].asString.toInt(); val seconds = p["interval"].asString.toInt()
                                     require(max in -1..32 && seconds in 0..86400) { "최대 개체 수 -1~32, 간격 0~86400초" }
                                     table.addProperty("maxWild", max); table.addProperty("spawnIntervalSeconds", seconds)
+                                    p.get("distribution")?.asJsonObject?.let { incoming ->
+                                        val target = table.get("distribution")?.asJsonObject ?: JsonObject()
+                                        for (key in listOf("enabled", "gridSize", "maxPerGrid", "minDistance", "sameSpeciesDistance"))
+                                            target.add(key, incoming.get(key) ?: error("분포 설정 누락"))
+                                        table.add("distribution", target)
+                                        Distribution.read(table)
+                                    }
                                 }
                                 "odds" -> {
                                     if (p["value"].asBoolean) table.remove("bucketChances")
@@ -172,6 +179,7 @@ object SpawnEditorGui {
             addProperty("maxWild", (table?.get("maxWild")?.asInt ?: 32).coerceAtMost(32))
             addProperty("interval", table?.get("spawnIntervalSeconds")?.asInt ?: 0)
             addProperty("population", SpawnPopulation.count(region))
+            add("distribution", com.google.gson.Gson().toJsonTree(Distribution.read(table ?: JsonObject())))
             addProperty("populationStatus", RegionSpawnModule.populationStatus(region))
             val index = regions.indexOfFirst { it.id == region }.coerceAtLeast(0)
             addProperty("previous", regions.getOrNull(index - 1)?.id ?: region)

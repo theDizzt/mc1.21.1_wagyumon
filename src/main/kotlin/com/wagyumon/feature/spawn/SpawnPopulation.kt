@@ -13,7 +13,7 @@ import java.util.UUID
 import java.util.WeakHashMap
 
 internal object SpawnPopulation {
-    private data class Limit(val region: String, val max: Int, val seconds: Int)
+    private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution)
     private val loaded = mutableMapOf<UUID, PokemonEntity>()
     private val pending = WeakHashMap<SpawnablePosition, Limit>()
     private val accepted = WeakHashMap<PokemonEntity, String>()
@@ -40,9 +40,9 @@ internal object SpawnPopulation {
     private fun effectiveMax(id: String, configured: Int): Int =
         minOf(areaCap(id), players(id).coerceAtMost(4) * 8, if (configured < 0) 32 else configured)
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0) {
+    fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution()) {
         pending.remove(position)
-        if (region != null) pending[position] = Limit(region, max, seconds)
+        if (region != null) pending[position] = Limit(region, max, seconds, distribution)
     }
     fun note(region: String, reason: String) { reasons[region] = reason }
     private fun members(id: String): List<PokemonEntity> {
@@ -76,8 +76,34 @@ internal object SpawnPopulation {
         note(id, "관리자가 ${removable.size}마리 정리")
         return removable.size to (members.size - removable.size)
     }
+    private val totals = mutableMapOf<String, MutableMap<String, Long>>()
+    private fun record(id: String, outcome: String) {
+        val counts = totals.getOrPut(id) { mutableMapOf() }
+        counts[outcome] = (counts[outcome] ?: 0L) + 1
+        note(id, outcome)
+    }
+
+    private fun point(e: PokemonEntity) = Distribution.Point(e.x, e.y, e.z, e.pokemon.species.name)
+
+    fun report(id: String, d: Distribution, mode: String, x: Double, y: Double, z: Double) = buildList {
+        add("분포 ${if (d.enabled) "켜짐" else "꺼짐"} · 격자 ${d.gridSize} · 한도 ${d.maxPerGrid} · 거리 ${d.minDistance} / 동종 ${d.sameSpeciesDistance}")
+        if (mode == "debug") {
+            add("서버 시작 이후 · " + (totals[id]?.entries?.joinToString { "${it.key} ${it.value}회" } ?: "기록 없음"))
+        }
+        if (mode == "map") {
+            val (cx, cz) = d.cell(Distribution.Point(x, y, z, ""))
+            val counts = members(id).filter { kotlin.math.abs(it.y - y) < 8 }
+                .groupingBy { d.cell(point(it)) }.eachCount()
+            add("중앙 = 현재 격자 ($cx, $cz) · 북쪽 ↑ · 높이차 8 미만")
+            for (row in cz-3..cz+3) add((cx-3..cx+3).joinToString("  ") { col ->
+                val n = counts[col to row] ?: 0
+                if (col == cx && row == cz) "[$n]" else " $n "
+            })
+        }
+    }
+
     fun register() {
-        ServerLifecycleEvents.SERVER_STOPPED.register { loaded.clear(); pending.clear(); accepted.clear(); lastSpawn.clear(); reasons.clear(); emptySince.clear(); unloaded.clear(); expiredUnloaded.clear() }
+        ServerLifecycleEvents.SERVER_STOPPED.register { totals.clear(); loaded.clear(); pending.clear(); accepted.clear(); lastSpawn.clear(); reasons.clear(); emptySince.clear(); unloaded.clear(); expiredUnloaded.clear() }
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register { server ->
             if (server.tickCount % 20 == 0) for (uuid in expiredUnloaded.toList()) {
                 val entity = loaded[uuid] ?: continue
@@ -107,7 +133,7 @@ internal object SpawnPopulation {
                 loaded[entity.uuid] = entity
                 accepted.remove(entity)?.let { id ->
                     lastSpawn[id] = Wagyumon.server?.tickCount ?: 0
-                    note(id, "생성 성공")
+                    record(id, "생성 성공")
                 }
             }
         }
@@ -122,14 +148,17 @@ internal object SpawnPopulation {
         } }
         CobblemonEvents.ENTITY_SPAWN.subscribe(Priority.LOWEST) { event ->
             val limit = pending.remove(event.spawnablePosition) ?: return@subscribe
-            if (event.isCanceled) { note(limit.region, "공중 공간/비행 조건 또는 다른 생성 제한"); return@subscribe }
+            if (event.isCanceled) { record(limit.region, "공중 공간/비행 조건 또는 다른 생성 제한"); return@subscribe }
             val entity = event.entity as? PokemonEntity ?: return@subscribe
+            val nearby = members(limit.region)
             val reason = when {
-                count(limit.region) >= effectiveMax(limit.region, limit.max) -> "면적·인원 또는 설정 한도 도달"
+                nearby.size >= effectiveMax(limit.region, limit.max) -> "면적·인원 또는 설정 한도 도달"
                 remaining(limit.region, limit.seconds) > 0 -> "생성 간격 대기"
+                limit.distribution.enabled -> limit.distribution.rejection(point(entity),
+                    nearby.map(::point), kotlin.random.Random.nextInt(100))
                 else -> null
             }
-            if (reason != null) { note(limit.region, reason); event.cancel() }
+            if (reason != null) { record(limit.region, reason); event.cancel() }
             else accepted[entity] = limit.region
         }
     }

@@ -15,6 +15,7 @@ object CobblemonHooks {
     fun register() {
         if (registered) return
         registered = true
+        CaptureRecord.register()
 
         relay(CobblemonEvents.POKEMON_CAPTURED, "POKEMON_CAPTURED") { m, e -> m.onPokemonCaptured(e) }
         relay(CobblemonEvents.BATTLE_VICTORY, "BATTLE_VICTORY") { m, e -> m.onBattleVictory(e) }

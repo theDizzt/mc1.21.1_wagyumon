@@ -41,7 +41,7 @@ import java.util.IdentityHashMap
 object RegionSpawnModule : WagyumonModule {
     override val id = "region_spawns"
 
-    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int,
+    private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int, val distribution: Distribution,
                         /** Cobblemon JSON of each detail (same order), for the admin view: level, timeRange. */
                         val raw: List<JsonObject> = emptyList())
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true,
@@ -196,7 +196,7 @@ object RegionSpawnModule : WagyumonModule {
             val weather = IdentityHashMap<SpawnDetail, Set<WeatherType>>()
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             val air = details.filterIndexed { index, _ -> raw.spawns[index].air }.toSet()
-            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds,
+            raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds, raw.distribution,
                 raw.spawns.map { it.json })
         }
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns,
@@ -298,7 +298,7 @@ object RegionSpawnModule : WagyumonModule {
             AirSpawns.clear(action.spawnablePosition)
             SpawnPopulation.prepare(action.spawnablePosition, null)
             val table = tableAt(action.spawnablePosition) ?: return
-            if (action.detail in table.details) SpawnPopulation.prepare(action.spawnablePosition, table.regionId, table.maxWild, table.interval)
+            if (action.detail in table.details) SpawnPopulation.prepare(action.spawnablePosition, table.regionId, table.maxWild, table.interval, table.distribution)
             if (action.detail in table.air) AirSpawns.prepare(action.spawnablePosition, table.regionId, table.airHeights)
         }
         override fun injectSpawns(bucket: String, spawnablePosition: SpawnablePosition): List<SpawnDetail> {
@@ -395,6 +395,9 @@ object RegionSpawnModule : WagyumonModule {
                 }
                 1
             })
+            .then(Commands.literal("density").executes { density(it.source, "") }
+                .then(Commands.literal("map").executes { density(it.source, "map") })
+                .then(Commands.literal("debug").executes { density(it.source, "debug") }))
             .then(Commands.literal("here").executes { ctx -> here(ctx.source); 1 }))
     }
 
@@ -405,6 +408,23 @@ object RegionSpawnModule : WagyumonModule {
      * 관리자가 선 자리의 실제 적용 목록: 겹친 영역과 적용 이유, 서식지별 항목과 지금 조건(날씨·시간)에서의 확률.
      * 확률은 영역 표 안에서의 값이며 빛·하늘·가중치 배율 같은 Cobblemon 세부 조건과 생성 제한은 반영하지 않는다.
      */
+    private fun density(source: CommandSourceStack, mode: String): Int {
+        val player = source.playerOrException
+        val pos = player.blockPosition()
+        val current = snapshot
+        val region = spawnRegionsAt(current, player.serverLevel().dimension().location().toString(),
+            pos.x, pos.y, pos.z).firstOrNull()
+        val table = region?.let { current.tables[it.id] }
+        if (table == null) {
+            Messages.success(source, "현재 위치에 스폰 표가 없습니다.")
+            return 0
+        }
+        Messages.success(source, table.regionId + " · " + populationStatus(table.regionId))
+        SpawnPopulation.report(table.regionId, table.distribution, mode, player.x, player.y, player.z)
+            .forEach { Messages.success(source, it) }
+        return 1
+    }
+
     private fun here(source: CommandSourceStack) {
         val player = source.playerOrException
         val current = snapshot

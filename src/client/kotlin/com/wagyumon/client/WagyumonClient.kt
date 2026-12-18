@@ -19,7 +19,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
         WagyumonFonts.register()
+        net.minecraft.client.gui.screens.MenuScreens.register(com.wagyumon.Bag.type, ::BagScreen)
         com.wagyumon.client.party.PartyHudScale.register()
+        com.wagyumon.client.party.CaptureDisplay.register()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
             com.wagyumon.feature.station.StationSigns.ENTITY,
             { context -> com.wagyumon.client.station.StationSignRenderer(context) }

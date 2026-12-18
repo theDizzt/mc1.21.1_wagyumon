@@ -151,6 +151,10 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         }
     }
     private inner class DensityScreen : Screen(Component.literal("영역 스폰 밀도·관리")) {
+        private val distribution = state["distribution"].asJsonObject.deepCopy()
+        private val keys = listOf("gridSize", "maxPerGrid", "minDistance", "sameSpeciesDistance")
+        private val labels = listOf("격자 크기", "격자 한도", "최소 거리", "동종 거리")
+        private val values = keys.map { distribution[it].asString }.toMutableList()
         private var limit = state["maxWild"].asString
         private var interval = state["interval"].asString
         private var error = ""
@@ -161,19 +165,35 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                     setMaxLength(6); this.value = value; setResponder(change)
                 })
             }
-            field(limit, 48, "추가 한도 (-1: 기본 정책, 0: 생성 차단)") { limit = it }
-            field(interval, 76, "성공한 생성 간격 (초)") { interval = it }
+            field(limit, 30, "추가 한도 (-1: 기본 정책, 0: 생성 차단)") { limit = it }
+            field(interval, 52, "성공한 생성 간격 (초)") { interval = it }
+            fun toggleText() = Component.literal("분포 제어 " + if (distribution["enabled"].asBoolean) "ON" else "OFF")
+            addRenderableWidget(Button.builder(toggleText()) {
+                distribution.addProperty("enabled", !distribution["enabled"].asBoolean)
+                it.message = toggleText()
+            }.bounds(left, 74, 260, 18).build())
+            keys.indices.forEach { i ->
+                addRenderableWidget(EditBox(font, left + 73 + 135 * (i % 2), 96 + 22 * (i / 2), 52, 18,
+                    Component.literal(labels[i])).apply {
+                    setMaxLength(3)
+                    value = values[i]
+                    setResponder { values[i] = it }
+                })
+            }
             addRenderableWidget(Button.builder(Component.literal("야생 정리 (배틀·사용 중 제외)")) {
                 confirm("${state["region"].asString} 영역에서 실행 시점에 로드된 야생 포켓몬을 정리합니다. 조회 시 ${state["population"].asInt}마리입니다. 되돌릴 수 없습니다. 진행할까요?") {
                     request("clearWild", extra = JsonObject().apply { addProperty("clearToken", state["clearToken"].asString) })
                 }
-            }.bounds(left, 150, 260, 20).build())
+            }.bounds(left, 156, 260, 20).build())
             addRenderableWidget(Button.builder(Component.literal("저장")) {
                 val max = limit.toIntOrNull(); val seconds = interval.toIntOrNull()
                 if (max == null || seconds == null || max !in -1..32 || seconds !in 0..86400) error = "개체 수 -1~32, 간격 0~86400초"
+                else if (values.map { it.toIntOrNull() ?: -1 }.zip(listOf(4..128, 1..32, 0..64, 0..64)).any { it.first !in it.second })
+                    error = "격자 4~128, 한도 1~32, 거리 0~64"
                 else {
+                    keys.forEachIndexed { i, key -> distribution.addProperty(key, values[i].toInt()) }
                     minecraft!!.setScreen(this@SpawnEditorScreen)
-                    request("density", extra = JsonObject().apply { addProperty("maxWild", max); addProperty("interval", seconds) })
+                    request("density", extra = JsonObject().apply { addProperty("maxWild", max); addProperty("interval", seconds); add("distribution", distribution) })
                 }
             }.bounds(left, height - 28, 125, 20).build())
             addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }.bounds(left + 135, height - 28, 125, 20).build())
@@ -184,12 +204,12 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             super.render(g, mx, my, delta)
             val left = width / 2 - 130
             g.drawCenteredString(font, title, width / 2, 16, 0xFFFFFF)
-            g.drawString(font, "추가 한도 (-1: 기본)", left, 53, 0xFFFFFF, false)
-            g.drawString(font, "생성 간격 (초)", left, 81, 0xFFFFFF, false)
+            g.drawString(font, "추가 한도 (-1: 기본)", left, 35, 0xFFFFFF, false)
+            g.drawString(font, "생성 간격 (초)", left, 57, 0xFFFFFF, false)
             val status = state["populationStatus"].asString
-            g.drawString(font, font.plainSubstrByWidth(status, 260), left, 108, 0xCCDDFF, false)
-            g.drawString(font, "16×16당 2마리 · 최대 32 · 인당 8", left, 126, 0xCCDDFF, false)
-            if (my in 104..121) g.renderTooltip(font, font.split(Component.literal(status), 260), mx, my)
+            g.drawString(font, font.plainSubstrByWidth(status, 260), left, 142, 0xCCDDFF, false)
+            labels.forEachIndexed { i, label -> g.drawString(font, label, left + 135 * (i % 2), 101 + 22 * (i / 2), 0xFFFFFF, false) }
+            if (my in 139..153) g.renderTooltip(font, font.split(Component.literal(status), 260), mx, my)
             g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
         }
     }

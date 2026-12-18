@@ -29,7 +29,8 @@ object InventoryQuickMenu {
             val dex = button("pokedex") { DexGridScreen.open() }
             val party = button("party") { SummaryBinding.onPress() }
             val tm = button("tm") { TmClient.send(TmRequest("case_open")) }
-            val buttons = listOf(map, dex, party, tm)
+            val bag = button("bag") { client.connection?.sendCommand("wagyumon bag") }
+            val buttons = listOf(map, dex, party, tm, bag)
             Screens.getButtons(screen).addAll(buttons)
 
             fun position() {
@@ -37,7 +38,7 @@ object InventoryQuickMenu {
                 val top = panel.`wagyumon$getTopPos`()
                 buttons.forEachIndexed { i, b ->
                     // Creative tabs occupy both horizontal edges. Survival has room above the crafting grid.
-                    b.x = if (creative) (left - b.width - 3).coerceAtLeast(0) else left + i * (b.width + 2)
+                    b.x = if (creative) (left - b.width - 3).coerceAtLeast(0) else (left - 21).coerceIn(0, maxOf(0, screen.width - 218)) + i * (b.width + 2)
                     b.y = if (creative) top + i * 20 else (top - b.height - 2).coerceAtLeast(0)
                     b.active = menu.carried.isEmpty
                 }

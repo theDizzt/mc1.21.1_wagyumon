@@ -15,6 +15,23 @@ import org.spongepowered.asm.mixin.injection.Slice;
 /** 포켓몬 요약 화면(정보 탭)의 도감 번호 → 회화 도감 순번. */
 @Mixin(InfoWidget.class)
 public abstract class SummaryInfoNumberMixin {
+    @org.spongepowered.asm.mixin.Shadow(remap = false) @org.spongepowered.asm.mixin.Final
+    private com.cobblemon.mod.common.pokemon.Pokemon pokemon;
+
+    @org.spongepowered.asm.mixin.injection.ModifyArgs(method = "renderWidget", at = @At(
+            value = "INVOKE", ordinal = 2, remap = false,
+            target = "Lcom/cobblemon/mod/common/client/gui/summary/widgets/screens/info/InfoOneLineWidget;<init>"))
+    private void wagyumon$capture(org.spongepowered.asm.mixin.injection.invoke.arg.Args args) {
+        var record = com.wagyumon.client.party.CaptureDisplay.get(pokemon.getUuid());
+        var font = net.minecraft.client.Minecraft.getInstance().font;
+        String date = record.getDate().isEmpty() ? "포획" : record.getDate();
+        String place = record.getPlace().isEmpty() ? "기록 없음" : record.getPlace();
+        int limit = Math.max(24, args.<Integer>get(2) - font.width(date) - 10);
+        if (font.width(place) > limit) place = font.plainSubstrByWidth(place, limit - font.width("…")) + "…";
+        args.set(4, net.minecraft.network.chat.Component.literal(date));
+        args.set(5, net.minecraft.network.chat.Component.literal(place));
+    }
+
     @Redirect(method = "renderWidget", at = @At(value = "INVOKE",
             target = "Lcom/cobblemon/mod/common/pokemon/Species;getNationalPokedexNumber()I", remap = false))
     private int wagyumon$summaryNumber(Species species) {

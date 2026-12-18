@@ -4,6 +4,11 @@ import com.cobblemon.mod.common.client.gui.PartyOverlay;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.wagyumon.client.party.PartyHudScale;
+import com.cobblemon.mod.common.pokemon.Pokemon;
+import com.cobblemon.mod.common.pokemon.activestate.SentOutState;
+import com.llamalad7.mixinextras.sugar.Local;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.Minecraft;
@@ -53,6 +58,37 @@ public abstract class PartyOverlayLayoutMixin {
         args.set(1, (int) Math.floor(args.<Integer>get(1) * scale + offset));
         args.set(2, (int) Math.ceil(args.<Integer>get(2) * scale));
         args.set(3, (int) Math.ceil(args.<Integer>get(3) * scale + offset));
+    }
+
+    // Cobblemon 1.8.4 draws the portrait before the slot, then the labels and vertical HP gauge.
+    @Inject(method = "render", at = @At(value = "INVOKE", remap = false,
+            target = "Lcom/cobblemon/mod/common/pokemon/Pokemon;getCurrentHealth()I"))
+    private void wagyumon$decorate(GuiGraphics g, DeltaTracker ticks, CallbackInfo ci,
+            @Local(index = 21) Pokemon pokemon, @Local(index = 5) int panelX,
+            @Local(index = 24) int offset, @Local(index = 26) int y) {
+        int x = panelX + offset;
+        boolean selected = offset != 0;
+        boolean faint = pokemon.isFainted();
+        int accent = selected ? 0xFF64FFE0 : 0xFF476680;
+        int hp = pokemon.getCurrentHealth();
+        int max = Math.max(1, pokemon.getMaxHealth());
+        int color = hp * 5 <= max ? 0xFFFF626C : hp * 2 <= max ? 0xFFFFC451 : 0xFF54E4AE;
+        g.fill(x, y + 1, x + 2, y + 29, accent);
+        if (selected) {
+            g.fill(x + 2, y, x + 44, y + 1, accent);
+            g.fill(x - 4, y + 12, x, y + 18, accent);
+        }
+        if (faint) g.fill(x + 22, y + 2, x + 43, y + 23, 0xB2222935);
+        if (pokemon.getShiny()) {
+            int gold = 0xFFFFDA61;
+            g.fill(x + 24, y + 4, x + 25, y + 11, gold);
+            g.fill(x + 21, y + 7, x + 28, y + 8, gold);
+            g.fill(x + 23, y + 6, x + 26, y + 9, 0xFFFFF1AD);
+        }
+        if (pokemon.getState() instanceof SentOutState)
+            g.fill(x + 32, y + 21, x + 42, y + 23, 0xFF57CAFF);
+        g.fill(x + 1, y + 29, x + 44, y + 32, 0xFF111D2B);
+        if (hp > 0) g.fill(x + 2, y + 30, x + 2 + Math.max(1, Math.round(41f * hp / max)), y + 31, color);
     }
 
     private static final String DRAW_TEXT =

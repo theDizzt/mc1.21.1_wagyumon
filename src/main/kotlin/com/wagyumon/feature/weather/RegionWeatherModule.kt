@@ -42,7 +42,22 @@ object RegionWeatherModule : WagyumonModule {
 
     val path get() = ConfigManager.configDir.resolve("region_weather.json")
 
+    private val openingWeather = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<com.cobblemon.mod.common.api.battles.model.PokemonBattle, String>())
+
+    fun takeWeather(battle: com.cobblemon.mod.common.api.battles.model.PokemonBattle): String? =
+        openingWeather.remove(battle)
+
     override fun onInitialize() {
+        com.cobblemon.mod.common.api.events.CobblemonEvents.BATTLE_STARTED_PRE.subscribe(
+            com.cobblemon.mod.common.api.Priority.LOWEST
+        ) { event ->
+            if (!snapshot.enabled || event.isCanceled) return@subscribe
+            val weather = event.battle.players.map { player ->
+                weatherAt(player.level().dimension().location().toString(), player.x, player.y, player.z)?.battleWeather()
+            }.distinct().singleOrNull() ?: return@subscribe
+            openingWeather[event.battle] = weather
+        }
         WagyumonNetwork.s2c(RegionWeatherPayload.TYPE, RegionWeatherPayload.CODEC)
     }
 
@@ -60,6 +75,7 @@ object RegionWeatherModule : WagyumonModule {
     private fun clear() {
         snapshot = Snapshot(false, emptyMap())
         current = emptyMap()
+        openingWeather.clear()
         nextChange.clear()
         sent.clear()
     }

@@ -70,6 +70,7 @@ object Wagyumon : ModInitializer {
         com.wagyumon.feature.editor.EditorTools.registerTab()
 
         VersionHandshake.register()
+        Bag.register()
         CobblemonHooks.register()
         com.wagyumon.feature.editor.PokemonEditor.register()
         com.wagyumon.feature.samples.PokemonSamples.register()

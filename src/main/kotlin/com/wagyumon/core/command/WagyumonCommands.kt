@@ -36,6 +36,7 @@ object WagyumonCommands {
 
     private fun registerAll(dispatcher: CommandDispatcher<CommandSourceStack>) {
         val root = Commands.literal("wagyumon")
+            .then(Commands.literal("bag").executes { com.wagyumon.Bag.open(it.source.playerOrException) })
             .then(Commands.literal("info").executes { ctx ->
                 val version = { id: String ->
                     FabricLoader.getInstance().getModContainer(id).map { it.metadata.version.friendlyString }.orElse("?")
