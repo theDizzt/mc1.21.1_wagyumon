@@ -11,7 +11,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload
  * 음악 편집기 패킷 (관리자 전용).
  *  서버 → 클라  MusicEditorDataPayload    : 곡 목록 / 배틀 음악 / 지역별 음악 / 음원 파일 목록 + 처리 결과
  *  클라 → 서버  MusicEditorSavePayload    : 전체 저장 (music.json + region.json 의 music 칸) 후 다시 불러오기
- *  클라 → 서버  MusicEditorPreviewPayload : 저장된 곡 미리듣기 (빈 문자열 = 정지)
+ *  클라 → 서버  MusicEditorPreviewPayload : 저장된 곡 ID, 빈 문자열은 정지, :파일명은 파형용 OGG 요청
  */
 
 /** 지역 하나의 음악 배정. name 은 화면 표시용. */
@@ -122,9 +122,9 @@ data class MusicEditorPreviewPayload(val track: String) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<MusicEditorPreviewPayload> = WagyumonNetwork.type("music_editor_preview")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, MusicEditorPreviewPayload> {
-            override fun decode(buf: RegistryFriendlyByteBuf) = MusicEditorPreviewPayload(buf.readUtf(64))
+            override fun decode(buf: RegistryFriendlyByteBuf) = MusicEditorPreviewPayload(buf.readUtf(101))
             override fun encode(buf: RegistryFriendlyByteBuf, value: MusicEditorPreviewPayload) {
-                buf.writeUtf(value.track, 64)
+                buf.writeUtf(value.track, 101)
             }
         }
     }

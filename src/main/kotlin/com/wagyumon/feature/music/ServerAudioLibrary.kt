@@ -12,13 +12,15 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.UUID
 
-/** Serves only configured OGG files explicitly offered to that player, with bounded tick bandwidth. */
+/** Configured songs plus one administrator audition per player, with bounded tick bandwidth. */
 object ServerAudioLibrary {
     private data class Audio(val path: Path, val size: Int, val modified: Long, val hash: String)
     private data class Transfer(val audio: Audio, val stream: InputStream, var offset: Int = 0)
     private var byName = emptyMap<String, Audio>()
     private var byHash = emptyMap<String, Audio>()
     private val offered = mutableMapOf<UUID, MutableSet<String>>()
+    private val auditions = mutableMapOf<UUID, Audio>()
+    private val indexing = mutableMapOf<UUID, java.util.concurrent.CompletableFuture<Audio?>>()
     private val transfers = linkedMapOf<UUID, Transfer>()
     private val requestedAt = mutableMapOf<UUID, Int>()
 
@@ -47,11 +49,36 @@ object ServerAudioLibrary {
     }
 
     fun reload(tracks: List<MusicTrack>) {
+        val loaded = index(tracks.flatMap { listOf(it.file, it.introFile) }.filter(String::isNotEmpty).distinct())
+        clear()
+        byName = loaded
+        byHash = loaded.values.associateBy { it.hash }
+    }
+
+    /** Called only after the editor checks administrator access and validates the basename. */
+    internal fun waveform(player: ServerPlayer, name: String) {
+        val id = player.uuid
+        val server = player.server
+        val job = java.util.concurrent.CompletableFuture.supplyAsync { index(listOf(name))[name] }
+        indexing.put(id, job)?.cancel(false)
+        job.whenCompleteAsync({ audio, _ ->
+            if (indexing.remove(id, job) && server.playerList.getPlayer(id) === player) {
+                auditions.remove(id)
+                val track = audio?.let {
+                    auditions[id] = it
+                    MusicTrack(id = "wave", title = name, file = it.hash)
+                }
+                WagyumonNetwork.send(player, MusicPayload("wave", track))
+            }
+        }, server)
+    }
+
+    private fun index(names: List<String>): Map<String, Audio> {
         val root = ConfigManager.configDir.resolve("music")
         Files.createDirectories(root)
         val realRoot = root.toRealPath()
         val loaded = mutableMapOf<String, Audio>()
-        for (name in tracks.flatMap { listOf(it.file, it.introFile) }.filter(String::isNotEmpty).distinct()) {
+        for (name in names) {
             try {
                 val path = realRoot.resolve(name).toRealPath()
                 require(path.parent == realRoot && Files.isRegularFile(path)) { "음원 폴더 밖의 파일" }
@@ -71,9 +98,7 @@ object ServerAudioLibrary {
                 Wagyumon.LOGGER.warn("음원 {} 사용 불가: {}. config/wagyumon/music 에 OGG 파일을 넣고 /wm region reload", name, e.message)
             }
         }
-        clear()
-        byName = loaded
-        byHash = loaded.values.associateBy { it.hash }
+        return loaded
     }
 
     fun send(player: ServerPlayer, layer: String, track: MusicTrack?): Boolean {
@@ -99,8 +124,9 @@ object ServerAudioLibrary {
         val tick = player.server.tickCount
         if (tick - (requestedAt[player.uuid] ?: (tick - 10)) < 10) { unavailable(player, hash); return }
         requestedAt[player.uuid] = tick
-        val audio = byHash[hash]
-        if (audio == null || hash !in offered[player.uuid].orEmpty()) { unavailable(player, hash); return }
+        val audio = auditions[player.uuid]?.takeIf { it.hash == hash }
+            ?: byHash[hash]?.takeIf { hash in offered[player.uuid].orEmpty() }
+        if (audio == null) { unavailable(player, hash); return }
         if (transfers[player.uuid]?.audio?.hash == hash) return
         transfers.remove(player.uuid)?.let { runCatching { it.stream.close() } }
         try {
@@ -115,12 +141,16 @@ object ServerAudioLibrary {
 
     fun leave(uuid: UUID) {
         transfers.remove(uuid)?.let { runCatching { it.stream.close() } }
+        indexing.remove(uuid)?.cancel(false)
+        auditions.remove(uuid)
         offered.remove(uuid)
         requestedAt.remove(uuid)
     }
 
     fun clear() {
         transfers.values.forEach { runCatching { it.stream.close() } }
+        indexing.values.toList().forEach { it.cancel(false) }
+        indexing.clear(); auditions.clear()
         transfers.clear(); offered.clear(); requestedAt.clear()
     }
 }

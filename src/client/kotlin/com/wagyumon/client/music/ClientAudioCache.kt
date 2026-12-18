@@ -38,6 +38,12 @@ object ClientAudioCache {
         pending?.let { if (clock - it.lastTick > 600) fail(it.hash, "전송 시간 초과") }
     }
 
+    fun progress(hash: String): String {
+        if (clock < (retryAt[hash] ?: 0)) return "다운로드 실패 · 재시도 대기"
+        val d = pending?.takeIf { it.hash == hash && it.total > 0 } ?: return "음원 준비 중…"
+        return "음원 받는 중  ${100L * d.data.size() / d.total}%"
+    }
+
     fun ensure(hash: String): Path? {
         require(isAudioHash(hash))
         ready[hash]?.let {

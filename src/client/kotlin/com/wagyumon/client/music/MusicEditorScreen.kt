@@ -90,7 +90,23 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
             selected = draft.tracks.size - 1
             listScroll = Int.MAX_VALUE
             rebuildWidgets()
-        }.bounds(x, top, leftWidth, 18).build())
+        }.bounds(x, top, 58, 18).build())
+        val song = draft.tracks.getOrNull(selected)
+        addRenderableWidget(Button.builder(Component.literal("파형 · 루프 편집")) {
+            val track = song ?: return@builder
+            minecraft!!.setScreen(WaveformScreen(this, track.file, track.title,
+                track.loopStart.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0,
+                track.loopEnd.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0,
+                (track.volume.toFloatOrNull() ?: 30f).coerceIn(0f, 100f) / 100f) { start, end ->
+                track.loopStart = start
+                track.loopEnd = end
+                track.loop = true
+                message = "루프 구간을 반영했습니다. 저장을 눌러 서버에 적용하세요."
+                messageOk = true
+            })
+        }.bounds(x + 60, top, leftWidth - 60, 18)
+            .tooltip(Tooltip.create(Component.literal("OGG 본곡의 파형을 보고 저장 전 연결을 들어봅니다.")))
+            .build().apply { active = !song?.file.isNullOrEmpty() })
         val listTop = top + 22
         val visible = ((height - 36 - listTop) / rowHeight).coerceAtLeast(1)
         listScroll = listScroll.coerceIn(0, (draft.tracks.size - visible).coerceAtLeast(0))
@@ -151,19 +167,20 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         label("~", rx + labelW + 55, y)
         numberBox(rx + labelW + 64, y, 50, t.loopEnd, decimal = true) { t.loopEnd = it }
         label("§7둘 다 0 = 곡 전체", rx + labelW + 120, y)
-        y += 26
+        y = if (height < 300) top + 4 + 6 * 22 - 4 else y + 26
+        val actionX = if (height < 300) rx + labelW + 74 else rx
 
         addRenderableWidget(Button.builder(Component.literal("▶ 미리듣기")) {
             if (t.isNew || t.changed()) {
-                message = "미리듣기는 저장된 곡으로 재생됩니다. 바꾼 값을 들으려면 먼저 저장하세요."
+                message = "저장된 곡을 재생합니다. 수정 중인 본곡은 [파형 · 루프 편집]에서 들을 수 있습니다."
                 messageOk = false
             }
             WagyumonClientNetwork.send(MusicEditorPreviewPayload(t.original?.id ?: ""))
             rebuildWidgets()
         }.tooltip(Tooltip.create(Component.literal("내 클라이언트에서만 재생됩니다. 영역 음악으로 돌아가려면 [정지].")))
-            .bounds(rx, y, 80, 20).build())
+            .bounds(actionX, y, 70, 18).build())
         addRenderableWidget(Button.builder(Component.literal("§c곡 삭제")) { deleteSelected() }
-            .bounds(rx + 84, y, 70, 20).build())
+            .bounds(actionX + 73, y, 54, 18).build())
     }
 
     private fun deleteSelected() {
@@ -254,7 +271,7 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
 
     private fun numberBox(x: Int, y: Int, w: Int, value: String, decimal: Boolean, onChange: (String) -> Unit) {
         val box = EditBox(font, x, y - 3, w, 18, Component.empty())
-        box.setMaxLength(8)
+        box.setMaxLength(if (decimal) 16 else 8)
         box.setFilter { text -> text.all { it.isDigit() || (decimal && it == '.') } }
         box.value = value
         box.setResponder(onChange)

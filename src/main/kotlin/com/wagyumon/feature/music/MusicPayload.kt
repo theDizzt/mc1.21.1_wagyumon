@@ -15,7 +15,7 @@ data class MusicPayload(val layer: String, val track: MusicTrack?) : CustomPacke
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, MusicPayload> {
             override fun decode(buffer: RegistryFriendlyByteBuf): MusicPayload {
                 val layer = buffer.readUtf(16)
-                require(layer in setOf("region", "preview", "wild", "victory_theme")) { "Unknown music layer" }
+                require(layer in setOf("region", "preview", "wave", "wild", "victory_theme")) { "Unknown music layer" }
                 val track = if (!buffer.readBoolean()) null else MusicTrack(
                     id = buffer.readUtf(64), title = buffer.readUtf(256), sound = buffer.readUtf(256),
                     introSound = buffer.readUtf(256), volume = buffer.readFloat(),

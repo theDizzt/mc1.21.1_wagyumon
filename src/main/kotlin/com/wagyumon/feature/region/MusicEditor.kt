@@ -150,6 +150,12 @@ object MusicEditor {
             WagyumonNetwork.send(admin, MusicPayload("preview", null))
             return
         }
+        if (id.startsWith(":")) {
+            val name = id.drop(1)
+            if (FILE_NAME.matches(name)) ServerAudioLibrary.waveform(admin, name)
+            else WagyumonNetwork.send(admin, MusicPayload("wave", null))
+            return
+        }
         val track = RegionModule.track(id)
         if (track == null || !ServerAudioLibrary.send(admin, "preview", track)) {
             open(admin, "미리듣기 실패: 저장된 곡이 아니거나, 음악 시스템이 꺼져 있거나, 음원 파일이 없습니다.", false)

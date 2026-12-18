@@ -27,7 +27,11 @@ object ClientMusicPlayer {
     private val warned = mutableSetOf<String>()
 
     fun register() {
-        WagyumonClientNetwork.receive(MusicPayload.TYPE) { payload, _ ->
+        WagyumonClientNetwork.receive(MusicPayload.TYPE) { payload, client ->
+            if (payload.layer == "wave") {
+                (client.screen as? WaveformScreen)?.receive(payload.track)
+                return@receive
+            }
             val track = payload.track
             if (payload.layer == "wild" || payload.layer == "victory_theme") {
                 ClientBattleMusic.theme(payload.layer, track)
@@ -64,7 +68,7 @@ object ClientMusicPlayer {
         val manager = client.soundManager
         val choice = ClientBattleMusic.choose(client)
         battle = choice.blockAmbient
-        val muted = client.options.getSoundSourceVolume(SoundSource.MUSIC) == 0f ||
+        val muted = client.screen is WaveformScreen || client.options.getSoundSourceVolume(SoundSource.MUSIC) == 0f ||
             client.options.getSoundSourceVolume(SoundSource.MASTER) == 0f
         val desired = if (muted) null else choice.track ?: if (battle) null else requests["preview"] ?: requests["region"]
         val context = if (!muted && choice.track != null) choice.key else ""
