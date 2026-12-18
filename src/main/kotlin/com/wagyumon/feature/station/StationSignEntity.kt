@@ -9,11 +9,14 @@ import net.minecraft.world.level.block.state.BlockState
 
 data class Station(val name: String, val number: String, val english: String, val hanja: String, val color: Int)
 
+data class EntranceRoute(val number: String, val line: String, val english: String, val color: Int)
+
 data class SignPlacement(val width: Float, val height: Float = 1f, val horizontal: Float = 0f,
                          val elevation: Float = 0f, val gap: Float = 0f)
 
 class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationSigns.ENTITY, pos, state) {
     companion object {
+        const val MAX_ROUTES = 4
         val defaults = listOf(
             Station("사상", "K000", "Sasang", "沙上", 0x808080),
             Station("부전", "K001", "Bujeon", "釜田", 0x808080),
@@ -36,14 +39,14 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
         private set
     var lineEnglish = "Line 1"
         private set
-    var exitNumber = "2"
+    var extraRoutes: List<EntranceRoute> = emptyList()
         private set
 
-    fun update(values: List<Station>, left: Boolean, layout: SignPlacement, route: String = line, english: String = lineEnglish, exit: String = exitNumber) {
+    fun update(values: List<Station>, left: Boolean, layout: SignPlacement, route: String = line, english: String = lineEnglish, extras: List<EntranceRoute> = extraRoutes) {
         placement = layout
         line = route
         lineEnglish = english
-        exitNumber = exit
+        extraRoutes = extras.take(MAX_ROUTES - 1)
         stations = values
         leftward = left
         setChanged()
@@ -60,7 +63,14 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
         tag.putFloat("WallGap", placement.gap)
         tag.putString("Line", line)
         tag.putString("LineEnglish", lineEnglish)
-        tag.putString("Exit", exitNumber)
+        extraRoutes.forEachIndexed { i, route ->
+            tag.put("Route$i", CompoundTag().apply {
+                putString("Number", route.number)
+                putString("Line", route.line)
+                putString("English", route.english)
+                putInt("Color", route.color)
+            })
+        }
         stations.forEachIndexed { i, s ->
             tag.put("Station$i", CompoundTag().apply {
                 putString("Name", s.name)
@@ -81,7 +91,12 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
             read("Horizontal", 0f, -4f..4f), read("Elevation", 0f, -4f..4f), read("WallGap", 0f, 0f..0.75f))
         if (tag.contains("Line")) line = tag.getString("Line").take(40)
         if (tag.contains("LineEnglish")) lineEnglish = tag.getString("LineEnglish").take(40)
-        if (tag.contains("Exit")) exitNumber = tag.getString("Exit").take(10)
+        extraRoutes = (0 until MAX_ROUTES - 1).mapNotNull { i ->
+            if (!tag.contains("Route$i", 10)) null else tag.getCompound("Route$i").run {
+                EntranceRoute(getString("Number").take(10), getString("Line").take(40),
+                    getString("English").take(40), getInt("Color") and 0xFFFFFF)
+            }
+        }
         stations = initialStations.mapIndexed { i, fallback ->
             if (!tag.contains("Station$i")) fallback else tag.getCompound("Station$i").run {
                 Station(getString("Name").take(40), getString("Number").take(10),

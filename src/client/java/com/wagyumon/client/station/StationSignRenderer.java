@@ -40,7 +40,7 @@ public final class StationSignRenderer implements BlockEntityRenderer<StationSig
         float scale = Math.min(boardWidth / width, boardHeight / height);
         pose.translate(-width * scale / 2, height * scale / 2, .064);
         pose.scale(scale, -scale, 1f / 320);
-        Face face = new Face(pose, buffers, light);
+        Face face = new Face(pose, buffers, entrance ? net.minecraft.client.renderer.LightTexture.FULL_BRIGHT : light);
         if (entrance) entrance(face, sign, vertical);
         else platform(face, sign);
         pose.popPose();
@@ -96,20 +96,31 @@ public final class StationSignRenderer implements BlockEntityRenderer<StationSig
 
     private void entrance(Face f, StationSignEntity sign, boolean vertical) {
         Station s = sign.getStations().get(1);
-        int cx = vertical ? 40 : 29, cy = vertical ? 42 : 20, r = vertical ? 30 : 18;
-        f.badge(cx, cy, r, s.getColor(), WHITE);
-        int ink = badgeInk(s.getColor());
-        f.label(s.getNumber(), cx, cy - r * .49f, r * 1.35f, r * .35f, ink);
-        f.label(sign.getLine(), cx, cy, r * 1.7f, r * .50f, ink);
-        f.label(sign.getLineEnglish(), cx, cy + r * .50f, r * 1.35f, r * .28f, ink);
-        f.label(s.getName(), vertical ? 40 : 104, vertical ? 113 : 20, vertical ? 72 : 98, vertical ? 34 : 22, WHITE);
-        f.label(s.getEnglish(), vertical ? 40 : 188, vertical ? 158 : 20, vertical ? 72 : 64, 12, WHITE);
-        f.label(s.getHanja(), vertical ? 40 : 242, vertical ? 190 : 20, vertical ? 72 : 37, 13, WHITE);
-        if (!sign.getExitNumber().isBlank()) {
-            int x = vertical ? 40 : 290, y = vertical ? 267 : 15;
-            f.label(sign.getExitNumber() + " 출입구", x, y, vertical ? 72 : 53, 10, WHITE);
-            f.label("Entrance / Exit", x, y + 12, vertical ? 72 : 53, 6, WHITE);
+        var extras = sign.getExtraRoutes();
+        int count = extras.size() + 1;
+        int r = vertical ? Math.min(30, 84 / count) : 18;
+        int step = r * 2 + 4;
+        for (int i = 0; i < count; i++) {
+            var route = i == 0 ? null : extras.get(i - 1);
+            int cx = vertical ? 40 : 29 + step * i;
+            int cy = vertical ? 10 + r + step * i : 20;
+            int color = route == null ? s.getColor() : route.getColor();
+            int ink = badgeInk(color);
+            f.badge(cx, cy, r, color, WHITE);
+            f.label(route == null ? s.getNumber() : route.getNumber(), cx, cy - r * .49f, r * 1.35f, r * .35f, ink);
+            f.label(route == null ? sign.getLine() : route.getLine(), cx, cy, r * 1.7f, r * .50f, ink);
+            f.label(route == null ? sign.getLineEnglish() : route.getEnglish(), cx, cy + r * .50f, r * 1.35f, r * .28f, ink);
         }
+        int start = 14 + step * count;
+        float space = 314 - start;
+        float name = space * (s.getHanja().isBlank() ? .56f : .46f);
+        float english = space * (s.getHanja().isBlank() ? .44f : .35f);
+        f.label(s.getName(), vertical ? 40 : start + name / 2, vertical ? start + 30 : 20,
+                vertical ? 72 : name - 4, vertical ? 34 : 22, WHITE);
+        f.label(s.getEnglish(), vertical ? 40 : start + name + english / 2, vertical ? start + 70 : 20,
+                vertical ? 72 : english - 4, 12, WHITE);
+        f.label(s.getHanja(), vertical ? 40 : 314 - space * .095f, vertical ? start + 98 : 20,
+                vertical ? 72 : space * .19f - 4, 13, WHITE);
     }
 
     private static int badgeInk(int rgb) {

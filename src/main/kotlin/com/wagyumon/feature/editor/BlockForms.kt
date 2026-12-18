@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import com.wagyumon.core.network.WagyumonNetwork
 import com.wagyumon.feature.gatedisplay.GateDisplayEntity
 import com.wagyumon.feature.station.Station
+import com.wagyumon.feature.station.EntranceRoute
 import com.wagyumon.feature.station.StationSignEntity
 import com.wagyumon.feature.gatedisplay.GateDisplayLayout
 import com.wagyumon.feature.polesign.PoleSignBlock
@@ -119,9 +120,9 @@ object BlockForms {
                 if (entity.entrance) {
                     val vertical = entity.blockState.getValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL)
                     add(FormField("orientation", "설치 방향", "choice", if (vertical) "v" else "h", listOf(listOf("h", "가로"), listOf("v", "세로"))))
-                    add(FormField("line", "호선", "text", entity.line, maxLength = 40))
+                    add(FormField("", "노선 1", "header", ""))
+                    add(FormField("line", "노선 기호", "text", entity.line, maxLength = 40))
                     add(FormField("lineEnglish", "호선 영문명", "text", entity.lineEnglish, maxLength = 40))
-                    add(FormField("exit", "출입구 번호", "text", entity.exitNumber, maxLength = 10))
                 } else add(FormField("direction", "다음 역 방향", "choice", if (entity.leftward) "left" else "right",
                     listOf(listOf("left", "← 왼쪽"), listOf("right", "오른쪽 →"))))
                 entity.stations.forEachIndexed { i, s ->
@@ -132,6 +133,14 @@ object BlockForms {
                     add(FormField("color$i", "역번호 원 색상", "text", "#%06X".format(s.color), hint = "#RRGGBB", maxLength = 7))
                     add(FormField("english$i", "영문명", "text", s.english, maxLength = 40))
                     add(FormField("hanja$i", "한자명", "text", s.hanja, maxLength = 40))
+                }
+                if (entity.entrance) for (i in 2..StationSignEntity.MAX_ROUTES) {
+                    val route = entity.extraRoutes.getOrNull(i - 2)
+                    add(FormField("", "노선 $i (번호와 기호를 모두 비우면 삭제)", "header", ""))
+                    add(FormField("number$i", "역번호", "text", route?.number.orEmpty(), maxLength = 10))
+                    add(FormField("line$i", "노선 기호", "text", route?.line.orEmpty(), maxLength = 40))
+                    add(FormField("lineEnglish$i", "영문 기호", "text", route?.english.orEmpty(), maxLength = 40))
+                    add(FormField("color$i", "원 색상", "text", "#%06X".format(route?.color ?: 0x808080), maxLength = 7))
                 }
             })
             is GateDisplayEntity -> {
@@ -357,7 +366,16 @@ object BlockForms {
                 if (entrance) {
                     val orientation = text("orientation")
                     if (orientation !in listOf("h", "v")) throw Invalid("설치 방향을 선택하세요.")
-                    entity.update(stations, false, layout, field("line", 40), field("lineEnglish", 40), field("exit", 10))
+                    val extras = (2..StationSignEntity.MAX_ROUTES).mapNotNull { i ->
+                        val id = field("number$i", 10)
+                        val line = field("line$i", 40)
+                        val english = field("lineEnglish$i", 40)
+                        if (id.isBlank() && line.isBlank() && english.isBlank()) return@mapNotNull null
+                        val color = field("color$i", 7).removePrefix("#")
+                        if (!color.matches(Regex("[0-9a-fA-F]{6}"))) throw Invalid("노선 $i 색상을 #RRGGBB 형식으로 입력하세요.")
+                        EntranceRoute(id, line, english, color.toInt(16))
+                    }
+                    entity.update(stations, false, layout, field("line", 40), field("lineEnglish", 40), extras)
                     level.setBlockAndUpdate(pos, entity.blockState.setValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL, orientation == "v"))
                 } else {
                     val direction = text("direction")

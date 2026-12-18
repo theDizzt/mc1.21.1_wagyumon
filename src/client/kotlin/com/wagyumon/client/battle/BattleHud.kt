@@ -173,9 +173,13 @@ object BattleHud {
         val right = (barX + barW - 3).toFloat()
         val bigY = barY + (barH - 8 * bigScale) / 2f
         val smallY = bigY + 7 * (bigScale - smallScale)
-        fun labelBackground(left: Float, end: Float) {
-            g.fill(kotlin.math.floor(left).toInt() - 1, barY,
-                kotlin.math.ceil(end).toInt() + 1, barY + barH, argb(opacity * 0.92f, 0x131C29))
+        fun healthText(value: Component, x: Float, y: Float, scale: Float) {
+            for (dy in -1..1) for (dx in -1..1) {
+                if (dx == 0 && dy == 0) continue
+                BattleTheme.text(g, value, x + dx * scale, y + dy * scale, scale,
+                    0x000000, opacity, right = !flatHealth, shadow = false)
+            }
+            BattleTheme.text(g, value, x, y, scale, 0xFFFFFF, opacity, right = !flatHealth, shadow = false)
         }
         if (flatHealth) {
             val number = digits("${ceil(health).toInt()}")
@@ -184,16 +188,14 @@ object BattleHud {
             val maxX = barX + 3f + BattleTheme.textWidth(number, numberScale) + 0.5f
             val maxY = bigY + 7 * (numberScale - smallScale) // 현재 체력과 아랫선 정렬
             val maximum = digits("/$maxHealth")
-            labelBackground(barX + 3f, maxX + BattleTheme.textWidth(maximum, smallScale))
-            BattleTheme.text(g, number, barX + 3f, bigY, numberScale, 0xFFFFFF, opacity, shadow = false)
-            BattleTheme.text(g, maximum, maxX, maxY, smallScale, 0xDFEAF4, opacity, shadow = false)
+            healthText(number, barX + 3f, bigY, numberScale)
+            healthText(maximum, maxX, maxY, smallScale)
         } else {
             val pct = digits("%")
             val number = digits("${ceil(ratio * 100f).toInt()}")
             val numberRight = right - BattleTheme.textWidth(pct, smallScale)
-            labelBackground(numberRight - BattleTheme.textWidth(number, bigScale), right)
-            BattleTheme.text(g, pct, right, smallY, smallScale, 0xDFEAF4, opacity, right = true, shadow = false)
-            BattleTheme.text(g, number, numberRight, bigY, bigScale, 0xFFFFFF, opacity, right = true, shadow = false)
+            healthText(pct, right, smallY, smallScale)
+            healthText(number, numberRight, bigY, bigScale)
         }
 
         // 능력치 랭크: 체력바 바로 아래 작은 칩 (올라감 파랑 +, 내려감 빨강 -). 아군은 왼쪽부터, 상대는 오른쪽부터.
