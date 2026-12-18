@@ -18,7 +18,7 @@ import kotlin.math.ceil
  * 와규몬 배틀 HUD. Cobblemon 타일 텍스처 대신 납작한 칩·바 디자인으로 다시 그린다.
  * (초상화 3D 모델과 몬스터볼 연출만 Cobblemon 이 그대로 그린다.)
  *
- * - 내 포켓몬: 왼쪽 아래 / 상대: 오른쪽 위 / 로그: 내 타일 위 / 행동·기술 버튼: 오른쪽 아래
+ * - 내 포켓몬: 왼쪽 아래 / 상대: 오른쪽 위 / 로그: 왼쪽 위 / 행동·기술 버튼: 오른쪽 아래
  * - 타일: 반투명 파랑/빨강 초상화 패널 + 레벨·성별 + 이름 + 방향별 체력바·내 포켓몬 경험치
  * - 아군 숫자는 왼쪽, 상대 퍼센트는 오른쪽. 타일 위 반짝이 장식.
  */
@@ -31,19 +31,15 @@ object BattleHud {
     private const val COMPACT_TILE_WIDTH = 128
     private const val HOTBAR_HALF = 91
     private const val HOTBAR_HEIGHT = 22
-    private const val LOG_GAP = 4
-    /** 왼쪽 가장자리의 파티 볼 표시줄(폭 약 20)을 비켜 선다. */
-    private const val LOG_X = 24
+    const val LOG_X = 6
+    const val LOG_Y = 3
+    // 화면 픽셀 단위의 원형 외곽선. 대각선 모서리가 두껍게 뭉치지 않게 한다.
+    private val thinStroke = intArrayOf(-1,-1, 0,-1, 1,-1, -1,0, 1,0, -1,1, 0,1, 1,1)
+    private val roundStroke = intArrayOf(-1,-2, 0,-2, 1,-2, 2,-1, 2,0, 2,1,
+        1,2, 0,2, -1,2, -2,1, -2,0, -2,-1)
 
     private val height get() = Minecraft.getInstance().window.guiScaledHeight
     private val width get() = Minecraft.getInstance().window.guiScaledWidth
-
-    /** 이번 프레임에 그린 내 타일 중 가장 위쪽 y. 로그 위치에 쓴다 (한 프레임 늦어도 무방). */
-    private var frameTop = Int.MAX_VALUE
-    private var playerTop = -1
-
-    @JvmStatic fun beginFrame() { frameTop = Int.MAX_VALUE }
-    @JvmStatic fun endFrame() { if (frameTop != Int.MAX_VALUE) playerTop = frameTop }
 
     /** 화면이 좁아 타일이 핫바와 겹치면 핫바 위로 올린다. */
     private fun bottomInset(): Int =
@@ -52,14 +48,10 @@ object BattleHud {
     /** 원래 y(위에서부터 rank 순, 첫 칸 INSET) → 아래에서부터 같은 간격으로. */
     @JvmStatic fun playerTileY(originalY: Float, compact: Boolean): Float {
         val tile = if (compact) COMPACT_TILE_HEIGHT else TILE_HEIGHT
-        val y = height - tile - bottomInset() - (originalY - INSET)
-        frameTop = minOf(frameTop, y.toInt())
-        return y
+        return height - tile - bottomInset() - (originalY - INSET)
     }
 
-    @JvmStatic fun logX() = LOG_X
-
-    // 로그: 글자 0.8배, 줄 높이 8, 판 크기도 그만큼 줄인다 (원래 169x55 / 펼침 101).
+// 로그: 글자 0.8배, 줄 높이 8, 판 크기도 그만큼 줄인다 (원래 169x55 / 펼침 101).
     const val LOG_TEXT_SCALE = 0.8f
     const val LOG_LINE_HEIGHT = 8
     const val LOG_ROW_WIDTH = 118
@@ -69,11 +61,6 @@ object BattleHud {
     const val LOG_WIDTH = 138
     @JvmStatic fun logBoxHeight(expanded: Boolean) = if (expanded) LOG_BOX_EXPANDED_HEIGHT else LOG_BOX_HEIGHT
     @JvmStatic fun logHeight(expanded: Boolean) = logBoxHeight(expanded) + 9
-
-    @JvmStatic fun logY(frameHeight: Int): Int {
-        val top = if (playerTop >= 0) playerTop else height - bottomInset() - TILE_HEIGHT
-        return top - LOG_GAP - frameHeight
-    }
 
     /** 행동·기술 선택을 오른쪽 아래로 옮기는 x 이동량. 0 이면 그대로. */
     @JvmStatic fun selectionOffset(widget: Any?): Int = when (widget) {
@@ -173,10 +160,11 @@ object BattleHud {
         val right = (barX + barW - 3).toFloat()
         val bigY = barY + (barH - 8 * bigScale) / 2f
         val smallY = bigY + 7 * (bigScale - smallScale)
+        val pixel = 1f / Minecraft.getInstance().window.guiScale.toFloat()
         fun healthText(value: Component, x: Float, y: Float, scale: Float) {
-            for (dy in -1..1) for (dx in -1..1) {
-                if (dx == 0 && dy == 0) continue
-                BattleTheme.text(g, value, x + dx * scale, y + dy * scale, scale,
+            val stroke = if (scale / pixel >= 3f) roundStroke else thinStroke
+            for (i in stroke.indices step 2) {
+                BattleTheme.text(g, value, x + stroke[i] * pixel, y + stroke[i + 1] * pixel, scale,
                     0x000000, opacity, right = !flatHealth, shadow = false)
             }
             BattleTheme.text(g, value, x, y, scale, 0xFFFFFF, opacity, right = !flatHealth, shadow = false)

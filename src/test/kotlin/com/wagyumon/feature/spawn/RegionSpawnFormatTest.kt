@@ -8,6 +8,16 @@ import org.junit.jupiter.api.assertThrows
 import com.wagyumon.feature.weather.WeatherType
 
 class RegionSpawnFormatTest {
+    @Test fun `population scales with players and respects lower limits`() {
+        assertEquals(0, wildLimit(32, 0, -1))
+        assertEquals(16, wildLimit(32, 1, -1))
+        assertEquals(32, wildLimit(32, 2, 32))
+        assertEquals(32, wildLimit(32, 3, 64))
+        assertEquals(2, wildLimit(2, 1, 32))
+        assertEquals(5, wildLimit(32, 1, 5))
+        assertEquals(0, wildLimit(32, 1, 0))
+    }
+
     private fun json(text: String): JsonObject = JsonParser.parseString(text).asJsonObject
 
     @Test fun `habitat maps to Cobblemon position types and fills defaults`() {

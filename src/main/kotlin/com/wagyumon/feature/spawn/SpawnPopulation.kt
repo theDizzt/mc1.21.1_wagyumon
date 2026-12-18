@@ -12,6 +12,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import java.util.UUID
 import java.util.WeakHashMap
 
+private const val PER_PLAYER = 16
+internal fun wildLimit(areaCap: Int, players: Int, configured: Int): Int =
+    minOf(areaCap, players * PER_PLAYER, if (configured < 0) 32 else configured.coerceAtMost(32))
+
 internal object SpawnPopulation {
     private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution)
     private val loaded = mutableMapOf<UUID, PokemonEntity>()
@@ -38,7 +42,7 @@ internal object SpawnPopulation {
         kotlin.math.ceil(it.footprintArea / 128.0).toInt().coerceIn(1, 32)
     } ?: 0
     private fun effectiveMax(id: String, configured: Int): Int =
-        minOf(areaCap(id), players(id).coerceAtMost(4) * 8, if (configured < 0) 32 else configured)
+        wildLimit(areaCap(id), players(id), configured)
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution()) {
         pending.remove(position)
@@ -66,7 +70,7 @@ internal object SpawnPopulation {
             left > 0 -> "생성 간격 대기 ${left}초"
             else -> "개체 수·간격 제한 없음"
         }
-        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 8) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
+        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 $PER_PLAYER) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
     }
     fun clear(id: String): Pair<Int, Int> {
         require(RegionModule.allRegions().any { it.id == id }) { "없는 영역입니다." }

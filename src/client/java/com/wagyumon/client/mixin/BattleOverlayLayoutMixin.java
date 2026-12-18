@@ -14,15 +14,12 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wagyumon.client.battle.BattleHud;
 import kotlin.Triple;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * 배틀 HUD 타일: 위치를 옮기고, Cobblemon 타일 텍스처·글자 대신 {@link BattleHud} 디자인으로 그린다.
@@ -38,16 +35,6 @@ public abstract class BattleOverlayLayoutMixin {
 
     /** drawTile 에서 부른 drawBattleTile 이 도는 동안 true: 원래 텍스처·글자를 건너뛴다. */
     @Unique private static boolean wagyumon$custom;
-
-    @Inject(method = "render", at = @At("HEAD"))
-    private void wagyumon$beginFrame(GuiGraphics graphics, DeltaTracker delta, CallbackInfo callback) {
-        BattleHud.beginFrame();
-    }
-
-    @Inject(method = "render", at = @At("RETURN"))
-    private void wagyumon$endFrame(GuiGraphics graphics, DeltaTracker delta, CallbackInfo callback) {
-        BattleHud.endFrame();
-    }
 
     @WrapOperation(method = "drawTile", remap = false, at = @At(value = "INVOKE", target = DRAW_BATTLE_TILE, remap = false))
     private void wagyumon$drawTile(BattleOverlay overlay, GuiGraphics graphics, float x, float y, float partialTicks,

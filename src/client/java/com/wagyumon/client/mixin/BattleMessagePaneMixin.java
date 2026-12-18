@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 배틀 로그: 내 포켓몬 타일 위(왼쪽)로 옮기고, 작게(글자 0.8배·줄 높이 8) 만들며,
+ * 배틀 로그: 왼쪽 위에 고정하고, 작게(글자 0.8배·줄 높이 8) 만들며,
  * 틀 텍스처 대신 반투명 판을 그린다. 펼치기 버튼은 판 오른쪽 아래 작은 화살표.
  */
 @Mixin(BattleMessagePane.class)
@@ -28,18 +28,14 @@ public abstract class BattleMessagePaneMixin {
 
     @Shadow(remap = false) private static boolean expanded;
 
-    private static int wagyumon$y() {
-        return BattleHud.logY(BattleHud.logHeight(expanded));
-    }
-
     @Inject(method = "getAppropriateX", remap = false, at = @At("HEAD"), cancellable = true)
     private void wagyumon$x(CallbackInfoReturnable<Integer> callback) {
-        callback.setReturnValue(BattleHud.logX());
+        callback.setReturnValue(BattleHud.LOG_X);
     }
 
     @Inject(method = "getAppropriateY", remap = false, at = @At("HEAD"), cancellable = true)
     private void wagyumon$appropriateY(CallbackInfoReturnable<Integer> callback) {
-        callback.setReturnValue(wagyumon$y());
+        callback.setReturnValue(BattleHud.LOG_Y);
     }
 
     /** 줄 높이 10 → 8. */
@@ -53,7 +49,7 @@ public abstract class BattleMessagePaneMixin {
     @Inject(method = "correctSize", remap = false, at = @At("HEAD"), cancellable = true)
     private void wagyumon$correctSize(CallbackInfo callback) {
         AbstractWidget self = (AbstractWidget) (Object) this;
-        self.setRectangle(BattleHud.LOG_BOX_WIDTH, BattleHud.logBoxHeight(expanded), BattleHud.logX(), wagyumon$y() + 6);
+        self.setRectangle(BattleHud.LOG_BOX_WIDTH, BattleHud.logBoxHeight(expanded), BattleHud.LOG_X, BattleHud.LOG_Y + 6);
         callback.cancel();
     }
 
@@ -69,7 +65,7 @@ public abstract class BattleMessagePaneMixin {
             Number blue, Number alpha, boolean blend, float scale, int mask, Object marker, Operation<Void> original,
             @Local(argsOnly = true) GuiGraphics graphics) {
         float a = (mask & (1 << 14)) != 0 || alpha == null ? 1f : alpha.floatValue();
-        int px = BattleHud.logX(), py = wagyumon$y(), w = BattleHud.LOG_WIDTH, h = BattleHud.logHeight(expanded);
+        int px = BattleHud.LOG_X, py = BattleHud.LOG_Y, w = BattleHud.LOG_WIDTH, h = BattleHud.logHeight(expanded);
         BattleTheme.INSTANCE.panel(graphics, px, py, w, h, BattleTheme.LOG, a * 0.85f, false, true);
         // 펼치기 화살표 (▼ 접힘 / ▲ 펼침)
         int tx = px + w - 9, ty = py + h - 9;
@@ -84,14 +80,14 @@ public abstract class BattleMessagePaneMixin {
     @WrapOperation(method = "renderWidget", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/GuiGraphics;enableScissor(IIII)V"))
     private void wagyumon$scissor(GuiGraphics graphics, int x0, int y0, int x1, int y1, Operation<Void> original) {
-        int px = BattleHud.logX(), py = wagyumon$y() + 6;
+        int px = BattleHud.LOG_X, py = BattleHud.LOG_Y + 6;
         original.call(graphics, px + 3, py, px + BattleHud.LOG_WIDTH - 3, py + BattleHud.logBoxHeight(expanded));
     }
 
     /** 펼치기 버튼을 새 위치에서 처리한다 (원래 위치는 판 밖이라 눌리지 않음). */
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void wagyumon$toggle(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> callback) {
-        int px = BattleHud.logX(), py = wagyumon$y(), w = BattleHud.LOG_WIDTH, h = BattleHud.logHeight(expanded);
+        int px = BattleHud.LOG_X, py = BattleHud.LOG_Y, w = BattleHud.LOG_WIDTH, h = BattleHud.logHeight(expanded);
         int tx = px + w - 10, ty = py + h - 10;
         if (mouseX >= tx && mouseX < tx + TOGGLE + 2 && mouseY >= ty && mouseY < ty + TOGGLE + 2) {
             expanded = !expanded;

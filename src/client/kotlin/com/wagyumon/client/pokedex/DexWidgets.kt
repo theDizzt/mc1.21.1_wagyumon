@@ -279,7 +279,7 @@ object DexModels {
      * [silhouette] 면 검은 그림자.
      */
     fun portrait(g: GuiGraphics, species: Species, aspects: Set<String>, x: Float, y: Float, size: Float, silhouette: Boolean, ticks: Float) {
-        draw(g, species, aspects, "grid:" + species.resourceIdentifier, x, y, size / 25f * 2.5f, 4.5f,
+        draw(g, species, aspects, "grid:" + species.resourceIdentifier + "/" + aspects.sorted(), x, y, size / 25f * 2.5f, 4.5f,
             Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(35.0).toFloat(), 0f), PoseType.PROFILE, silhouette, ticks)
     }
 

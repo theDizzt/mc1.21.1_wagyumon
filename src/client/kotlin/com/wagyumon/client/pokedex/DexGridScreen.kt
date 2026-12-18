@@ -42,9 +42,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private lateinit var typeButton: DexButton
     /** 오른쪽 큰 모델의 폼 바꾸기 (만난 폼이 2개 이상일 때만 보임, 모델 위에 그린다) */
     private lateinit var formButton: DexButton
-    private var formIndex = 0
-    private var formsKey: net.minecraft.resources.ResourceLocation? = null
-    private var forms: List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm> = emptyList()
+    private val formIndices = mutableMapOf<DexRow, Int>()
+    private val encountered = mutableMapOf<DexRow, List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm>>()
 
     private val selected: DexRow? get() = shown.firstOrNull { it.entry.id == state.selectedId } ?: shown.firstOrNull()
     private val accent: Int get() = selected?.let {
@@ -55,18 +54,13 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         if (progress(it) == PokedexEntryProgress.UNREGISTERED) null else formData(it).let { f -> DexData.color2(f.primaryType, f.secondaryType) }
     } ?: accent
 
-    /** 고른 포켓몬의 만난 폼 목록 (없으면 첫 폼), 포켓몬이 바뀌면 다시 읽고 첫 폼으로. */
-    private fun formsOf(row: DexRow): List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm> {
-        if (formsKey != row.entry.id) {
-            formsKey = row.entry.id
-            formIndex = 0
-            forms = runCatching { com.cobblemon.mod.common.client.CobblemonClient.clientPokedexData.getEncounteredForms(row.entry) }
-                .getOrDefault(emptyList()).ifEmpty { row.entry.forms.take(1) }
-        }
-        return forms
+    // 다른 칸을 그릴 때 선택한 폼이 초기화되지 않도록 항목별로 관리한다.
+    private fun formsOf(row: DexRow) = encountered.getOrPut(row) {
+        runCatching { com.cobblemon.mod.common.client.CobblemonClient.clientPokedexData.getEncounteredForms(row.entry) }
+            .getOrDefault(emptyList()).ifEmpty { row.entry.forms.take(1) }
     }
 
-    private fun currentForm(row: DexRow) = formsOf(row).getOrNull(formIndex)
+    private fun currentForm(row: DexRow) = formsOf(row).getOrNull(formIndices[row] ?: 0)
 
     /** 고른 폼의 종 데이터 (타입·모양) */
     private fun formData(row: DexRow): com.cobblemon.mod.common.pokemon.FormData =
@@ -75,7 +69,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private fun progress(row: DexRow) = knowledge.getOrPut(row) { row.knowledge() }
 
     private fun accentOf(row: DexRow): Int =
-        if (progress(row) == PokedexEntryProgress.UNREGISTERED) 0xFF8A909A.toInt() else DexData.color(row.species.primaryType)
+        if (progress(row) == PokedexEntryProgress.UNREGISTERED) 0xFF8A909A.toInt() else DexData.color(formData(row).primaryType)
 
     override fun init() {
         dexes = DexData.dexes()
@@ -110,7 +104,10 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         // 폼 버튼: 타입 표기 바로 위 가운데. 입력만 등록하고 그리기는 모델 뒤에 직접 (모델이 가리지 않게)
         formButton = DexButton(leftW + (width - leftW) / 2 - 50, height - 70, 100, 14, "", { accent }, accent2 = { accent2 }) {
             val row = selected
-            if (row != null) { formIndex = (formIndex + 1) % formsOf(row).size.coerceAtLeast(1); yaw = -35f }
+            if (row != null) {
+                formIndices[row] = ((formIndices[row] ?: 0) + 1) % formsOf(row).size.coerceAtLeast(1)
+                yaw = -35f
+            }
         }
         addWidget(formButton)
 
@@ -126,6 +123,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private fun loadRows() {
         rows = dexes.getOrNull(state.dex)?.let(DexData::rows).orEmpty()
         knowledge.clear()
+        encountered.clear()
+        formIndices.clear()
     }
 
     private fun switchDex(dir: Int) {
@@ -148,7 +147,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
                 else -> true
             }
             val known = p != PokedexEntryProgress.UNREGISTERED
-            val typeOk = type == null || (known && row.species.types.any { it == type })
+            val typeOk = type == null || (known && type in formData(row).types)
             val searchOk = query.isEmpty() || row.number.toString() == query.trimStart('0') || DexData.pad(row.number).contains(query) ||
                 (known && row.species.translatedName.string.lowercase().contains(query))
             statusOk && typeOk && searchOk
@@ -166,7 +165,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     }
 
     private fun select(row: DexRow) {
-        if (state.selectedId != row.entry.id) { yaw = -35f; formsKey = null; com.wagyumon.client.editor.UiSounds.select() }
+        if (state.selectedId != row.entry.id) { yaw = -35f; com.wagyumon.client.editor.UiSounds.select() }
         state.selectedId = row.entry.id
         val r = shown.indexOf(row) / COLUMNS
         if (r < state.scroll) state.scroll = r
@@ -218,7 +217,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         if (sel != null && progress(sel) != PokedexEntryProgress.UNREGISTERED) {
             pose.mulPose(Axis.ZP.rotationDegrees(-18f))
             val size = (half * 1.6f).toInt()
-            com.wagyumon.client.TypeMarks.draw(g, sel.species.primaryType.name, -size / 2, -size / 2, size, 0x38FFFFFF)
+            com.wagyumon.client.TypeMarks.draw(g, formData(sel).primaryType.name, -size / 2, -size / 2, size, 0x38FFFFFF)
         }
         pose.popPose()
     }
@@ -260,7 +259,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         formButton.visible = multi
         formButton.active = multi
         if (multi) {
-            formButton.label = "◆ 폼: " + DexData.formLabel(currentForm(fsel)) + "  (${formIndex + 1}/${forms.size})"
+            formButton.label = "◆ 폼: " + DexData.formLabel(currentForm(fsel)) + "  (${(formIndices[fsel] ?: 0) + 1}/${formsOf(fsel).size})"
             g.pose().pushPose()
             g.pose().translate(0f, 0f, 500f) // 큰 모델보다 앞
             formButton.render(g, mouseX, mouseY, partialTick)
@@ -288,20 +287,21 @@ class DexGridScreen : Screen(Component.literal("도감")) {
                 }
                 else -> {
                     // 위 = 타입 1 색, 아래 = 타입 2 색 (단일 타입이면 같은 색의 명암)
-                    val color = DexData.color(row.species.primaryType)
-                    val color2 = DexData.color2(row.species.primaryType, row.species.secondaryType)
+                    val fd = formData(row)
+                    val color = DexData.color(fd.primaryType)
+                    val color2 = DexData.color2(fd.primaryType, fd.secondaryType)
                     val seenOnly = p == PokedexEntryProgress.SEEN
                     when {
                         seenOnly -> g.fillGradient(x, y, x + cell, y + cell, 0xFFC9CCD2.toInt(), 0xFFB4B8C0.toInt())
                         // 두 타입: 위·아래는 각 타입 색 그대로, 가운데에서만 섞는다
-                        row.species.secondaryType != null -> DexDraw.fillSplit(g, x, y, x + cell, y + cell, color, color2)
+                        fd.secondaryType != null -> DexDraw.fillSplit(g, x, y, x + cell, y + cell, color, color2)
                         else -> g.fillGradient(x, y, x + cell, y + cell, DexDraw.lighten(color, 0.15f), DexDraw.darken(color, 0.12f))
                     }
                     // 칸 안 큰 원 무늬
                     DexDraw.disc(g, x + cell * 3 / 4, y + cell / 4, cell / 2, 0x18FFFFFF, y, y + cell)
                     // 큰 포켓몬도 칸(정사각형) 밖으로 나오지 않게 칸마다 잘라 그린다.
                     g.enableScissor(x, y, x + cell, y + cell)
-                    DexModels.portrait(g, row.species, row.entry.displayAspects, x + cell / 2f, y - cell * 0.04f, cell.toFloat(), seenOnly, ticks)
+                    DexModels.portrait(g, row.species, row.entry.displayAspects + fd.aspects, x + cell / 2f, y - cell * 0.04f, cell.toFloat(), seenOnly, ticks)
                     g.disableScissor()
                     if (p == PokedexEntryProgress.OWNED) g.fill(x + cell - 6, y + 3, x + cell - 3, y + 6, -1)
                 }
