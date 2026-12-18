@@ -24,19 +24,44 @@ object ServerAudioLibrary {
     private val transfers = linkedMapOf<UUID, Transfer>()
     private val requestedAt = mutableMapOf<UUID, Int>()
 
+    var preload = MusicPreload()
+        private set
+
+    fun catalog(player: ServerPlayer, tracks: List<MusicTrack>, action: String) {
+        val files = linkedMapOf<String, Int>()
+        if (preload.enabled) for (track in tracks) {
+            for (name in listOf(track.introFile, track.file)) {
+                val audio = byName[name] ?: continue
+                files[audio.hash] = audio.size
+            }
+        }
+        offered.getOrPut(player.uuid) { mutableSetOf() }.addAll(files.keys)
+        WagyumonNetwork.send(player, AudioCatalog(files, preload.cacheSizeMiB, preload.showProgress, action))
+    }
+
     fun register() {
+        WagyumonNetwork.s2c(AudioCatalog.TYPE, AudioCatalog.CODEC)
         WagyumonNetwork.s2c(AudioChunkPayload.TYPE, AudioChunkPayload.CODEC)
-        WagyumonNetwork.c2s(AudioRequestPayload.TYPE, AudioRequestPayload.CODEC) { payload, player -> request(player, payload.hash) }
+        WagyumonNetwork.c2s(AudioRequestPayload.TYPE, AudioRequestPayload.CODEC) { payload, player -> request(player, payload.hash, payload.offset) }
         ServerTickEvents.END_SERVER_TICK.register { server ->
-            // At most 256 KiB/tick globally, 16 KiB/player/tick; rotate for fairness.
-            for (uuid in transfers.keys.take(16)) {
+            if (transfers.isEmpty()) return@register
+            // Rotate after every chunk. Preserve the next player's turn when the global budget runs out.
+            val perPlayer = preload.playerBytesPerTick
+            var remaining = preload.globalBytesPerTick
+            val spent = mutableMapOf<UUID, Int>()
+            while (remaining > 0 && transfers.isNotEmpty()) {
+                val uuid = transfers.keys.first()
+                val allowance = perPlayer - (spent[uuid] ?: 0)
+                if (allowance == 0) break
                 val transfer = transfers.remove(uuid) ?: continue
                 val player = server.playerList.getPlayer(uuid)
                 if (player == null) { runCatching { transfer.stream.close() }; continue }
                 try {
-                    val bytes = transfer.stream.readNBytes(minOf(AUDIO_CHUNK_BYTES, transfer.audio.size - transfer.offset))
+                    val bytes = transfer.stream.readNBytes(minOf(AUDIO_CHUNK_BYTES, remaining, allowance, transfer.audio.size - transfer.offset))
                     check(bytes.isNotEmpty()) { "Audio file changed while streaming" }
                     WagyumonNetwork.send(player, AudioChunkPayload(transfer.audio.hash, transfer.audio.size, transfer.offset, bytes))
+                    remaining -= bytes.size
+                    spent[uuid] = perPlayer - allowance + bytes.size
                     transfer.offset += bytes.size
                     if (transfer.offset == transfer.audio.size) transfer.stream.close() else transfers[uuid] = transfer
                 } catch (e: Exception) {
@@ -49,8 +74,10 @@ object ServerAudioLibrary {
     }
 
     fun reload(tracks: List<MusicTrack>) {
+        val settings = MusicPreload.load()
         val loaded = index(tracks.flatMap { listOf(it.file, it.introFile) }.filter(String::isNotEmpty).distinct())
         clear()
+        preload = settings
         byName = loaded
         byHash = loaded.values.associateBy { it.hash }
     }
@@ -120,18 +147,21 @@ object ServerAudioLibrary {
         return resolved
     }
 
-    private fun request(player: ServerPlayer, hash: String) {
+    private fun request(player: ServerPlayer, hash: String, offset: Int) {
         val tick = player.server.tickCount
-        if (tick - (requestedAt[player.uuid] ?: (tick - 10)) < 10) { unavailable(player, hash); return }
+        if (tick - (requestedAt[player.uuid] ?: (tick - 1)) < 1) { unavailable(player, hash); return }
         requestedAt[player.uuid] = tick
         val audio = auditions[player.uuid]?.takeIf { it.hash == hash }
             ?: byHash[hash]?.takeIf { hash in offered[player.uuid].orEmpty() }
-        if (audio == null) { unavailable(player, hash); return }
-        if (transfers[player.uuid]?.audio?.hash == hash) return
+        if (audio == null || offset >= audio.size) { unavailable(player, hash); return }
         transfers.remove(player.uuid)?.let { runCatching { it.stream.close() } }
         try {
             check(Files.size(audio.path) == audio.size.toLong() && Files.getLastModifiedTime(audio.path).toMillis() == audio.modified)
-            transfers[player.uuid] = Transfer(audio, Files.newInputStream(audio.path))
+            val input = Files.newInputStream(audio.path)
+            try {
+                input.skipNBytes(offset.toLong())
+                transfers[player.uuid] = Transfer(audio, input, offset)
+            } catch (e: Exception) { input.close(); throw e }
         } catch (e: Exception) { unavailable(player, hash) }
     }
 

@@ -59,6 +59,7 @@ object RegionModule : WagyumonModule {
     override fun onDisabled() {
         RegionEditor.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
+            ServerAudioLibrary.catalog(player, emptyList(), "reset")
             leave(player)
             WagyumonNetwork.send(player, MusicPayload("region", null))
             WagyumonNetwork.send(player, MusicPayload("preview", null))
@@ -109,6 +110,34 @@ object RegionModule : WagyumonModule {
         syncBattleMusic(player)
     }
     override fun onPlayerLeave(player: ServerPlayer) { leave(player); RegionEditor.leave(player.uuid) }
+
+    private fun sendCatalog(player: ServerPlayer, action: String) {
+        val options = ServerAudioLibrary.preload
+        val list = mutableListOf<MusicTrack>()
+        if (options.enabled && battleMusicEnabled()) {
+            val here = states[player.uuid]?.regions.orEmpty()
+            here.firstNotNullOfOrNull { tracks[it.music] }?.let(list::add)
+            tracks[config.battleMusic.wild]?.let(list::add)
+            tracks[config.battleMusic.victory]?.let(list::add)
+            if (options.prioritizeNearbyRegions) {
+                val dimension = player.level().dimension().location().toString()
+                ordered.asSequence().filter { it.dimension == dimension && it.music in tracks }
+                    .map { region -> region to region.shapes.minOfOrNull { shape ->
+                        val minX = if (shape.type == "cuboid") shape.min[0] else shape.points.minOf { it[0] }
+                        val maxX = if (shape.type == "cuboid") shape.max[0] else shape.points.maxOf { it[0] }
+                        val minZ = if (shape.type == "cuboid") shape.min[2] else shape.points.minOf { it[1] }
+                        val maxZ = if (shape.type == "cuboid") shape.max[2] else shape.points.maxOf { it[1] }
+                        val dx = maxOf(0.0, minX - player.x, player.x - maxX)
+                        val dz = maxOf(0.0, minZ - player.z, player.z - maxZ)
+                        dx * dx + dz * dz
+                    } }.sortedBy { it.second }.mapNotNull { tracks[it.first.music] }
+                    .distinctBy { it.id }.take(4).forEach(list::add)
+            }
+            tracks[config.battleMusic.trainer]?.let(list::add)
+            if (options.preloadAll || action == "preload") list.addAll(tracks.values)
+        }
+        ServerAudioLibrary.catalog(player, list, action)
+    }
 
     private fun syncBattleMusic(player: ServerPlayer) {
         val enabled = ModuleManager.isEnabled(this) && config.enabled && config.musicEnabled
@@ -175,6 +204,7 @@ object RegionModule : WagyumonModule {
         // can intentionally suppress it. This lets facilities override only what they define.
         val track = if (active && config.musicEnabled) regions.firstNotNullOfOrNull { tracks[it.music] } else null
         ServerAudioLibrary.send(player, "region", track)
+        sendCatalog(player, if (force) "reset" else "order")
         val top = regions.firstOrNull()
         if (config.showTitles && top != null && top.announce && top.id != previous?.regions?.firstOrNull()?.id) {
             announce(player, top, track)
@@ -240,8 +270,11 @@ object RegionModule : WagyumonModule {
                     0
                 }
             }))
-        root.then(Commands.literal("music").requires(Permissions::isAdmin)
-            .then(Commands.literal("edit").executes { ctx ->
+        root.then(Commands.literal("music")
+            .then(Commands.literal("preload").executes { sendCatalog(it.source.playerOrException, "preload"); 1 })
+            .then(Commands.literal("cache").executes { sendCatalog(it.source.playerOrException, "cache"); 1 })
+            .then(Commands.literal("verify").executes { sendCatalog(it.source.playerOrException, "verify"); 1 })
+            .then(Commands.literal("edit").requires(Permissions::isAdmin).executes { ctx ->
                 val admin = ctx.source.player
                 if (admin == null) {
                     Messages.error(ctx.source, "편집기는 게임 안에서만 열 수 있습니다.")
@@ -251,13 +284,13 @@ object RegionModule : WagyumonModule {
                     0
                 } else 1
             })
-            .then(Commands.literal("list").executes { ctx ->
+            .then(Commands.literal("list").requires(Permissions::isAdmin).executes { ctx ->
                 tracks.values.forEach {
                     Messages.success(ctx.source, "${it.id}: ${it.title.ifEmpty { "곡명 미입력" }} / ${it.gameTitle.ifEmpty { "게임명 미입력" }} (${it.file.ifEmpty { it.sound }})")
                 }
                 1
             })
-            .then(Commands.literal("play").then(Commands.argument("track", StringArgumentType.word())
+            .then(Commands.literal("play").requires(Permissions::isAdmin).then(Commands.argument("track", StringArgumentType.word())
                 .suggests { _, builder -> tracks.keys.filter { it.startsWith(builder.remaining) }.forEach(builder::suggest); builder.buildFuture() }
                 .executes { ctx ->
                     val track = tracks[StringArgumentType.getString(ctx, "track")]
@@ -272,7 +305,7 @@ object RegionModule : WagyumonModule {
                         0
                     }
                 }))
-            .then(Commands.literal("reset").executes { ctx ->
+            .then(Commands.literal("reset").requires(Permissions::isAdmin).executes { ctx ->
                 WagyumonNetwork.send(ctx.source.playerOrException, MusicPayload("preview", null))
                 Messages.success(ctx.source, "미리듣기를 종료했습니다.")
                 1

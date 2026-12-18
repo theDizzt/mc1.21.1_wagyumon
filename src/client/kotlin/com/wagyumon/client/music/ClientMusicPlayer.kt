@@ -27,6 +27,7 @@ object ClientMusicPlayer {
     private val warned = mutableSetOf<String>()
 
     fun register() {
+        ClientAudioCache.register()
         WagyumonClientNetwork.receive(MusicPayload.TYPE) { payload, client ->
             if (payload.layer == "wave") {
                 (client.screen as? WaveformScreen)?.receive(payload.track)
@@ -58,7 +59,10 @@ object ClientMusicPlayer {
         finally {
             BattleMusicBridge.update(client, ClientBattleMusic.holdsBattle() || selectedContext.isNotEmpty() && !finished &&
                 (selected?.volume == 0f || (playing != null && playing?.hasStreamFailed() == false)))
-            if (client.level != null && (playing != null || selected == null)) ClientBattleMusic.prefetch()
+            if (client.level != null) {
+                if (playing != null || selected == null) ClientBattleMusic.prefetch()
+                ClientAudioCache.background()
+            }
         }
     }
 

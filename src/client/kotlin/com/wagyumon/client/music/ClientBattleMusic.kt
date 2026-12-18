@@ -118,7 +118,7 @@ object ClientBattleMusic {
     fun hashes(): Set<String> = listOfNotNull(wild, victory, trainerTrack, prefetchedTrainer).flatMap { listOf(it.file, it.introFile) }
         .filter(String::isNotEmpty).toSet()
 
-    fun prefetch() { hashes().forEach(ClientAudioCache::ensure) }
+    fun prefetch() { hashes().forEach { ClientAudioCache.prefetch(it) } }
 
     fun clear() {
         clearTrainer(); prefetchedTrainer = null; prefetchAge = 0

@@ -9,15 +9,15 @@ const val AUDIO_CHUNK_BYTES = 16 * 1024
 const val MAX_AUDIO_BYTES = 32 * 1024 * 1024
 fun isAudioHash(value: String) = value.matches(Regex("[a-f0-9]{64}"))
 
-data class AudioRequestPayload(val hash: String) : CustomPacketPayload {
+data class AudioRequestPayload(val hash: String, val offset: Int = 0) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
-        val TYPE: CustomPacketPayload.Type<AudioRequestPayload> = WagyumonNetwork.type("audio_request")
+        val TYPE: CustomPacketPayload.Type<AudioRequestPayload> = WagyumonNetwork.type("audio_request_v2")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, AudioRequestPayload> {
-            override fun decode(buffer: RegistryFriendlyByteBuf) = AudioRequestPayload(buffer.readUtf(64)).also {
-                require(isAudioHash(it.hash))
+            override fun decode(buffer: RegistryFriendlyByteBuf) = AudioRequestPayload(buffer.readUtf(64), buffer.readVarInt()).also {
+                require(isAudioHash(it.hash) && it.offset in 0 until MAX_AUDIO_BYTES)
             }
-            override fun encode(buffer: RegistryFriendlyByteBuf, value: AudioRequestPayload) { buffer.writeUtf(value.hash, 64) }
+            override fun encode(buffer: RegistryFriendlyByteBuf, value: AudioRequestPayload) { buffer.writeUtf(value.hash, 64).writeVarInt(value.offset) }
         }
     }
 }
