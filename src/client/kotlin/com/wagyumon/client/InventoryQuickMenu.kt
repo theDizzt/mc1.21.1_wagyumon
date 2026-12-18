@@ -23,7 +23,7 @@ object InventoryQuickMenu {
             val panel = screen as ContainerScreenAccessor
             fun button(key: String, action: () -> Unit): Button =
                 Button.builder(Component.translatable("gui.wagyumon.quick_menu.$key")) { action() }
-                    .size(if (creative) 48 else 42, 18).build()
+                    .size(48, 18).build()
 
             val map = button("town_map") { client.connection?.sendCommand("wagyumon townmap") }
             val dex = button("pokedex") { DexGridScreen.open() }
@@ -36,10 +36,18 @@ object InventoryQuickMenu {
             fun position() {
                 val left = panel.`wagyumon$getLeftPos`()
                 val top = panel.`wagyumon$getTopPos`()
+                val right = left + panel.`wagyumon$getImageWidth`() + 2
+                // The creative balance badge occupies the first 16 pixels beside the panel.
+                val startY = top + if (creative) 20 else 0
+                val available = screen.width - right
+                val above = available < 42
+                val buttonWidth = if (above) 42 else minOf(48, available)
+                val rowWidth = buttons.size * (buttonWidth + 2) - 2
+                val rowStart = (right - 2 - rowWidth).coerceIn(0, maxOf(0, screen.width - rowWidth))
                 buttons.forEachIndexed { i, b ->
-                    // Creative tabs occupy both horizontal edges. Survival has room above the crafting grid.
-                    b.x = if (creative) (left - b.width - 3).coerceAtLeast(0) else (left - 21).coerceIn(0, maxOf(0, screen.width - 218)) + i * (b.width + 2)
-                    b.y = if (creative) top + i * 20 else (top - b.height - 2).coerceAtLeast(0)
+                    b.width = buttonWidth
+                    b.x = if (above) rowStart + i * (buttonWidth + 2) else right
+                    b.y = if (above) maxOf(0, top - (if (creative) 50 else 20)) else startY + i * 20
                     b.active = menu.carried.isEmpty
                 }
                 party.active = party.active && CobblemonClient.storage.selectedSlot >= 0
