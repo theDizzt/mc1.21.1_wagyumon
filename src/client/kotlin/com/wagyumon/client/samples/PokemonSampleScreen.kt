@@ -88,14 +88,18 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
     private var originalId = ""
     private var revision = ""
     private var query = ""
-    private var listPage = 0
-    private var page = 0
+    private val catalogRowHeight = 30
+    private val catalog = EditorScroll(catalogRowHeight + 4)
+    private val detail = EditorScroll(26)
+    private var matches = 0
+    private val visibleSamples = mutableListOf<Pair<SampleSummary, Int>>()
+    private data class Row(val field: Field, val index: Int, val y: Int)
+    private val rows = mutableListOf<Row>()
     private var tab = 0
     private var pending = -1
     private var waitingTicks = 0
     private var replaceSpecies = false
     private var status = "불러오는 중…"
-    private val labels = mutableListOf<Triple<String, Int, Int>>()
     private var sidebar = 140
     private val waiting get() = pending >= 0
     private fun dirty() = draft?.toString().orEmpty() != baseline
@@ -131,7 +135,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             originalId = if (view.revision.isEmpty()) "" else draft?.get("id")?.asString.orEmpty()
             revision = view.revision
             baseline = if (view.result == "new") "" else draft?.toString().orEmpty()
-            page = 0
+            detail.reset()
         }
         if (minecraft != null) rebuildWidgets()
     }
@@ -139,27 +143,29 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         addRenderableWidget(Button.builder(Component.literal(text)) { action() }.bounds(x, y, w.coerceAtLeast(20), 20).build()).also { it.active = !waiting }
 
     override fun init() {
-        labels.clear()
+        rows.clear()
+        visibleSamples.clear()
         sidebar = if (width < 480) 110 else 150
         val search = addRenderableWidget(EditBox(font, 6, 27, sidebar - 12, 18, Component.literal("샘플 검색")))
         search.setMaxLength(64); search.value = query; search.setHint(Component.literal("이름 / ID 검색"))
-        search.setResponder { query = it; listPage = 0 } // explicit search avoids rebuilding the focused input
-        button("검색", 6, 48, (sidebar - 14) / 2) { rebuildWidgets() }
+        search.setResponder { query = it } // explicit search avoids rebuilding the focused input
+        button("검색", 6, 48, (sidebar - 14) / 2) { catalog.reset(); rebuildWidgets() }
         button("새 샘플", sidebar / 2 + 1, 48, (sidebar - 14) / 2) { discardThen { chooseSpecies(false) } }
         val filtered = samples.filter { it.id.contains(query, true) || it.name.contains(query, true) }
-        val rows = ((height - 156) / 22).coerceAtLeast(1)
-        val pages = ((filtered.size + rows - 1) / rows).coerceAtLeast(1)
-        listPage = listPage.coerceIn(0, pages - 1)
-        filtered.drop(listPage * rows).take(rows).forEachIndexed { index, sample ->
-            button(font.plainSubstrByWidth(sample.name, sidebar - 20), 6, 73 + index * 22, sidebar - 12) {
+        matches = filtered.size
+        catalog.begin(6, 74, sidebar - 16, height - 57)
+        filtered.forEach { sample ->
+            val y = catalog.row(catalogRowHeight) ?: return@forEach
+            val selected = sample.id == originalId
+            visibleSamples += sample to y
+            val entry = button(if (selected) "§e" else "", catalog.x, y, catalog.width) {
                 discardThen { request("load", sample.id) }
-            }.setTooltip(Tooltip.create(Component.literal(sample.id)))
+            }
+            entry.height = catalogRowHeight
+            entry.setTooltip(Tooltip.create(Component.literal(sample.name + "\nID: " + sample.id)))
         }
-        button("<", 6, height - 55, 24) { listPage--; rebuildWidgets() }.active = !waiting && listPage > 0
-        button(">", sidebar - 30, height - 55, 24) { listPage++; rebuildWidgets() }.active = !waiting && listPage < pages - 1
-        labels += Triple("${listPage + 1}/$pages", 36, height - 49)
         button("서버 다시 읽기", 6, height - 29, sidebar - 12) { discardThen { request("list") } }
-        button("JSON 붙여넣기", 6, height - 79, sidebar - 12) { discardThen { importClipboard() } }
+        button("JSON 붙여넣기", 6, height - 53, sidebar - 12) { discardThen { importClipboard() } }
             .setTooltip(Tooltip.create(Component.literal("클립보드의 샘플 JSON(또는 spec 객체)을 새 초안으로 불러옵니다. 저장해야 서버 파일이 생깁니다.")))
 
         val x = sidebar + 10
@@ -167,50 +173,50 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         val tabs = listOf("기본", "능력치", "기술", "외형/기타")
         tabs.forEachIndexed { i, title ->
             button(if (tab == i) "§e$title" else title, x + i * contentW / 4, 27, contentW / 4 - 3) {
-                tab = i; page = 0; rebuildWidgets()
+                tab = i; detail.reset(); rebuildWidgets()
             }
         }
         val document = draft
+        detail.begin(x, 54, contentW - 6, height - 98)
         if (document != null) {
             val fields = fields(document)
-            val count = ((height - 157) / 37).coerceAtLeast(1)
-            val fieldPages = ((fields.size + count - 1) / count).coerceAtLeast(1)
-            page = page.coerceIn(0, fieldPages - 1)
-            fields.drop(page * count).take(count).forEachIndexed { i, field ->
-                val y = 56 + i * 37
-                labels += Triple(field.label, x, y)
+            val labelW = (detail.width / 2).coerceAtMost(105)
+            fields.forEachIndexed { i, field ->
+                val y = detail.row(20, 6) ?: return@forEachIndexed
+                rows += Row(field, i, y)
+                val inputW = if (tab == 1) 44 else detail.width - labelW
+                val inputX = x + detail.width - inputW
                 if (field.choices != null) {
                     val chosen = field.choices.firstOrNull { it.id == field.value() }?.label ?: field.value()
-                    button(font.plainSubstrByWidth(chosen, contentW - 8), x, y + 11, contentW) {
+                    button(font.plainSubstrByWidth(chosen, inputW - 8), inputX, y, inputW) {
                         minecraft!!.setScreen(OptionPickerScreen(this, Component.literal(field.label), field.choices, field.value()) { field.set(it) })
                     }
                 } else {
-                    val box = addRenderableWidget(EditBox(font, x, y + 11, contentW, 18, Component.literal(field.label)))
+                    val box = addRenderableWidget(EditBox(font, inputX, y + 1, inputW, 18, Component.literal(field.label)))
                     box.setMaxLength(field.limit); box.value = field.value(); box.setEditable(field.editable && !waiting)
                     if (field.numeric) box.setFilter { it.all(Char::isDigit) }
                     box.setResponder { field.set(it) }
                 }
             }
-            button("<", x, height - 92, 26) { page--; rebuildWidgets() }.active = !waiting && page > 0
-            button(">", x + 30, height - 92, 26) { page++; rebuildWidgets() }.active = !waiting && page < fieldPages - 1
-            labels += Triple("${page + 1}/$fieldPages", x + 62, height - 86)
             button("JSON 복사", x + contentW - 134, height - 92, 65) { exportClipboard(document) }
                 .setTooltip(Tooltip.create(Component.literal("현재 초안을 JSON으로 클립보드에 복사합니다 (저장하지 않은 변경 포함).")))
             button("종 변경", x + contentW - 65, height - 92, 65) {
                 confirm("종을 바꾸면 포켓몬 스펙이 새 기본값으로 초기화됩니다. 계속할까요?") { chooseSpecies(true) }
             }
             val w = ((contentW - 12) / 4).coerceAtLeast(25)
-            button("저장", x, height - 65, w) { save() }
+            button("§e저장", x, height - 65, w) { save() }
             button("복제", x + w + 4, height - 65, w) {
                 originalId = ""; revision = ""; document.addProperty("id", "")
                 document.addProperty("name", (document["name"].asString.take(60) + " 복사").take(64))
-                baseline = ""; tab = 0; page = 0; status = "새 ID를 지정해 저장하세요. 현재 초안을 복제했습니다."; rebuildWidgets()
+                baseline = ""; tab = 0; detail.reset(); status = "새 ID를 지정해 저장하세요. 현재 초안을 복제했습니다."; rebuildWidgets()
             }
             button("불러오기", x + (w + 4) * 2, height - 65, w) { discardThen { request("load", originalId) } }.active = !waiting && originalId.isNotEmpty()
             button("삭제", x + (w + 4) * 3, height - 65, w) {
                 confirm("샘플 '$originalId'를 삭제할까요? 초안도 버리며 파일은 .bak으로 보존됩니다.") { request("delete", originalId, expected = revision) }
             }.active = !waiting && originalId.isNotEmpty()
         }
+        val resized = catalog.finish() or detail.finish()
+        if (resized) return rebuildWidgets()
         button("닫기", width - 68, height - 29, 60) { onClose() }.active = true
     }
 
@@ -226,13 +232,13 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         val form = species?.forms?.firstOrNull { it.name == spec["form"].asString } ?: species?.standardForm
         when (tab) {
             0 -> {
-                text("샘플 ID · 저장 후 변경 불가", "id", document, limit = 48, editable = originalId.isEmpty())
+                text("샘플 ID", "id", document, limit = 48, editable = originalId.isEmpty())
                 text("샘플 이름", "name", document, limit = 64)
-                text("포켓몬 종 · 아래 종 변경 버튼 사용", "species", editable = false)
+                text("포켓몬 종", "species", editable = false)
                 text("폼", "form", choices = species?.let { (it.forms + it.standardForm).distinctBy { f -> f.name }.map { f -> Option(f.name, f.name) } })
                 text("레벨", "level", numeric = true, limit = 4)
                 text("성격", "nature", choices = EditorOptions.natures)
-                text("특성 · 숨겨진 특성 포함", "ability", choices = EditorOptions.abilities())
+                text("특성", "ability", choices = EditorOptions.abilities())
             }
             1 -> {
                 val stats = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
@@ -248,7 +254,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
                 repeat(4) { index -> add(Field("기술 ${index + 1}", { moves[index].asString }, { moves.set(index, JsonPrimitive(it)) }, listOf(EditorOptions.NONE) + EditorOptions.moves())) }
             }
             else -> {
-                text("성별 · 현재 폼 기준", "gender", choices = form?.possibleGenders?.map { Option(it.name, EditorOptions.genderName(it.name)) })
+                text("성별", "gender", choices = form?.possibleGenders?.map { Option(it.name, EditorOptions.genderName(it.name)) })
                 add(Field("이로치", { spec["shiny"].asString }, { spec.addProperty("shiny", it == "true") }, listOf(Option("false", "아니오"), Option("true", "예"))))
                 text("별명", "nickname", limit = 32)
                 text("지닌 물건", "heldItem", choices = listOf(EditorOptions.NONE) + EditorOptions.items())
@@ -283,7 +289,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             draft = JsonObject().apply {
                 addProperty("schemaVersion", 1); addProperty("id", id); addProperty("name", name); add("spec", spec)
             }
-            originalId = ""; revision = ""; baseline = ""; tab = 0; page = 0
+            originalId = ""; revision = ""; baseline = ""; tab = 0; detail.reset()
             status = if (id.isEmpty()) "JSON을 불러왔습니다. 새 ID를 정해 저장하세요." else "JSON을 불러왔습니다. 확인 후 저장하세요."
         } catch (e: Exception) {
             status = "불러오기 실패: ${e.message ?: "잘못된 JSON"}"
@@ -317,19 +323,83 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         discardThen { minecraft!!.setScreen(parent) }
     }
     override fun isPauseScreen() = false
-    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) { EditorTheme.split(g, width, height, sidebar) }
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        val pane = when {
+            catalog.contains(mouseX, mouseY) -> catalog
+            detail.contains(mouseX, mouseY) -> detail
+            else -> return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        }
+        if (pane.scroll(scrollY)) rebuildWidgets()
+        return true
+    }
+
+    override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        LightTheme.split(g, width, height, sidebar)
+        for ((_, index, y) in rows) {
+            val hover = mouseX in detail.x until width - 8 && mouseY in y until y + 20
+            g.fill(detail.x, y, width - 16, y + 20, when {
+                hover -> LightTheme.ACCENT_SOFT
+                index % 2 == 0 -> LightTheme.ACCENT_PALE
+                else -> LightTheme.PANEL
+            })
+            if (hover) LightTheme.accentMark(g, detail.x, y, 20)
+        }
+    }
+
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawString(font, "포켓몬 샘플 · ${samples.size}개", 8, 9, 0xFFFFFF)
-        if (dirty()) g.drawString(font, "§6저장하지 않은 변경", sidebar + 10, 9, 0xFFFFFF)
-        labels.forEach { (text, x, y) -> g.drawString(font, text, x, y, 0xD0D0D0) }
-        val s = draft?.getAsJsonObject("spec")
-        if (tab == 1 && s != null) {
-            val total = s.getAsJsonArray("evs").sumOf { it.asString.toIntOrNull() ?: 0 }
-            g.drawString(font, "노력치 합계: $total / 510", sidebar + 10, height - 105, if (total > 510) 0xFF7777 else 0xDDDDDD)
+        val x = detail.x
+        LightTheme.accentMark(g, 6, 8, 10)
+        g.drawString(font, "샘플 목록  $matches", 12, 9, LightTheme.TEXT, false)
+        for ((sample, y) in visibleSamples) {
+            val selected = sample.id == originalId
+            val filled = selected && !waiting
+            if (selected) LightTheme.accentMark(g, 2, y, catalogRowHeight)
+            val available = catalog.width - 12
+            fun fit(value: String) = if (font.width(value) <= available) value
+                else font.plainSubstrByWidth(value, available - font.width("…")) + "…"
+            g.drawString(font, fit(sample.name), catalog.x + 6, y + 5, if (filled) -1 else LightTheme.TEXT, false)
+            g.drawString(font, fit("ID: " + sample.id), catalog.x + 6, y + 17, if (filled) -1 else LightTheme.TEXT_DIM, false)
         }
-        g.drawString(font, font.plainSubstrByWidth(status, width - sidebar - 20), sidebar + 10, height - 39, 0xDDDD88)
-        if (mouseY in (height - 42)..(height - 30) && mouseX > sidebar)
+        if (matches == 0 && !waiting) g.drawString(font, "샘플 없음", 10, 80, LightTheme.TEXT_DIM, false)
+        catalog.renderBar(g)
+        detail.renderBar(g)
+        val spec = draft?.getAsJsonObject("spec")
+        if (spec == null) {
+            g.drawString(font, "샘플을 선택하거나 새로 만드세요.", x, 64, LightTheme.TEXT_DIM, false)
+        } else {
+            val id = spec["species"].asString
+            val title = EditorOptions.dexNumber(id) + EditorOptions.speciesName(id) + "  Lv." + spec["level"].asString
+            val changed = dirty()
+            val marker = "● 미저장"
+            val end = width - 10 - if (changed) font.width(marker) + 6 else 0
+            g.drawString(font, font.plainSubstrByWidth(title, end - x), x, 9, LightTheme.TEXT, false)
+            if (changed) g.drawString(font, marker, end + 6, 9, 0xFFB76913.toInt(), false)
+            if (tab == 1) {
+                val total = spec.getAsJsonArray("evs").sumOf { it.asString.toIntOrNull() ?: 0 }
+                g.drawString(font, "노력치 $total / 510", x, height - 23,
+                    if (total > 510) LightTheme.BAD else LightTheme.ACCENT_TEXT, false)
+            }
+        }
+        for ((field, index, y) in rows) {
+            g.drawString(font, field.label, x + 5, y + 6, LightTheme.TEXT, false)
+            if (tab != 1) continue
+            val max = if (index < 6) 31 else 252
+            val value = field.value().toIntOrNull() ?: 0
+            val start = x + 84
+            val end = x + detail.width - 50
+            val color = when {
+                value > max -> LightTheme.BAD
+                index < 6 -> LightTheme.ACCENT
+                else -> LightTheme.GOOD
+            }
+            if (end > start) {
+                g.fill(start, y + 7, end, y + 13, LightTheme.DIVIDER)
+                g.fill(start, y + 7, start + (end - start) * value.coerceIn(0, max) / max, y + 13, color)
+            }
+        }
+        g.drawString(font, font.plainSubstrByWidth(status, width - x - 10), x, height - 40, LightTheme.TEXT_DIM, false)
+        if (mouseY in (height - 43)..(height - 30) && mouseX > sidebar)
             g.renderTooltip(font, font.split(Component.literal(status), (width - 30).coerceAtLeast(100)), mouseX, mouseY)
     }
 }
