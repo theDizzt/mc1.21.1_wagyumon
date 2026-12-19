@@ -12,7 +12,7 @@ import com.cobblemon.mod.common.pokemon.FormData
 import com.cobblemon.mod.common.pokemon.Gender
 import com.cobblemon.mod.common.pokemon.Species
 import com.cobblemon.mod.common.pokemon.abilities.HiddenAbility
-import com.cobblemon.mod.common.pokemon.requirements.LevelRequirement
+import com.cobblemon.mod.common.api.pokedex.entry.DexEntries
 import com.wagyumon.client.editor.MoveVisuals
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
@@ -73,7 +73,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private fun load() {
         progress = row.knowledge()
         forms = runCatching { manager.getEncounteredForms(row.entry) }.getOrDefault(emptyList()).ifEmpty { row.entry.forms.take(1) }
-        formIndex = initialForm?.let { f -> forms.indexOfFirst { it.displayForm == f }.takeIf { it >= 0 } } ?: 0
+        formIndex = initialForm?.let { f -> forms.indexOfFirst { it.displayForm.equals(f, true) }.takeIf { it >= 0 } } ?: 0
         initialForm = null
         variationIndex = -1
         refreshForm()
@@ -82,6 +82,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     }
 
     private fun refreshForm() {
+        evolutionRows = null
         stopCry()
         val f = form
         genders = if (f == null) emptyList() else runCatching { manager.getSeenGenders(row.entry, f) }.getOrDefault(emptySet())
@@ -157,9 +158,12 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         rebuildWidgets()
     }
 
-    private fun jumpTo(species: Species) {
-        val i = list.indexOfFirst { it.species == species }
-        if (i < 0 || i == index) return
+    private fun jumpTo(species: Species, targetForm: String) {
+        val i = list.indexOfFirst { candidate ->
+            candidate.species == species && candidate.entry.forms.any { it.displayForm.equals(targetForm, true) }
+        }
+        if (i < 0) return
+        initialForm = targetForm
         index = i
         com.wagyumon.client.editor.UiSounds.page()
         load()
@@ -561,63 +565,73 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     }
 
     // --- 진화
-    private fun evolutions(g: GuiGraphics, x: Int, y0: Int, w: Int, mouseX: Int, mouseY: Int, ticks: Float): Int {
-        var root: Species = row.species
-        var guard = 0
-        while (guard++ < 10) root = root.preEvolution?.species ?: break
-        val nodes = ArrayList<Triple<Int, Species, String>>()
-        fun walk(species: Species, depth: Int, condition: String, seen: MutableSet<Species>) {
-            if (!seen.add(species) || nodes.size > 40) return
-            nodes += Triple(depth, species, condition)
-            runCatching { species.evolutions }.getOrDefault(emptySet()).forEach { evo ->
-                val target = evo.result.species?.let(::lookup) ?: return@forEach
-                walk(target, depth + 1, condition(evo), seen)
+    private data class Stage(val id: ResourceLocation, val form: String)
+    private data class EvolutionRow(val depth: Int, val stage: Stage, val species: Species,
+                                    val aspects: Set<String>, val condition: String)
+    private var evolutionRows: List<EvolutionRow>? = null
+
+    private fun buildEvolutionRows(): List<EvolutionRow> {
+        val edges = DexEntries.evolutionDisplays
+        val current = Stage(row.species.resourceIdentifier, formData.name.lowercase())
+        val parents = edges.groupBy { Stage(it.toSpecies, it.toForm.lowercase()) }
+        val children = edges.groupBy { Stage(it.fromSpecies, it.fromForm.lowercase()) }
+        val roots = linkedSetOf<Stage>()
+        val ancestors = mutableSetOf<Stage>()
+        fun trace(stage: Stage) {
+            if (!ancestors.add(stage)) return
+            val incoming = parents[stage].orEmpty()
+            if (incoming.isEmpty()) roots.add(stage)
+            incoming.forEach { trace(Stage(it.fromSpecies, it.fromForm.lowercase())) }
+        }
+        trace(current)
+        val result = mutableListOf<EvolutionRow>()
+        fun walk(stage: Stage, depth: Int, aspects: Set<String>, condition: String, path: Set<Stage>) {
+            if (stage in path || depth > 10 || result.size >= 100) return
+            val species = PokemonSpecies.getByIdentifier(stage.id) ?: return
+            result += EvolutionRow(depth, stage, species, aspects, condition)
+            children[stage].orEmpty().groupBy { Stage(it.toSpecies, it.toForm.lowercase()) }.forEach { (target, routes) ->
+                val alternatives = routes.map { route ->
+                    route.requirements.mapNotNull { requirement ->
+                        requirement.tooltip?.string?.trim()?.takeIf { it.isNotBlank() }
+                    }.distinct().joinToString(" · ").ifBlank { "조건 정보 없음" }
+                }.distinct().joinToString("\n또는 ")
+                walk(target, depth + 1, routes.first().toAspects, alternatives, path + stage)
             }
         }
-        walk(root, 0, "", HashSet())
+        for (root in roots) walk(root, 0, children[root]?.firstOrNull()?.fromAspects.orEmpty(), "", emptySet())
+        return result
+    }
+
+    private fun evolutions(g: GuiGraphics, x: Int, y0: Int, w: Int, mouseX: Int, mouseY: Int, ticks: Float): Int {
+        val nodes = evolutionRows ?: buildEvolutionRows().also { evolutionRows = it }
         if (nodes.size <= 1) return note(g, x, y0, "진화하지 않는 포켓몬입니다.")
         var y = y0
-        nodes.forEach { (depth, species, condition) ->
-            val px = x + depth * 22
+        nodes.forEach { (depth, stage, species, aspects, condition) ->
+            val px = x + minOf(depth * 18, (w - 90).coerceAtLeast(0))
             val k = runCatching { manager.getKnowledgeForSpecies(species.resourceIdentifier) }.getOrDefault(PokedexEntryProgress.UNREGISTERED)
             val visible = k != PokedexEntryProgress.UNREGISTERED
-            val current = species == row.species
-            val h = 30
-            if (current) DexDraw.hGradient(g, px - 4, y, px + w - depth * 22, y + h, DexDraw.lighten(accent, 0.85f), DexDraw.lighten(accent2, 0.85f))
+            val current = species == row.species && stage.form == formData.name.lowercase()
+            val lines = font.split(Component.literal(condition), (x + w - px - 34).coerceAtLeast(32))
+            val h = maxOf(30, 21 + lines.size * 10)
+            if (current) DexDraw.hGradient(g, px - 4, y, x + w, y + h, DexDraw.lighten(accent, 0.85f), DexDraw.lighten(accent2, 0.85f))
             if (depth > 0) {
                 g.fill(px - 14, y + h / 2, px - 4, y + h / 2 + 1, 0xFFC9CCD2.toInt())
                 g.fill(px - 14, y - 6, px - 13, y + h / 2, 0xFFC9CCD2.toInt())
             }
-            if (visible) DexModels.portrait(g, species, emptySet(), px + 13f, y + 2f, 26f, k == PokedexEntryProgress.SEEN, ticks)
+            if (visible) DexModels.portrait(g, species, aspects, px + 13f, y + 2f, 26f, k == PokedexEntryProgress.SEEN, ticks)
             else g.drawString(font, DexDraw.bold("?"), px + 10, y + 11, 0xFFB4B8C0.toInt(), false)
             val name = if (visible) species.translatedName.string else "???"
             g.drawString(font, DexDraw.bold(name), px + 32, y + 6, if (current) accent else 0xFF30343B.toInt(), false)
-            if (condition.isNotEmpty()) g.drawString(font, condition, px + 32, y + 17, 0xFF9AA0A8.toInt(), false)
-            if (!current && list.any { it.species == species }) {
-                clickable += intArrayOf(px - 4, y, x + w, y + h) to { jumpTo(species) }
+            lines.forEachIndexed { i, line ->
+                g.drawString(font, line, px + 32, y + 17 + i * 10, 0xFF525E70.toInt(), false)
+            }
+            if (!current && list.any { it.species == species && it.entry.forms.any { f -> f.displayForm.equals(stage.form, true) } }) {
+                clickable += intArrayOf(px - 4, y, x + w, y + h) to { jumpTo(species, stage.form) }
                 if (mouseX in px - 4 until x + w && mouseY in y until y + h && mouseY >= contentTop) g.fill(px - 4, y, x + w, y + h, 0x10000000)
             }
             y += h + 4
         }
         return y - y0
-    }
-
-    private fun lookup(name: String): Species? =
-        if (':' in name) ResourceLocation.tryParse(name)?.let(PokemonSpecies::getByIdentifier) else PokemonSpecies.getByName(name.lowercase())
-
-    private fun condition(evo: com.cobblemon.mod.common.api.pokemon.evolution.Evolution): String {
-        val parts = ArrayList<String>()
-        val kind = evo.javaClass.simpleName
-        when {
-            "Trade" in kind -> parts += "통신 교환"
-            "ItemInteraction" in kind -> parts += "아이템 사용"
-            "Block" in kind -> parts += "블록 상호작용"
-        }
-        val requirements = runCatching { evo.requirements }.getOrDefault(emptySet())
-        requirements.filterIsInstance<LevelRequirement>().firstOrNull()?.let { parts += "Lv.${it.minLevel}" }
-        val others = requirements.count { it !is LevelRequirement }
-        if (others > 0) parts += "조건 $others"
-        return parts.joinToString(" · ").ifEmpty { "레벨업" }
     }
 
     // --- 특성

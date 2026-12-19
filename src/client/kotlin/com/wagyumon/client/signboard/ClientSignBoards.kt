@@ -7,7 +7,6 @@ import com.wagyumon.feature.signboard.*
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
-import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.HexFormat
 
@@ -25,9 +24,7 @@ object ClientSignBoards {
         WagyumonClientNetwork.receive(SignDesignPayload.TYPE) { payload, client ->
             val d = payload.design
             if (payload.generation == generation && d.id in offered) {
-                val header = ByteBuffer.wrap(d.png)
-                require(d.png.size >= 33 && header.getLong(0) == -8552249625308161526L && header.getInt(8) == 13 && header.getInt(12) == 0x49484452)
-                require(header.getInt(16) in 1..128 && header.getInt(20) in 1..128)
+                validateSignPng(d.png)
                 val pixels = NativeImage.read(java.io.ByteArrayInputStream(d.png)) // read(byte[]) copies onto the 64KB LWJGL stack
                 var texture: DynamicTexture? = null
                 try {

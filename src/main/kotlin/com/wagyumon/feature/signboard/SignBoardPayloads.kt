@@ -6,6 +6,20 @@ import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 
 const val MAX_SIGN_BYTES = 768 * 1024
+const val MAX_SIGN_SIDE = 512
+const val MAX_SIGN_EDGES = 32768
+
+/** Check the PNG bounds before allocating a client texture. */
+fun validateSignPng(png: ByteArray) {
+    val header = java.nio.ByteBuffer.wrap(png)
+    require(png.size in 33..MAX_SIGN_BYTES && header.getLong(0) == -8552249625308161526L &&
+        header.getInt(8) == 13 && header.getInt(12) == 0x49484452) { "간판 PNG 헤더 오류" }
+    val width = header.getInt(16)
+    val height = header.getInt(20)
+    require(width in 1..MAX_SIGN_SIDE && height in 1..MAX_SIGN_SIDE) {
+        "간판 PNG 크기 오류: ${width}×$height (한 변 최대 $MAX_SIGN_SIDE)"
+    }
+}
 data class SignDesign(val id: String, val width: Float, val height: Float, val depth: Float,
     val board: Boolean, val boardColor: Int, val emissive: Boolean, val png: ByteArray)
 
