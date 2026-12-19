@@ -1,5 +1,9 @@
 package com.wagyumon.client.spawn
 
+import com.wagyumon.client.editor.EditorOptions
+import com.wagyumon.client.editor.EditorScroll
+import com.wagyumon.client.editor.LightEditor
+import com.wagyumon.client.editor.LightTheme
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.wagyumon.client.network.WagyumonClientNetwork
@@ -13,7 +17,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.literal("영역 포켓몬 스폰 편집")) {
+class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.literal("영역 포켓몬 스폰 편집")), LightEditor {
     private var pokemon = ""
     private var min = "5"
     private var max = "10"
@@ -24,9 +28,11 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
     private var waiting = false
     private var ticks = 0
     private var message = ""
-    private val w get() = (width - 16).coerceAtMost(480)
-    private val x get() = (width - w) / 2
-    private val half get() = (w - 24) / 2
+    private val sidebar get() = (width / 3).coerceIn(110, 170)
+    private val catalog = EditorScroll(22)
+    private val detail = EditorScroll(24)
+    private val labels = mutableListOf<Pair<String, Int>>()
+    private var reveal = true
     init { load() }
     private fun load() {
         pokemon = state["pokemon"].asString
@@ -38,7 +44,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
     fun update(next: JsonObject) {
         waiting = false
         if (next.has("error")) message = next["error"].asString
-        else { state = next; load() }
+        else { state = next; reveal = true; load() }
         rebuildWidgets()
     }
     private fun confirm(text: String, action: () -> Unit) {
@@ -79,50 +85,96 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         })
     }
     override fun init() {
-        button("추가 설정", x + w - 88, 7, 80) {
-            val open = { minecraft!!.setScreen(OptionsScreen()) }
-            if (dirty) confirm("추가 설정을 저장하면 현재 미저장 항목 입력을 다시 불러옵니다. 계속할까요?", open) else open()
-        }
-        button("◀", x + 8, 28, 22) { navigate(state["previous"].asString, 0) }
-        button("▶", x + w - 30, 28, 22) { navigate(state["next"].asString, 0) }
+        labels.clear()
         val region = state["region"].asString
         val slot = state["slot"].asInt
         val count = state["count"].asInt
-        button("이전 항목", x + 8, 50, half) { navigate(region, (slot - 1).coerceAtLeast(0)) }
-        button("다음 / 추가", x + 16 + half, 50, half) { navigate(region, (slot + 1).coerceAtMost(count)) }
-        field("포켓몬 ID / 속성 (예: pikachu)", pokemon, x + 8, 84, w - 16, 2048) { pokemon = it }
-        field("최소 레벨", min, x + 8, 118, half / 2 - 2, 3) { min = it }
-        field("최대 레벨", max, x + 10 + half / 2, 118, half / 2 - 2, 3) { max = it }
-        field("상대 가중치 (퍼센트 아님)", weight, x + 16 + half, 118, half, 20) { weight = it }
+        val side = sidebar
+        button("◀", 6, 25, 22) { navigate(state["previous"].asString, 0) }.active = state["previous"].asString != region
+        button("▶", side - 28, 25, 22) { navigate(state["next"].asString, 0) }.active = state["next"].asString != region
+        button("+ 새 항목", 6, 48, side - 12) { navigate(region, count) }.active = region.isNotEmpty()
+        val start = state["start"]?.asInt ?: slot
+        val names = state.getAsJsonArray("names")
+        val end = start + (names?.size() ?: 0)
+        catalog.begin(6, 72, side - 16, height - 34)
+        names?.forEachIndexed { index, name ->
+            val i = start + index
+            val y = catalog.row(18) ?: return@forEachIndexed
+            val id = name.asString
+            val title = "${i + 1}. " + EditorOptions.speciesName(if (':' in id) id else "cobblemon:$id")
+            button((if (i == slot) "§e" else "") + title, 6, y, catalog.width) { navigate(region, i) }
+                .tooltip = Tooltip.create(Component.literal("$title\n$id"))
+        }
+        val half = (side - 16) / 2
+        button("이전", 6, height - 26, half) { navigate(region, slot - 1) }.active = slot > 0
+        button("다음", 10 + half, height - 26, half) { navigate(region, slot + 1) }.active = slot < count
+        val x = side + 9
+        val w = width - x - 12
+        button("추가 설정", width - 74, 6, 64) {
+            val open = { minecraft!!.setScreen(OptionsScreen()) }
+            if (dirty) confirm("추가 설정을 저장하면 현재 미저장 항목 입력을 다시 불러옵니다. 계속할까요?", open) else open()
+        }
+        detail.begin(x, 34, w, height - 48)
+        fun row(label: String, draw: (Int, Int, Int) -> Unit) {
+            val y = detail.row(18, 6) ?: return
+            labels += label to y
+            val lw = minOf(86, w / 3)
+            draw(x + lw, y, w - lw)
+        }
+        row("포켓몬") { a, y, b -> field("포켓몬 ID / 속성 (예: pikachu)", pokemon, a, y, b, 2048) { pokemon = it } }
+        row("레벨 범위") { a, y, b ->
+            field("최소 레벨", min, a, y, b / 2 - 3, 3) { min = it }
+            field("최대 레벨", max, a + b / 2 + 3, y, b / 2 - 3, 3) { max = it }
+        }
+        row("가중치") { a, y, b -> field("상대 가중치 (퍼센트 아님)", weight, a, y, b, 20) { weight = it } }
         val habitats = listOf("land", "water", "air", "surface", "seafloor", "lava")
-        val names = listOf("육상", "수중", "공중", "수면", "물 바닥", "용암 바닥")
-        button(names.getOrNull(habitats.indexOf(habitat)) ?: habitat, x + 8, 142, half) {
-            habitat = habitats[(habitats.indexOf(habitat) + 1) % habitats.size]; dirty = true; rebuildWidgets()
-        }
-        val buckets = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
-        val chanceLabel = state.getAsJsonObject("bucketChances")[bucket]?.asString?.let { " $it%" } ?: ""
-        button("희귀도: $bucket$chanceLabel", x + 16 + half, 142, half) {
-            bucket = buckets[(buckets.indexOf(bucket) + 1) % buckets.size]; dirty = true; rebuildWidgets()
-        }.tooltip = Tooltip.create(Component.literal("등급 확률은 추가 설정에서 편집합니다. 같은 등급 안에서는 상대 가중치로 포켓몬을 고릅니다."))
-        val policyWidth = (w - 24) / 3
-        button("영역 스폰: " + if (state["enabled"].asBoolean) "ON" else "OFF", x + 8, 166, policyWidth) {
-            confirm("전체 영역 스폰 활성 상태를 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("enabled", value = !state["enabled"].asBoolean) }
-        }
-        button("전역 차단: " + if (state["blockDefault"].asBoolean) "ON" else "OFF", x + 12 + policyWidth, 166, policyWidth) {
-            confirm("기본 자연 스폰 전역 차단을 변경할까요? ON이면 영역 안팎의 기본 스폰을 막고 등록 목록만 생성합니다. 영역 스폰이 켜져 있어야 적용됩니다. 미저장 입력은 다시 불러옵니다.") {
-                request("blockDefault", value = !state["blockDefault"].asBoolean)
+        val habitatNames = listOf("육상", "수중", "공중", "수면", "물 바닥", "용암 바닥")
+        row("서식지") { a, y, b ->
+            button(habitatNames.getOrNull(habitats.indexOf(habitat)) ?: habitat, a, y, b) {
+                habitat = habitats[(habitats.indexOf(habitat) + 1) % habitats.size]; dirty = true; rebuildWidgets()
             }
         }
-        button(if (state["blockDefault"].asBoolean) "영역: 전역 우선" else "영역 기본: " + if (state["replace"].asBoolean) "차단" else "허용", x + 16 + policyWidth * 2, 166, policyWidth) {
-            confirm("이 영역의 기본 자연 스폰 정책을 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("replace", value = !state["replace"].asBoolean) }
-        }.active = !state["blockDefault"].asBoolean
-        val bw = (w - 28) / 4
-        button("저장", x + 8, height - 28, bw) { request("save") }
-        button("삭제", x + 12 + bw, height - 28, bw) {
-            if (slot < count) confirm("현재 스폰 항목을 삭제할까요?") { request("delete") }
+        val buckets = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
+        row("희귀도") { a, y, b ->
+            val chance = state.getAsJsonObject("bucketChances")[bucket]?.asString?.let { " $it%" } ?: ""
+            button(bucket + chance, a, y, b) {
+                bucket = buckets[(buckets.indexOf(bucket) + 1) % buckets.size]; dirty = true; rebuildWidgets()
+            }.tooltip = Tooltip.create(Component.literal("등급 확률은 추가 설정에서 편집합니다. 같은 등급 안에서는 상대 가중치로 포켓몬을 고릅니다."))
         }
-        button("새로고침", x + 16 + bw * 2, height - 28, bw) { navigate(region, slot) }
-        button("닫기", x + 20 + bw * 3, height - 28, bw) { onClose() }
+        val blocked = state["blockDefault"].asBoolean
+        row("영역 스폰") { a, y, b ->
+            val enabled = state["enabled"].asBoolean
+            button(if (enabled) "§a활성" else "비활성", a, y, b) {
+                confirm("전체 영역 스폰 활성 상태를 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("enabled", value = !enabled) }
+            }
+        }
+        row("기본 스폰") { a, y, b ->
+            button(if (blocked) "전역 차단" else "영역별 설정", a, y, b) {
+                confirm("기본 자연 스폰 전역 차단을 변경할까요? 켜면 영역 안팎에서 등록 목록만 생성합니다. 영역 스폰이 켜져 있어야 적용됩니다. 미저장 입력은 다시 불러옵니다.") {
+                    request("blockDefault", value = !blocked)
+                }
+            }
+        }
+        row("현재 영역") { a, y, b ->
+            button(if (blocked) "전역 우선" else if (state["replace"].asBoolean) "기본 스폰 차단" else "기본 스폰 허용", a, y, b) {
+                confirm("이 영역의 기본 자연 스폰 정책을 변경할까요? 저장하지 않은 입력은 다시 불러옵니다.") { request("replace", value = !state["replace"].asBoolean) }
+            }.active = !blocked
+        }
+        if (catalog.finish() or detail.finish()) return rebuildWidgets()
+        if (reveal) {
+            reveal = false
+            val oldOffset = catalog.offset
+            catalog.reset()
+            if (slot in start until end) catalog.scroll(-maxOf(0, slot - start - (catalog.bottom - catalog.top) / 44).toDouble())
+            if (catalog.offset != oldOffset) return rebuildWidgets()
+        }
+        val bw = (w - 12) / 4
+        button("§e저장", x, height - 26, bw) { request("save") }.active = region.isNotEmpty()
+        button("삭제", x + bw + 4, height - 26, bw) {
+            confirm("현재 스폰 항목을 삭제할까요?") { request("delete") }
+        }.active = slot < count
+        button("갱신", x + (bw + 4) * 2, height - 26, bw) { navigate(region, slot) }
+        button("닫기", x + (bw + 4) * 3, height - 26, bw) { onClose() }
     }
     override fun onClose() {
         if (dirty) confirm("저장하지 않은 입력을 버리고 닫을까요?") { minecraft!!.setScreen(null) }
@@ -132,7 +184,12 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         if (waiting && ++ticks > 200) { waiting = false; message = "응답 지연. 새로고침으로 저장 여부를 확인하세요." }
     }
     override fun isPauseScreen() = false
-    private inner class OptionsScreen : Screen(Component.literal("스폰 추가 설정")) {
+    private abstract class SettingsScreen(title: Component) : Screen(title), LightEditor {
+        override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            LightTheme.screen(g, width, height)
+        }
+    }
+    private inner class OptionsScreen : SettingsScreen(Component.literal("스폰 추가 설정")) {
         override fun init() {
             fun option(label: String, y: Int, action: () -> Unit) {
                 addRenderableWidget(Button.builder(Component.literal(label)) { action() }.bounds(width / 2 - 110, y, 220, 20).build())
@@ -147,10 +204,10 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         override fun isPauseScreen() = false
         override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             super.render(g, mx, my, delta)
-            g.drawCenteredString(font, title, width / 2, 24, 0xFFFFFF)
+            g.drawCenteredString(font, title, width / 2, 24, LightTheme.TEXT)
         }
     }
-    private inner class DensityScreen : Screen(Component.literal("영역 스폰 밀도·관리")) {
+    private inner class DensityScreen : SettingsScreen(Component.literal("영역 스폰 밀도·관리")) {
         private val distribution = state["distribution"].asJsonObject.deepCopy()
         private val keys = listOf("gridSize", "maxPerGrid", "minDistance", "sameSpeciesDistance")
         private val labels = listOf("격자 크기", "격자 한도", "최소 거리", "동종 거리")
@@ -203,17 +260,17 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             super.render(g, mx, my, delta)
             val left = width / 2 - 130
-            g.drawCenteredString(font, title, width / 2, 16, 0xFFFFFF)
-            g.drawString(font, "추가 한도 (-1: 기본)", left, 35, 0xFFFFFF, false)
-            g.drawString(font, "생성 간격 (초)", left, 57, 0xFFFFFF, false)
+            g.drawCenteredString(font, title, width / 2, 16, LightTheme.TEXT)
+            g.drawString(font, "추가 한도 (-1: 기본)", left, 35, LightTheme.TEXT, false)
+            g.drawString(font, "생성 간격 (초)", left, 57, LightTheme.TEXT, false)
             val status = state["populationStatus"].asString
-            g.drawString(font, font.plainSubstrByWidth(status, 260), left, 142, 0xCCDDFF, false)
-            labels.forEachIndexed { i, label -> g.drawString(font, label, left + 135 * (i % 2), 101 + 22 * (i / 2), 0xFFFFFF, false) }
+            g.drawString(font, font.plainSubstrByWidth(status, 260), left, 142, LightTheme.TEXT_DIM, false)
+            labels.forEachIndexed { i, label -> g.drawString(font, label, left + 135 * (i % 2), 101 + 22 * (i / 2), LightTheme.TEXT, false) }
             if (my in 139..153) g.renderTooltip(font, font.split(Component.literal(status), 260), mx, my)
-            g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
+            g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, LightTheme.BAD, false)
         }
     }
-    private inner class AdvancedScreen(private val odds: Boolean) : Screen(Component.literal(if (odds) "영역 등급 확률 (%)" else "현재 항목의 시간대·날씨")) {
+    private inner class AdvancedScreen(private val odds: Boolean) : SettingsScreen(Component.literal(if (odds) "영역 등급 확률 (%)" else "현재 항목의 시간대·날씨")) {
         private val buckets = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
         private val defaults = listOf("94", "5", "0.5", "0.2", "0.3")
         private val values = buckets.mapIndexed { i, key -> state.getAsJsonObject("bucketChances")[key]?.asString ?: defaults[i] }.toMutableList()
@@ -266,22 +323,22 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         override fun isPauseScreen() = false
         override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             super.render(g, mx, my, delta)
-            g.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF)
+            g.drawCenteredString(font, title, width / 2, 12, LightTheme.TEXT)
             val left = width / 2 - 130
             if (odds) {
-                buckets.forEachIndexed { i, key -> g.drawString(font, "$key %", left, 45 + i * 22, 0xFFFFFF, false) }
+                buckets.forEachIndexed { i, key -> g.drawString(font, "$key %", left, 45 + i * 22, LightTheme.TEXT, false) }
                 val sum = values.mapNotNull { it.toDoubleOrNull() }.sum()
-                g.drawString(font, "합계: $sum% · 등급 내에서는 항목 가중치 적용", left, 181, 0xCCDDFF, false)
+                g.drawString(font, "합계: $sum% · 등급 내에서는 항목 가중치 적용", left, 181, LightTheme.TEXT_DIM, false)
             } else {
-                g.drawString(font, font.plainSubstrByWidth("기존 시간대: ${state["time"].asString}", 260), left, 42, 0xFFFFFF, false)
-                g.drawString(font, "날씨 ID (쉼표 구분 / 빈칸: 제한 없음)", left, 96, 0xFFFFFF, false)
-                g.drawString(font, "clear,rain,thunder,snow,sandstorm,fog", left, 140, 0xCCDDFF, false)
-                g.drawString(font, "다른 조건·제외 조건은 그대로 유지됩니다.", left, 161, 0xCCDDFF, false)
+                g.drawString(font, font.plainSubstrByWidth("기존 시간대: ${state["time"].asString}", 260), left, 42, LightTheme.TEXT, false)
+                g.drawString(font, "날씨 ID (쉼표 구분 / 빈칸: 제한 없음)", left, 96, LightTheme.TEXT, false)
+                g.drawString(font, "clear,rain,thunder,snow,sandstorm,fog", left, 140, LightTheme.TEXT_DIM, false)
+                g.drawString(font, "다른 조건·제외 조건은 그대로 유지됩니다.", left, 161, LightTheme.TEXT_DIM, false)
             }
-            g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, 0xFFAAAA, false)
+            g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, LightTheme.BAD, false)
         }
     }
-    private inner class AirHeightScreen(low: Int, high: Int) : Screen(Component.literal("영역 공중 높이")) {
+    private inner class AirHeightScreen(low: Int, high: Int) : SettingsScreen(Component.literal("영역 공중 높이")) {
         private var lowText = low.toString()
         private var highText = high.toString()
         private var error = ""
@@ -305,24 +362,48 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         override fun isPauseScreen() = false
         override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             super.render(g, mx, my, delta)
-            g.drawCenteredString(font, title, width / 2, 20, 0xFFFFFF)
-            g.drawCenteredString(font, "지면 기준 높이 · 최소 / 최대 (블록)", width / 2, 46, 0xFFFFFF)
-            g.drawCenteredString(font, error, width / 2, 132, 0xFFAAAA)
+            g.drawCenteredString(font, title, width / 2, 20, LightTheme.TEXT)
+            g.drawCenteredString(font, "지면 기준 높이 · 최소 / 최대 (블록)", width / 2, 46, LightTheme.TEXT)
+            g.drawCenteredString(font, error, width / 2, 132, LightTheme.BAD)
         }
     }
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        val pane = when {
+            catalog.contains(mouseX, mouseY) -> catalog
+            detail.contains(mouseX, mouseY) -> detail
+            else -> return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        }
+        if (pane.scroll(scrollY)) rebuildWidgets()
+        return true
+    }
     override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
-        super.renderBackground(g, mx, my, delta)
-        g.fill(x, 4, x + w, height - 4, 0xF0203440.toInt())
+        LightTheme.split(g, width, height, sidebar)
+        labels.forEach { (_, y) ->
+            val hover = mx in detail.x until width - 12 && my in y until y + 18
+            g.fill(detail.x, y, width - 12, y + 18, if (hover) LightTheme.ACCENT_SOFT else LightTheme.ACCENT_PALE)
+            if (hover) LightTheme.accentMark(g, detail.x, y, 18)
+        }
     }
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.render(g, mx, my, delta)
-        fun text(s: String, y: Int) { g.drawString(font, font.plainSubstrByWidth(s, w - 16), x + 8, y, 0xE0F6FF, false) }
-        text(title.string, 12)
-        g.drawCenteredString(font, font.plainSubstrByWidth(state["region"].asString.ifEmpty { "영역을 먼저 생성하세요" }, w - 76), width / 2, 33, 0xFFFFFF)
-        text("항목 ${state["slot"].asInt + 1} / ${state["count"].asInt} · 포켓몬 ID / 속성", 73)
-        text("최소 / 최대 레벨                         상대 가중치", 107)
-        text(message.ifEmpty { "희귀도·가중치는 상대 추첨 기준입니다." }, height - 43)
-        if (my in height - 45..height - 30 && message.isNotEmpty()) g.renderTooltip(font, font.split(Component.literal(message), w - 16), mx, my)
+        val region = state["region"].asString.ifEmpty { "영역 없음" }
+        val count = state["count"].asInt
+        val slot = state["slot"].asInt
+        val x = detail.x
+        g.drawString(font, "영역 스폰  $count", 7, 10, LightTheme.TEXT, false)
+        val short = font.plainSubstrByWidth(region, sidebar - 60)
+        g.drawString(font, short, (sidebar - font.width(short)) / 2, 30, LightTheme.ACCENT_TEXT, false)
+        val header = if (slot == count) "새 항목" else "항목 ${slot + 1} / $count"
+        LightTheme.accentMark(g, x, 10, 10)
+        g.drawString(font, font.plainSubstrByWidth(header + if (dirty) "  · 미저장" else "", width - x - 84),
+            x + 5, 11, if (dirty) 0xFFB76913.toInt() else LightTheme.TEXT, false)
+        labels.forEach { (label, y) -> g.drawString(font, label, x + 5, y + 5, LightTheme.TEXT, false) }
+        catalog.renderBar(g)
+        detail.renderBar(g)
+        val status = message.ifEmpty { "현재 야생 ${state["population"].asInt}마리 · 가중치는 같은 등급 내 상대 비율" }
+        g.drawString(font, font.plainSubstrByWidth(status, detail.width), x, height - 41, LightTheme.TEXT_DIM, false)
+        if (my in height - 45..height - 30 && mx >= x) g.renderTooltip(font, font.split(Component.literal(status), width - 24), mx, my)
+        if (my in 25..43 && mx in 29 until sidebar - 28) g.renderTooltip(font, Component.literal(region), mx, my)
     }
     companion object {
         fun register() {

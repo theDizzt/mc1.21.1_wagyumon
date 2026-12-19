@@ -209,21 +209,9 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         DexDraw.scaled(g, font, DexDraw.bold(name), -6f, 2f, 6f, 0x0E000000)
         // 이름 위: "◭339 · 기본" (회화 도감은 도감 마크, 전국 도감은 #)
         val labelColor = if (row.appendix) 0xFFC9A100.toInt() else 0xFF9AA0A8.toInt()
-        val mainland = row.mark == com.wagyumon.feature.species.HoehwaDex.MARK_A
-        val prefix = if (mainland) "" else row.mark.ifEmpty { "#" }
-        val sub = DexDraw.bold(prefix).copy().append(DexDraw.number(DexData.pad(row.number)))
+        val sub = DexDraw.bold(row.mark.ifEmpty { "#" }).copy().append(DexDraw.number(DexData.pad(row.number)))
             .append(DexDraw.bold(if (known) " · " + formLabel(form) else ""))
-        if (mainland) {
-            for (line in 0 until 7) {
-                val radius = (line + 1) / 2
-                val left = 28 - radius
-                val right = 29 + radius
-                g.fill(left, 12 + line, 29, 13 + line, labelColor)
-                g.fill(right - 1, 12 + line, right, 13 + line, labelColor)
-            }
-            g.fill(24, 19, 33, 20, labelColor)
-        }
-        g.drawString(font, sub, if (mainland) 35 else 24, 12, labelColor, false)
+        g.drawString(font, sub, 24, 12, labelColor, false)
         val status = when (progress) { PokedexEntryProgress.OWNED -> "● 포획"; PokedexEntryProgress.SEEN -> "○ 발견"; else -> "미발견" }
         g.drawString(font, status, leftW() - 20 - font.width(status), 12, 0xFF9AA0A8.toInt(), false)
         DexDraw.fillSplit(g, 14, 24, 18, 48, accent, accent2)

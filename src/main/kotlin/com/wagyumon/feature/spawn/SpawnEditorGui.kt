@@ -205,6 +205,16 @@ object SpawnEditorGui {
             addProperty("weight", entry["weight"]?.asDouble ?: 10.0)
             addProperty("habitat", habitat(entry)); addProperty("bucket", entry["bucket"]?.asString ?: "common")
         }
+        // Keep navigation available even for tables too large for a single view packet.
+        val start = (slot - 64).coerceIn(0, (count - 128).coerceAtLeast(0))
+        val names = com.google.gson.JsonArray()
+        for (i in start until minOf(count, start + 128)) {
+            names.add(entries!![i].asJsonObject["pokemon"]?.asString.orEmpty().substringBefore(' ').take(40))
+        }
+        if (view.toString().length + names.toString().length < 32700) {
+            view.addProperty("start", start)
+            view.add("names", names)
+        }
         check(WagyumonNetwork.send(player, SpawnEditView(view.toString()))) { "스폰 편집 GUI를 지원하는 클라이언트가 필요합니다." }
     }
 }

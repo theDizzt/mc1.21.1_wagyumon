@@ -319,6 +319,7 @@ object RegionSpawnModule : WagyumonModule {
         override fun affectSpawnable(detail: SpawnDetail, spawnablePosition: SpawnablePosition): Boolean {
             val current = snapshot
             if (!current.enabled || detail.type !in SpawnDetail.pokemonTypes) return true
+            if (onCactus(spawnablePosition)) return false
             // Land Pokémon on leaves or walls: refuse the spot (air spawns only start there and fly up, so keep them).
             if (current.excludedGround.excludes(spawnablePosition) &&
                 tableAt(spawnablePosition)?.air?.contains(detail) != true) return false
@@ -330,9 +331,13 @@ object RegionSpawnModule : WagyumonModule {
         }
     }
 
-    /** False for a land entry on excluded ground (leaves, walls…); air entries just start there and fly up. */
+    // Air entries also materialize at the base before flying up. Never start them on damaging cactus.
+    private fun onCactus(position: SpawnablePosition): Boolean =
+        position is com.cobblemon.mod.common.api.spawning.position.GroundedSpawnablePosition &&
+            position.baseBlock.`is`(net.minecraft.world.level.block.Blocks.CACTUS)
+
     private fun groundOk(table: Table, detail: SpawnDetail, position: SpawnablePosition): Boolean =
-        detail in table.air || !snapshot.excludedGround.excludes(position)
+        !onCactus(position) && (detail in table.air || !snapshot.excludedGround.excludes(position))
 
     // Native selection first chooses a position. Re-roll only our configured regional entries there,
     // so a player standing across a region boundary cannot lend their region's odds to this position.
