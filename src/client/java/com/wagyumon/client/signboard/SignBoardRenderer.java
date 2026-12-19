@@ -15,6 +15,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 public final class SignBoardRenderer implements BlockEntityRenderer<SignBoardEntity> {
+    private static final float BOARD_DEPTH = 0.06f;
     private static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath("wagyumon", "textures/signboard/white.png");
     public SignBoardRenderer(BlockEntityRendererProvider.Context context) {}
     @Override public void render(SignBoardEntity entity, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
@@ -43,10 +44,15 @@ public final class SignBoardRenderer implements BlockEntityRenderer<SignBoardEnt
         int illumination = d.getEmissive() ? LightTexture.FULL_BRIGHT : light;
         // The block can override the design's backing board (on/off) and its colour.
         boolean board = switch (entity.board()) { case "on" -> true; case "off" -> false; default -> d.getBoard(); };
+        if (entity.getBlockState().getValue(SignBoardBlock.WALL)) {
+            // Leave a small gap to avoid coincident faces, including on signs without a backing.
+            back = -0.5f + 0.001f + (board ? BOARD_DEPTH : 0f);
+            front = back + d.getDepth();
+        }
         if (board) {
             VertexConsumer solid = buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
             int color = entity.boardColor() >= 0 ? 0xFF000000 | entity.boardColor() : d.getBoardColor();
-            float z0 = back - 0.06f, z1 = back - 0.001f;
+            float z0 = back - BOARD_DEPTH, z1 = back - 0.001f;
             quad(solid, pose, -w/2,0,z1, w/2,0,z1, w/2,h,z1, -w/2,h,z1, 0,0,1,color,light);
             quad(solid, pose, w/2,0,z0, -w/2,0,z0, -w/2,h,z0, w/2,h,z0, 0,0,-1,color,light);
             quad(solid, pose, -w/2,0,z0, -w/2,0,z1, -w/2,h,z1, -w/2,h,z0, -1,0,0,color,light);

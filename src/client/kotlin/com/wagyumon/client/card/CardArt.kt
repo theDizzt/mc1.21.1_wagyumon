@@ -161,6 +161,10 @@ object CardArt {
         return mc.skinManager.getInsecureSkin(profile)
     }
 
+    fun jerseyLabel(number: Int): Component =
+        Component.literal(if (number >= 0) number.toString() else "--")
+            .withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.NUMBER) }
+
     fun bold(text: String): Component =
         Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.BOLD) }
 
@@ -226,12 +230,11 @@ object CardArt {
         if (f.signature != null) f.signature.draw(g, sx, sy, 96, 36, ink, shadow = isLight(ink))
         else if (f.signatureHint) g.drawString(font, "서명 없음", sx + 48 - font.width("서명 없음") / 2, sy + 14, 0xCCFFFFFF.toInt(), true)
 
-        val number = if (f.jersey >= 0) f.jersey.toString() else "--"
         pose.pushPose()
         pose.translate(PAD.toFloat(), H - PAD - 24f, 0f)
         pose.scale(3f, 3f, 1f)
         // 등번호 글꼴 (K리그 베이직, 고해상도라 3배 확대에도 선명)
-        g.drawString(font, Component.literal(number).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.NUMBER) }, 0, 0, -1, true)
+        g.drawString(font, jerseyLabel(f.jersey), 0, 0, -1, true)
         pose.popPose()
         val name = font.plainSubstrByWidth(f.name, 68)
         g.drawString(font, bold(name), W - PAD - font.width(bold(name)), H - PAD - 8, -1, true)

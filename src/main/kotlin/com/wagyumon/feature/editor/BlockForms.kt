@@ -13,6 +13,7 @@ import com.wagyumon.feature.polesign.PoleSignBlock
 import com.wagyumon.feature.polesign.PoleSignBlockEntity
 import com.wagyumon.feature.polesign.PoleSigns
 import com.wagyumon.feature.signboard.SignBoardEntity
+import com.wagyumon.feature.signboard.SignBoardBlock
 import com.wagyumon.feature.signboard.SignBoardLibrary
 import com.wagyumon.feature.statue.StatueBlock
 import com.wagyumon.feature.statue.StatueBlockEntity
@@ -171,6 +172,8 @@ object BlockForms {
                         (if (current.isEmpty() || current in list) list else listOf(current) + list).map { listOf(it, it) })
                 form("signboard", "입체 간판 편집", listOf(
                     FormField("", "이 간판", "header", ""),
+                    FormField("mount", "설치 위치", "choice", if (entity.blockState.getValue(SignBoardBlock.WALL)) "wall" else "center",
+                        listOf(listOf("wall", "벽면 밀착"), listOf("center", "블록 중앙"))),
                     FormField("design", "디자인 (고르면 아래 설정을 불러옴)", "choice", entity.design(), designs, refresh = true),
                     FormField("orientation", "방향", "choice", entity.orientation(), listOf(
                         listOf("auto", "디자인 그대로"), listOf("horizontal", "가로형"), listOf("vertical", "세로형"))),
@@ -427,6 +430,11 @@ object BlockForms {
                         else -> throw Invalid("배경판 색: #RRGGBB 형식으로 입력하거나 비우세요.")
                     }
                 } ?: entity.boardColor()
+                val mount = v["mount"]
+                if (mount != null) {
+                    if (mount !in listOf("wall", "center")) throw Invalid("설치 위치를 고르세요.")
+                    level.setBlockAndUpdate(pos, entity.blockState.setValue(SignBoardBlock.WALL, mount == "wall"))
+                }
                 entity.setOrientation(orientation)
                 entity.setBoard(blockBoard, blockBoardColor)
                 if (design != entity.design()) {

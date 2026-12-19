@@ -98,11 +98,12 @@ public final class StationSignRenderer implements BlockEntityRenderer<StationSig
         Station s = sign.getStations().get(1);
         var extras = sign.getExtraRoutes();
         int count = extras.size() + 1;
-        int r = vertical ? Math.min(30, 84 / count) : 18;
+        // Reserve at least 140 units for the station names on the horizontal sign.
+        int r = vertical ? Math.min(30, 84 / count) : Math.min(18, 80 / count - 2);
         int step = r * 2 + 4;
         for (int i = 0; i < count; i++) {
             var route = i == 0 ? null : extras.get(i - 1);
-            int cx = vertical ? 40 : 29 + step * i;
+            int cx = vertical ? 40 : 11 + r + step * i;
             int cy = vertical ? 10 + r + step * i : 20;
             int color = route == null ? s.getColor() : route.getColor();
             int ink = badgeInk(color);

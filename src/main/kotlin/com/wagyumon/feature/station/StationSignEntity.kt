@@ -16,7 +16,7 @@ data class SignPlacement(val width: Float, val height: Float = 1f, val horizonta
 
 class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationSigns.ENTITY, pos, state) {
     companion object {
-        const val MAX_ROUTES = 4
+        const val MAX_ROUTES = 5
         val defaults = listOf(
             Station("사상", "K000", "Sasang", "沙上", 0x808080),
             Station("부전", "K001", "Bujeon", "釜田", 0x808080),

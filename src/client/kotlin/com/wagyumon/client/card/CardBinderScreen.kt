@@ -126,7 +126,7 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         if (removing) g.drawString(font, "빼낼 카드를 누르세요 (상대 카드첩에서도 빠집니다)", left + 10, top + panelH - 16, 0xFFFF8080.toInt(), false)
     }
 
-    /** 작은 카드: 디자인 배경 + 저지 넘버 + 이름. */
+    /** 작은 카드: 디자인 배경 + 플레이어 스킨 + 저지 넘버 + 이름. */
     private fun mini(g: GuiGraphics, f: CardFriend, x: Int, y: Int, hover: Boolean) {
         val theme = CardArt.theme(f.design)
         g.fill(x + 2, y + 3, x + MINI_W + 2, y + MINI_H + 3, 0x55000000)
@@ -136,16 +136,17 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         g.pose().scale(MINI_W / CardArt.W.toFloat(), MINI_H / CardArt.H.toFloat(), 1f)
         CardArt.background(g, f.design)
         g.pose().popPose()
+        CardArt.player(g, CardArt.skin(f.uuid, f.skin), 0, x + 37f, y + 51f, 22f)
         g.fillGradient(x, y + MINI_H - 16, x + MINI_W, y + MINI_H, theme.bandTop, theme.bandBottom)
         g.fill(x, y + MINI_H - 17, x + MINI_W, y + MINI_H - 16, theme.line)
         g.disableScissor()
 
-        val number = if (f.jersey >= 0) f.jersey.toString() else "--"
+        val label = CardArt.jerseyLabel(f.jersey)
+        val scale = minOf(1.8f, 21f / font.width(label).coerceAtLeast(1))
         g.pose().pushPose()
-        g.pose().translate(x + MINI_W / 2f, y + 18f, 0f)
-        g.pose().scale(2f, 2f, 1f)
-        val label = CardArt.bold(number)
-        g.drawString(font, label, -font.width(label) / 2, 0, -1, true)
+        g.pose().translate(x + 3f, y + 49f - 8f * scale, 180f)
+        g.pose().scale(scale, scale, 1f)
+        g.drawString(font, label, 0, 0, -1, true)
         g.pose().popPose()
         val name = font.plainSubstrByWidth(f.name, MINI_W - 6)
         g.drawString(font, name, x + (MINI_W - font.width(name)) / 2, y + MINI_H - 12, -1, true)

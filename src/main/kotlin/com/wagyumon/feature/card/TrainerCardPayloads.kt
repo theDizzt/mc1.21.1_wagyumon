@@ -277,7 +277,8 @@ data class CardFriendActionPayload(val action: Int, val target: UUID) : CustomPa
     }
 }
 
-data class CardFriend(val uuid: UUID, val name: String, val tag: Int, val jersey: Int, val design: Int, val online: Boolean, val since: Long)
+data class CardFriend(val uuid: UUID, val name: String, val tag: Int, val jersey: Int, val design: Int,
+                      val online: Boolean, val since: Long, val skin: String = "")
 data class CardFriendRequest(val uuid: UUID, val name: String)
 
 /** 서버 → 클라: 카드첩 (교환한 카드 = 친구 목록, 받은 교환 신청). */
@@ -295,6 +296,7 @@ data class CardFriendListPayload(val friends: List<CardFriend>, val incoming: Li
                 }
                 b.writeVarInt(v.incoming.size)
                 v.incoming.forEach { b.writeUUID(it.uuid); b.writeUtf(it.name, 64) }
+                v.friends.forEach { b.writeUtf(it.skin, CardRelation.MAX_SKIN) }
             }
             override fun decode(b: RegistryFriendlyByteBuf): CardFriendListPayload {
                 val count = b.readVarInt(); require(count in 0..CardRelation.MAX_FRIENDS)
@@ -302,7 +304,9 @@ data class CardFriendListPayload(val friends: List<CardFriend>, val incoming: Li
                     CardFriend(b.readUUID(), b.readUtf(64), b.readVarInt(), b.readVarInt() - 1, b.readVarInt(), b.readBoolean(), b.readLong())
                 }
                 val requests = b.readVarInt(); require(requests in 0..64)
-                return CardFriendListPayload(friends, List(requests) { CardFriendRequest(b.readUUID(), b.readUtf(64)) })
+                val incoming = List(requests) { CardFriendRequest(b.readUUID(), b.readUtf(64)) }
+                val cards = if (b.isReadable) friends.map { it.copy(skin = b.readUtf(CardRelation.MAX_SKIN)) } else friends
+                return CardFriendListPayload(cards, incoming)
             }
         }
     }

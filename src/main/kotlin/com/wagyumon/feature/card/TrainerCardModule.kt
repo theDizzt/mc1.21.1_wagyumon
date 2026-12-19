@@ -235,7 +235,8 @@ object TrainerCardModule : WagyumonModule {
                 val data = if (online != null) PlayerDataStore[online] else PlayerDataStore[uuid]
                 val nick = NicknameRegistry.get(uuid)
                 CardFriend(uuid, (nick?.name?.takeIf { it.isNotEmpty() } ?: online?.gameProfile?.name ?: data.lastKnownName).take(64),
-                    nick?.tag ?: 0, jersey(data), design(data), online != null, since)
+                    nick?.tag ?: 0, jersey(data), design(data), online != null, since,
+                    (online?.let(::skinOf) ?: data.flags[SKIN_KEY]).orEmpty().takeIf { it.length <= CardRelation.MAX_SKIN }.orEmpty())
             } finally {
                 if (online == null) PlayerDataStore.flush(uuid, evict = true)
             }
