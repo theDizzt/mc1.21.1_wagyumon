@@ -69,6 +69,7 @@ object TownMapArtwork {
         val explicit = region.properties.get("mapType")?.takeIf { it.isJsonPrimitive }?.asString
         if (explicit != null) return when (explicit) {
             "town", "city" -> MapKind.TOWN
+            "harbor" -> MapKind.HARBOR
             "mountain" -> MapKind.MOUNTAIN
             "forest" -> MapKind.FOREST
             "route", "wild" -> MapKind.ROUTE
@@ -144,8 +145,22 @@ object TownMapArtwork {
             drawn(map, regions).sortedBy { it.priority }.forEach { region ->
                 val kind = kind(region)
                 val color = Color(if (kind == MapKind.TOWN) townColor(region) else kind.color)
-                region.shapes.forEach { shape ->
-                    val p = path(map, corners(shape), canvas.width.toDouble(), canvas.height.toDouble())
+                val paths = region.shapes.map { path(map, corners(it), canvas.width.toDouble(), canvas.height.toDouble()) }
+                if (kind == MapKind.HARBOR || kind == MapKind.SEA) {
+                    val areas = parts(region, kind, paths)
+                    g.color = Color(0xF1D49A)
+                    g.fill(areas.land)
+                    g.color = Color(OCEAN)
+                    g.fill(areas.water)
+                    val saved = g.clip
+                    g.clip(areas.water)
+                    val b = areas.water.bounds.intersection(java.awt.Rectangle(0, 0, canvas.width, canvas.height))
+                    g.color = Color(WAVE)
+                    for (y in b.y until b.y + b.height step 12)
+                        for (x in b.x until b.x + b.width step 24) g.fillRect(x + y % 17, y, 8, 2)
+                    g.clip = saved
+                    if (kind == MapKind.HARBOR) piers(g, areas.water, region)
+                } else paths.forEach { p ->
                     g.color = color; g.fill(p); g.color = color.darker(); g.draw(p)
                 }
             }
@@ -177,7 +192,7 @@ object TownMapArtwork {
         val whole = Area().apply { paths.forEach { add(Area(it)) } }
         if (kind == MapKind.SEA) return Parts(Area(), whole)
         val half = region.properties.get("mapWaterHalf")?.takeIf { it.isJsonPrimitive }?.asString
-            ?: return Parts(whole, Area())
+            ?: if (kind == MapKind.HARBOR) "south" else return Parts(whole, Area())
         val b = whole.bounds2D
         val rect = when (half) {
             "north" -> Rectangle2D.Double(b.x, b.y, b.width, b.height / 2)
@@ -267,7 +282,7 @@ object TownMapArtwork {
                 low.setRGB(x, y, color or 0xFF000000.toInt())
             }
             g.clip = land
-            val order = listOf(MapKind.ISLAND, MapKind.ROUTE, MapKind.BEACH, MapKind.LANDMARK, MapKind.FOREST, MapKind.MOUNTAIN, MapKind.TOWN)
+            val order = listOf(MapKind.ISLAND, MapKind.ROUTE, MapKind.BEACH, MapKind.HARBOR, MapKind.LANDMARK, MapKind.FOREST, MapKind.MOUNTAIN, MapKind.TOWN)
             shown.filter { kinds.getValue(it) in order }
                 .sortedWith(compareBy({ it.priority }, { order.indexOf(kinds.getValue(it)) }))
                 .forEach { region -> terrain(g, kinds.getValue(region), parts.getValue(region).land, townColor(region)) }
@@ -281,6 +296,12 @@ object TownMapArtwork {
         try {
             out.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
             out.drawImage(low, 0, 0, canvas.width, canvas.height, null)
+            shown.filter { kinds[it] == MapKind.HARBOR }.forEach { region ->
+                val waterArea = Area(parts.getValue(region).water)
+                waterArea.subtract(land)
+                waterArea.transform(java.awt.geom.AffineTransform.getScaleInstance(CELL.toDouble(), CELL.toDouble()))
+                piers(out, waterArea, region)
+            }
             // Faint tile grid, like the reference town maps.
             out.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.12f)
             out.color = Color.WHITE
@@ -385,6 +406,34 @@ object TownMapArtwork {
         g.clip = saved
     }
 
+    /** Draw timber jetties from the shore, clipped to this zone's water. */
+    private fun piers(parent: Graphics2D, water: Area, region: RegionDefinition) {
+        if (water.isEmpty) return
+        val b = water.bounds2D
+        val g = parent.create() as Graphics2D
+        try {
+            g.clip(water)
+            g.translate(b.centerX, b.centerY)
+            val direction = region.properties.get("mapWaterHalf")?.asString
+            val side = direction == "west" || direction == "east"
+            g.rotate(when (direction) {
+                "north" -> Math.PI
+                "west" -> Math.PI / 2
+                "east" -> -Math.PI / 2
+                else -> 0.0
+            })
+            g.scale((if (side) b.height else b.width) / 32, (if (side) b.width else b.height) / 16)
+            for (x in listOf(-9, 6)) {
+                g.color = Color(0x785237)
+                g.fillRect(x - 1, -8, 5, 12)
+                g.fillRect(x - 3, 2, 9, 4)
+                g.color = Color(0xFFD492)
+                g.fillRect(x, -8, 3, 12)
+                g.fillRect(x - 2, 3, 7, 2)
+            }
+        } finally { g.dispose() }
+    }
+
     private fun terrain(g: Graphics2D, kind: MapKind, p: Area, town: Int = 0xEDE3BF) {
         if (p.isEmpty) return
         fun rimmed(rim: Int, fill: Int, width: Float = 1f) {
@@ -402,6 +451,7 @@ object TownMapArtwork {
             // 마을은 분위기 색 (townColor)
             MapKind.TOWN -> rimmed(rimOf(town), town)
             MapKind.LANDMARK -> rimmed(0x78C24A, 0xA6DD72)
+            MapKind.HARBOR -> rimmed(0x99714D, 0xF1D49A)
             MapKind.SEA -> Unit
         }
     }

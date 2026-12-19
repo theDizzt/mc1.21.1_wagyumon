@@ -24,7 +24,7 @@ object MapForms {
     private class Invalid(message: String) : Exception(message)
 
     private val MAP_TYPES = listOf(
-        listOf("", "자동 (이름으로 판단)"), listOf("town", "마을·도시"), listOf("route", "도로·와일드 존"),
+        listOf("", "자동 (이름으로 판단)"), listOf("town", "마을·도시"), listOf("harbor", "항구"), listOf("route", "도로·와일드 존"),
         listOf("gate", "도로 게이트 (장소 아님)"), listOf("sea", "수로·바다 (전체 물)"), listOf("island", "섬"),
         listOf("forest", "숲"), listOf("mountain", "산"), listOf("beach", "해변"), listOf("landmark", "기타"))
     private val WATER_HALF = listOf(
@@ -346,14 +346,21 @@ object MapForms {
     }
 
     /** Markers dragged on the town map (shown 0~1 positions), saved into townMap.places. */
-    fun moveMarkers(player: ServerPlayer, moves: List<Triple<String, Double, Double>>): String {
+    fun saveMapEdits(player: ServerPlayer, moves: List<Triple<String, Double, Double>>, terrain: Map<String, String>): String {
         require(admin(player)) { "관리자만 편집할 수 있습니다." }
-        require(moves.size in 1..256) { "옮긴 마커가 없습니다." }
+        require(moves.size <= 256 && terrain.size <= 256 && (moves.isNotEmpty() || terrain.isNotEmpty()))
         val written = moves.map { (id, x, y) ->
             require(id.matches(Regex("[a-z0-9_./-]{1,64}")) && x in 0.0..1.0 && y in 0.0..1.0) { "마커 위치가 올바르지 않습니다." }
             Triple(id, TownMapModule.toWritten(x, y), TownMapModule.placeOf(id)?.name.orEmpty())
         }
         RegionEditor.write(player.gameProfile.name) { json ->
+            terrain.forEach { (id, kind) ->
+                require(TownMapModule.placeOf(id) != null && com.wagyumon.feature.townmap.MapKind.of(kind) != null)
+                val region = json.getAsJsonArray("regions").first { it.asJsonObject.get("id").asString == id }.asJsonObject
+                val props = region.getAsJsonObject("properties") ?: JsonObject().also { region.add("properties", it) }
+                props.addProperty("mapType", kind)
+            }
+            if (written.isEmpty()) return@write
             val map = json.getAsJsonObject("townMap") ?: JsonObject().also { json.add("townMap", it) }
             val places = map.getAsJsonArray("places") ?: JsonArray().also { map.add("places", it) }
             for ((id, position, shownName) in written) {
@@ -366,6 +373,6 @@ object MapForms {
                 entry.addProperty("x", position.first); entry.addProperty("y", position.second)
             }
         }
-        return "마커 ${written.size}개 위치를 저장했습니다."
+        return "마커 ${written.size}개, 지형 ${terrain.size}개를 저장했습니다."
     }
 }

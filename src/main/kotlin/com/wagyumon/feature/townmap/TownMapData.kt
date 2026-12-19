@@ -15,7 +15,7 @@ enum class MapKind(val id: String, val label: String, val color: Int) {
     TOWN("town", "마을·도시", 0x4C74E0), MOUNTAIN("mountain", "산", 0xA86B3C),
     FOREST("forest", "숲", 0x3E9A3E), ROUTE("route", "도로·와일드 존", 0xF3CF5B),
     BEACH("beach", "해변", 0xF6EBC4), SEA("sea", "수로·바다", 0x4FA6DA),
-    ISLAND("island", "섬", 0x8FD35C), LANDMARK("landmark", "기타", 0xB596DE);
+    ISLAND("island", "섬", 0x8FD35C), HARBOR("harbor", "항구", 0x268DA3), LANDMARK("landmark", "기타", 0xB596DE);
     companion object {
         fun of(id: String): MapKind? = entries.firstOrNull { it.id == id }
         /** Same keyword rules the region classifier uses when `mapType` is not given. */
@@ -63,7 +63,7 @@ data class TownMapConfig(
 data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visited: Set<String>,
                           val imageSize: Int, val imageWidth: Int, val imageHeight: Int, val hash: String,
                           val flyTargets: Set<String> = emptySet(), val flyReason: String = "",
-                          val flyLocks: Map<String, String> = emptyMap()) : CustomPacketPayload {
+                          val flyLocks: Map<String, String> = emptyMap(), val editing: Boolean = false) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
         val TYPE = WagyumonNetwork.type<TownMapPayload>("town_map")
@@ -83,7 +83,7 @@ data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visite
                 val reason = buf.readUtf(512)
                 val lockCount = buf.readVarInt(); require(lockCount in 0..256)
                 val locks = buildMap { repeat(lockCount) { put(buf.readUtf(64), buf.readUtf(512)) } }
-                return TownMapPayload(token, config, visited, size, width, height, hash, targets, reason, locks)
+                return TownMapPayload(token, config, visited, size, width, height, hash, targets, reason, locks, buf.isReadable && buf.readBoolean())
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapPayload) {
                 buf.writeUUID(value.token); buf.writeUtf(gson.toJson(value.config), 262144)
@@ -91,6 +91,7 @@ data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visite
                 buf.writeVarInt(value.imageSize); buf.writeVarInt(value.imageWidth); buf.writeVarInt(value.imageHeight); buf.writeUtf(value.hash, 64)
                 buf.writeVarInt(value.flyTargets.size); value.flyTargets.forEach { buf.writeUtf(it, 64) }; buf.writeUtf(value.flyReason, 512)
                 buf.writeVarInt(value.flyLocks.size); value.flyLocks.forEach { (id, reason) -> buf.writeUtf(id, 64); buf.writeUtf(reason, 512) }
+                if (value.editing) buf.writeBoolean(true)
             }
         }
     }
@@ -114,7 +115,8 @@ data class TownMapChunk(val token: UUID, val offset: Int, val bytes: ByteArray) 
 
 /** Admin → server from the town map's edit mode: `move` saves dragged markers, `region`/`settings` open the edit forms. */
 data class TownMapEditRequest(val action: String, val region: String = "",
-                              val moves: List<Triple<String, Double, Double>> = emptyList()) : CustomPacketPayload {
+                              val moves: List<Triple<String, Double, Double>> = emptyList(),
+                              val terrain: Map<String, String> = emptyMap()) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
         val TYPE = WagyumonNetwork.type<TownMapEditRequest>("town_map_edit")
@@ -122,13 +124,25 @@ data class TownMapEditRequest(val action: String, val region: String = "",
             override fun decode(buf: RegistryFriendlyByteBuf): TownMapEditRequest {
                 val action = buf.readUtf(16); val region = buf.readUtf(64)
                 val count = buf.readVarInt(); require(count in 0..256)
-                return TownMapEditRequest(action, region, List(count) { Triple(buf.readUtf(64), buf.readDouble(), buf.readDouble()) })
+                val moves = List(count) { Triple(buf.readUtf(64), buf.readDouble(), buf.readDouble()) }
+                val terrain = mutableMapOf<String, String>()
+                if (action == "paint") {
+                    val size = buf.readVarInt()
+                    require(size in 1..256)
+                    repeat(size) { terrain[buf.readUtf(64)] = buf.readUtf(16) }
+                }
+                return TownMapEditRequest(action, region, moves, terrain)
             }
             override fun encode(buf: RegistryFriendlyByteBuf, value: TownMapEditRequest) {
                 require(value.moves.size <= 256)
                 buf.writeUtf(value.action, 16); buf.writeUtf(value.region, 64)
                 buf.writeVarInt(value.moves.size)
                 value.moves.forEach { (id, x, y) -> buf.writeUtf(id, 64); buf.writeDouble(x); buf.writeDouble(y) }
+                if (value.action == "paint") {
+                    require(value.terrain.size in 1..256)
+                    buf.writeVarInt(value.terrain.size)
+                    value.terrain.forEach { (id, kind) -> buf.writeUtf(id, 64); buf.writeUtf(kind, 16) }
+                }
             }
         }
     }

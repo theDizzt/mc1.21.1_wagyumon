@@ -161,10 +161,13 @@ object TownMapModule : WagyumonModule {
         if (player.isSpectator || !player.createCommandSourceStack().hasPermission(2)) return
         val forms = com.wagyumon.feature.editor.MapForms
         when (request.action) {
-            "move" -> {
-                val message = try { forms.moveMarkers(player, request.moves) } catch (e: Exception) { "마커 저장 실패: ${e.message}" }
+            "move", "paint" -> {
+                val message = try { forms.saveMapEdits(player, request.moves, request.terrain) } catch (e: Exception) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("지도 저장 실패: ${e.message}"), false)
+                    return
+                }
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(message), false)
-                open(player, force = true)
+                open(player, force = true, editing = true)
             }
             "region" -> forms.openRegion(player, request.region)
             "settings" -> forms.openTownMap(player)
@@ -196,7 +199,7 @@ object TownMapModule : WagyumonModule {
         return rx to rz
     }
 
-    internal fun open(player: ServerPlayer, force: Boolean = false): Int {
+    internal fun open(player: ServerPlayer, force: Boolean = false, editing: Boolean = false): Int {
         if (!ModuleManager.isEnabled(this)) { Messages.error(player.createCommandSourceStack(), "타운맵이 꺼져 있습니다."); return 0 }
         if ((source != RegionModule.townMapConfig() || regionRevision != RegionModule.revision) && !reload()) return 0
         val tick = player.serverLevel().server.tickCount
@@ -206,7 +209,7 @@ object TownMapModule : WagyumonModule {
         val visited = config.places.map { it.region }.filter { PlayerDataStore[player].flags["townmap.visited.$it"] == "true" }.toSet()
         val token = UUID.randomUUID()
         val flyTargets = TownMapFlight.open(player, token, config)
-        if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player), TownMapFlight.badgeLocks(player, config)))) {
+        if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player), TownMapFlight.badgeLocks(player, config), editing))) {
             Messages.error(player.createCommandSourceStack(), "타운맵을 표시하려면 클라이언트도 업데이트하세요."); return 0
         }
         if (image.isNotEmpty()) pending[player.uuid] = Transfer(token)
@@ -227,6 +230,9 @@ object TownMapModule : WagyumonModule {
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
         root.then(Commands.literal("townmap").executes { open(it.source.playerOrException) }
             .then(Commands.literal("edit").requires { it.hasPermission(2) }.executes {
+                open(it.source.playerOrException, force = true, editing = true)
+            })
+            .then(Commands.literal("settings").requires { it.hasPermission(2) }.executes {
                 if (com.wagyumon.feature.editor.MapForms.openTownMap(it.source.playerOrException)) 1 else 0
             })
             .then(Commands.literal("reload").requires { it.hasPermission(2) }.executes {

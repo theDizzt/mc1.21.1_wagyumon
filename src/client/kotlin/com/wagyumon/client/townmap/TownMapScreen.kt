@@ -16,6 +16,7 @@ import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import org.lwjgl.glfw.GLFW
 import kotlin.math.roundToInt
 
 private const val LABEL_SCALE = 0.8f
@@ -49,13 +50,18 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private val contentH get() = mapHeight * zoom
     /** 관리자 편집: 마커를 끌어 옮긴 위치(아직 저장 전)까지 반영한 장소 목록. */
     private var places = data.config.places
-    private var editing = resumeEditing.also { resumeEditing = false }
+    private var editing = data.editing
     private val moved = linkedSetOf<String>()
     private var draggingMarker = -1
-    private val admin get() = minecraft?.player?.hasPermissions(2) == true
+    private val admin get() = minecraft?.player?.let { it.hasPermissions(2) && !it.isSpectator } == true
+    private data class Change(val index: Int, val before: MapPlace, val after: MapPlace)
+    private val undo = ArrayDeque<Change>()
+    private val redo = ArrayDeque<Change>()
+    private var dragStart: MapPlace? = null
     private val pageCount get() = ((places.size + rows - 1) / rows).coerceAtLeast(1)
 
     override fun init() {
+        if (!admin) editing = false
         val margin = 14
         val panelW = (width * 0.3f).toInt().coerceIn(130, 190)
         panelX = width - margin - panelW
@@ -93,6 +99,31 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         addRenderableWidget(DexButton(width - margin - 22, listBottom + 6, 22, 14, "▶", { accent }) { page++; rebuildWidgets() }).active = page < pageCount - 1
 
         val place = places.getOrNull(selected)
+        if (editing) {
+            addRenderableWidget(DexButton(14, height - 39, 86, 16, "지형 선택", { accent }, filled = true) {
+                val index = selected
+                val target = places.getOrNull(index) ?: return@DexButton
+                val options = MapKind.entries.map { com.wagyumon.client.editor.Option(it.id, it.label) }
+                minecraft?.setScreen(com.wagyumon.client.editor.OptionPickerScreen(this,
+                    Component.literal("${nameOf(target)} · 지형 선택"), options, target.kind) { kind ->
+                    val original = data.config.places[index]
+                    moveTo(target.copy(kind = kind, color = if (kind == original.kind) original.color else ""))
+                })
+            }).active = place != null
+            val w = (panelW - 6) / 3
+            fun tool(i: Int, name: String, enabled: Boolean, hint: String, action: () -> Unit) {
+                addRenderableWidget(DexButton(panelX + i * (w + 3), height - 30, w, 18, name, { accent }, onPress = action)).also {
+                    it.active = enabled
+                    it.setTooltip(Tooltip.create(Component.literal(hint)))
+                }
+            }
+            tool(0, "취소", undo.isNotEmpty(), "한 단계 되돌리기 (Ctrl+Z)") { history(false) }
+            tool(1, "다시", redo.isNotEmpty(), "다시 실행 (Ctrl+Y)") { history(true) }
+            tool(2, "복원", place?.region in moved, "선택한 존의 지형과 위치를 편집 전으로 복원") {
+                moveTo(data.config.places[selected])
+            }
+            return
+        }
         val reason = flyReason(place)
         addRenderableWidget(DexButton(panelX, height - 30, panelW, 18, if (flying) "이동 중…" else "공중날기", { accent }, filled = true) {
             val target = place ?: return@DexButton
@@ -121,25 +152,30 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         }
         val w = (panelW - 9) / 4
         addRenderableWidget(DexButton(panelX, y, w, 14, "저장${if (moved.isEmpty()) "" else " ${moved.size}"}", { accent }, filled = moved.isNotEmpty()) {
-            val moves = places.filter { it.region in moved }.map { Triple(it.region, it.x, it.y) }
-            if (moves.isNotEmpty() && WagyumonClientNetwork.send(TownMapEditRequest("move", moves = moves))) {
-                moved.clear(); resumeEditing = true // the server re-opens the map with the saved markers
-            }
+            val moves = places.filterIndexed { i, p ->
+                val old = data.config.places[i]
+                p.x != old.x || p.y != old.y
+            }.map { Triple(it.region, it.x, it.y) }
+            val terrain = places.filterIndexed { i, p -> p.kind != data.config.places[i].kind }.associate { it.region to it.kind }
+            WagyumonClientNetwork.send(TownMapEditRequest(if (terrain.isEmpty()) "move" else "paint", moves = moves, terrain = terrain))
         }).also {
             it.active = moved.isNotEmpty()
-            it.setTooltip(Tooltip.create(Component.literal("옮긴 마커 위치를 region.json에 저장하고 지도를 다시 엽니다.")))
+            it.setTooltip(Tooltip.create(Component.literal("지형과 마커 위치를 region.json에 저장하고 지도를 다시 엽니다.")))
         }
         addRenderableWidget(DexButton(panelX + (w + 3), y, w, 14, "영역", { accent }) {
             places.getOrNull(selected)?.let { WagyumonClientNetwork.send(TownMapEditRequest("region", it.region)) }
         }).also {
-            it.active = selected in places.indices
+            it.active = selected in places.indices && moved.isEmpty()
             it.setTooltip(Tooltip.create(Component.literal("고른 장소의 영역 편집 (이름·지도 종류·바다·마커·공중날기·서식지)")))
         }
         addRenderableWidget(DexButton(panelX + (w + 3) * 2, y, w, 14, "지도", { accent }) {
             WagyumonClientNetwork.send(TownMapEditRequest("settings"))
-        }).setTooltip(Tooltip.create(Component.literal("지도 제목·범위·다시 그리기·PNG 내보내기")))
+        }).also {
+            it.active = moved.isEmpty()
+            it.setTooltip(Tooltip.create(Component.literal("지도 제목·범위·다시 그리기·PNG 내보내기")))
+        }
         addRenderableWidget(DexButton(panelX + (w + 3) * 3, y, w, 14, "끝", { accent }) {
-            if (moved.isEmpty()) { editing = false; rebuildWidgets() }
+            if (moved.isEmpty()) { editing = false; undo.clear(); redo.clear(); rebuildWidgets() }
             else discardMoves { editing = false; rebuildWidgets() }
         })
     }
@@ -147,8 +183,8 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private fun discardMoves(then: () -> Unit) {
         minecraft?.setScreen(ConfirmScreen({ yes ->
             minecraft?.setScreen(this)
-            if (yes) { places = data.config.places; moved.clear(); labels = mapLabels(); then() }
-        }, Component.literal("타운맵 편집"), Component.literal("저장하지 않은 마커 이동 ${moved.size}개를 버릴까요?")))
+            if (yes) { places = data.config.places; moved.clear(); undo.clear(); redo.clear(); labels = mapLabels(); then() }
+        }, Component.literal("타운맵 편집"), Component.literal("저장하지 않은 변경 ${moved.size}개를 버릴까요?")))
     }
 
     private fun flyReason(place: MapPlace?): String = when {
@@ -199,7 +235,8 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
 
         // 제목: 위에 "타운맵 · 방문 n/m", 강조 막대 + 큰 이름
         val visitedCount = places.count(::visited)
-        g.drawString(font, DexDraw.bold("타운맵 · 방문 $visitedCount/${places.size}"), 24, 12, LightTheme.TEXT_FAINT, false)
+        val heading = if (editing) "타운맵 편집 · 변경 ${moved.size}개" else "타운맵 · 방문 $visitedCount/${places.size}"
+        g.drawString(font, DexDraw.bold(heading), 24, 12, LightTheme.TEXT_FAINT, false)
         g.fill(14, 24, 18, 44, accent)
         DexDraw.scaled(g, font, DexDraw.big(font.plainSubstrByWidth(title.string, ((panelX - 40) / 2.2f).toInt())), 24f, 25f, 2.2f, 0xFF111111.toInt())
 
@@ -210,7 +247,12 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         val zx = left + mapWidth - 46 - font.width(zoomText) - 6
         DexDraw.roundRect(g, zx, top + 4, font.width(zoomText) + 8, 14, 0xE6FFFFFF.toInt(), 3f)
         g.drawString(font, zoomText, zx + 4, top + 7, LightTheme.TEXT_DIM, false)
-        renderLegend(g)
+        if (editing) {
+            val label = places.getOrNull(selected)?.let { kindOf(it).label } ?: "장소 선택"
+            g.drawString(font, font.plainSubstrByWidth(label, panelX - 115), 105, height - 35, LightTheme.TEXT, false)
+            g.drawString(font, font.plainSubstrByWidth("저장하면 존 경계에 맞춰 다시 그립니다.", panelX - 24),
+                14, height - 18, LightTheme.TEXT_DIM, false)
+        } else renderLegend(g)
         hover = renderList(g, mouseX, mouseY) ?: hover
         renderInfo(g)
 
@@ -366,6 +408,17 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(nameOf(place), right - panelX - 6)), panelX + 6, infoTop + 8, LightTheme.TEXT, false)
             g.drawString(font, "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}", panelX + 6, infoTop + 20, LightTheme.TEXT_DIM, false)
         }
+        if (editing) {
+            val c = data.config
+            if (place != null) {
+                val x = c.minX + place.x * (c.maxX - c.minX)
+                val z = c.minZ + place.y * (c.maxZ - c.minZ)
+                g.drawString(font, "X ${x.roundToInt()}   Z ${z.roundToInt()}", panelX, infoTop + 33, LightTheme.ACCENT_TEXT, false)
+            }
+            g.drawString(font, "우클릭 배치 · 방향키 이동", panelX, infoTop + 45, LightTheme.TEXT_DIM, false)
+            if (moved.isNotEmpty()) g.drawString(font, "저장 후 영역·지도 설정 가능", panelX, infoTop + 55, LightTheme.TEXT_FAINT, false)
+            return
+        }
         // 공중날기 안내 / 결과
         val message = flightMessage.ifEmpty { flyReason(place).takeIf { place != null }.orEmpty() }
         if (message.isNotEmpty()) {
@@ -405,10 +458,10 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
 
     /** 이 축척에서 이름을 보일 종류: 마을·섬은 조금만 확대해도, 나머지는 크게 확대했을 때. */
     private fun namesShown(kind: MapKind): Boolean = when (kind) {
-        MapKind.TOWN, MapKind.ISLAND -> zoom >= TOWN_NAME_ZOOM
+        MapKind.TOWN, MapKind.ISLAND, MapKind.HARBOR -> zoom >= TOWN_NAME_ZOOM
         else -> zoom >= DETAIL_NAME_ZOOM
     }
-    private val labelRank = listOf(MapKind.TOWN, MapKind.ISLAND, MapKind.LANDMARK, MapKind.MOUNTAIN, MapKind.FOREST,
+    private val labelRank = listOf(MapKind.TOWN, MapKind.ISLAND, MapKind.HARBOR, MapKind.LANDMARK, MapKind.MOUNTAIN, MapKind.FOREST,
         MapKind.ROUTE, MapKind.BEACH, MapKind.SEA)
 
     /**
@@ -500,6 +553,10 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (super.mouseClicked(mouseX, mouseY, button)) return true
+        if (editing && button == 1 && draggingMarker < 0 && selected in places.indices && overMap(mouseX, mouseY)) {
+            moveTo(position(places[selected], mouseX, mouseY))
+            return true
+        }
         if (button != 0) return false
         // 목록 줄
         if (mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listTop + rows * ROW_H) {
@@ -528,13 +585,55 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         rebuildWidgets()
     }
 
+    private fun position(place: MapPlace, mx: Double, my: Double) = place.copy(
+        x = ((mx - left + panX) / (contentW - 1).coerceAtLeast(1f)).coerceIn(0.0, 1.0),
+        y = ((my - top + panY) / (contentH - 1).coerceAtLeast(1f)).coerceIn(0.0, 1.0))
+
+    private fun applyPosition(index: Int, target: MapPlace) {
+        places = places.toMutableList().also { it[index] = target }
+        if (target == data.config.places[index]) moved.remove(target.region) else moved.add(target.region)
+        select(index)
+    }
+
+    private fun moveTo(target: MapPlace, before: MapPlace = places[selected]) {
+        if (target == before) return
+        if (undo.size >= 100) undo.removeFirst()
+        undo.addLast(Change(selected, before, target))
+        redo.clear()
+        applyPosition(selected, target)
+    }
+
+    private fun history(forward: Boolean) {
+        val change = (if (forward) redo else undo).removeLastOrNull() ?: return
+        (if (forward) undo else redo).addLast(change)
+        applyPosition(change.index, if (forward) change.after else change.before)
+    }
+
+    override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
+        if (editing && draggingMarker < 0) {
+            if (hasControlDown() && (keyCode == GLFW.GLFW_KEY_Z || keyCode == GLFW.GLFW_KEY_Y)) {
+                history(keyCode == GLFW.GLFW_KEY_Y || hasShiftDown())
+                return true
+            }
+            val p = places.getOrNull(selected)
+            if (p != null && keyCode in GLFW.GLFW_KEY_RIGHT..GLFW.GLFW_KEY_UP) {
+                val c = data.config
+                val step = if (hasShiftDown()) 10.0 else 1.0
+                val dx = when (keyCode) { GLFW.GLFW_KEY_LEFT -> -step; GLFW.GLFW_KEY_RIGHT -> step; else -> 0.0 }
+                val dz = when (keyCode) { GLFW.GLFW_KEY_UP -> -step; GLFW.GLFW_KEY_DOWN -> step; else -> 0.0 }
+                moveTo(p.copy(x = (p.x + dx / (c.maxX - c.minX)).coerceIn(0.0, 1.0),
+                    y = (p.y + dz / (c.maxZ - c.minZ)).coerceIn(0.0, 1.0)))
+                return true
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers)
+    }
+
     override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
         if (draggingMarker in places.indices && button == 0) {
             val place = places[draggingMarker]
-            val x = ((mouseX - left + panX) / (contentW - 1)).coerceIn(0.0, 1.0)
-            val y = ((mouseY - top + panY) / (contentH - 1)).coerceIn(0.0, 1.0)
-            places = places.toMutableList().also { it[draggingMarker] = place.copy(x = x, y = y) }
-            if (moved.add(place.region)) rebuildWidgets()
+            if (dragStart == null) dragStart = place
+            places = places.toMutableList().also { it[draggingMarker] = position(place, mouseX, mouseY) }
             labels = mapLabels()
             return true
         }
@@ -548,7 +647,12 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     }
 
     override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
-        if (draggingMarker >= 0 && button == 0) { draggingMarker = -1; return true }
+        if (draggingMarker >= 0 && button == 0) {
+            dragStart?.let { moveTo(places[draggingMarker], it) }
+            dragStart = null
+            draggingMarker = -1
+            return true
+        }
         if (dragging && button == 0) { dragging = false; return true }
         return super.mouseReleased(mouseX, mouseY, button)
     }
@@ -566,8 +670,6 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
 
     private companion object {
         const val ROW_H = 18
-        /** 저장 후 서버가 다시 보내는 지도도 편집 모드로 연다. */
-        var resumeEditing = false
         const val MAX_ZOOM = 4f
         const val ZOOM_STEP = 1.25f
         /** 이 배율부터 마을·섬 이름 표시 */
