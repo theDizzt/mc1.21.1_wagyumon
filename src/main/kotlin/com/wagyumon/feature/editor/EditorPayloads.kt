@@ -1,5 +1,6 @@
 package com.wagyumon.feature.editor
 
+import com.wagyumon.compat.cobblemon.CaptureRecord
 import com.wagyumon.core.network.WagyumonNetwork
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
@@ -251,6 +252,7 @@ data class EditorDetailPayload(
     val options: SpecOptions?,
     val message: String,
     val success: Boolean,
+    val capture: CaptureRecord = CaptureRecord(pokemon),
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -263,7 +265,7 @@ data class EditorDetailPayload(
                 val found = buf.readBoolean()
                 val spec = if (found) PokemonSpec.read(buf) else null
                 val options = if (found) SpecOptions.read(buf) else null
-                return EditorDetailPayload(target, pokemon, spec, options, buf.readUtf(1024), buf.readBoolean())
+                return EditorDetailPayload(target, pokemon, spec, options, buf.readUtf(1024), buf.readBoolean(), CaptureRecord.readFields(buf, pokemon))
             }
 
             override fun encode(buf: RegistryFriendlyByteBuf, value: EditorDetailPayload) {
@@ -277,24 +279,31 @@ data class EditorDetailPayload(
                 }
                 buf.writeUtf(value.message, 1024)
                 buf.writeBoolean(value.success)
+                value.capture.writeFields(buf)
             }
         }
     }
 }
 
-data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: PokemonSpec) : CustomPacketPayload {
+data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: PokemonSpec, val capture: CaptureRecord? = null) : CustomPacketPayload {
     override fun type() = TYPE
 
     companion object {
         val TYPE: CustomPacketPayload.Type<EditorApplyPayload> = WagyumonNetwork.type("editor_apply")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, EditorApplyPayload> {
-            override fun decode(buf: RegistryFriendlyByteBuf) =
-                EditorApplyPayload(buf.readUUID(), buf.readUUID(), PokemonSpec.read(buf))
+            override fun decode(buf: RegistryFriendlyByteBuf): EditorApplyPayload {
+                val target = buf.readUUID()
+                val pokemon = buf.readUUID()
+                val spec = PokemonSpec.read(buf)
+                return EditorApplyPayload(target, pokemon, spec, if (buf.readBoolean()) CaptureRecord.readFields(buf, pokemon) else null)
+            }
 
             override fun encode(buf: RegistryFriendlyByteBuf, value: EditorApplyPayload) {
                 buf.writeUUID(value.target)
                 buf.writeUUID(value.pokemon)
                 value.spec.write(buf)
+                buf.writeBoolean(value.capture != null)
+                value.capture?.writeFields(buf)
             }
         }
     }

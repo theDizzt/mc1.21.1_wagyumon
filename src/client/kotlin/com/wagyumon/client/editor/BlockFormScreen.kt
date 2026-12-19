@@ -1,6 +1,7 @@
 package com.wagyumon.client.editor
 
-import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
+import net.minecraft.client.gui.screens.ConfirmScreen
+import net.minecraft.client.gui.components.Tooltip
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.editor.BlockForm
 import com.wagyumon.feature.editor.BlockFormPayload
@@ -33,7 +34,11 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
     private var refreshPending = false
     private var left = 0; private var top = 0; private var w = 0; private var h = 0
     private var viewTop = 0; private var viewBottom = 0
-    private class Label(val text: String, val x: Int, val y: Int, val width: Int, val header: Boolean)
+    private class Label(val text: String, val x: Int, val y: Int, val width: Int, val header: Boolean, val field: FormField? = null)
+    private var side = 0
+    private var selectedSection: Int? = null
+    private val sections = mutableListOf<Pair<Button, Int>>()
+    private lateinit var undo: Button
     private val labels = mutableListOf<Label>()
     /** Widgets of the scrolling list with their unscrolled y. */
     private val scrolled = mutableListOf<Pair<AbstractWidget, Int>>()
@@ -47,31 +52,44 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
     fun accept(next: BlockForm) {
         val keep = same(next)
         form = next; waiting = false; reset()
-        if (!keep) scroll = 0
+        if (!keep) { scroll = 0; selectedSection = null }
         rebuildWidgets()
     }
     private fun changed() = form.fields.any { it.type != "header" && values[it.key] != it.value }
 
     override fun init() {
-        labels.clear(); scrolled.clear()
-        w = minOf(width - 16, 560).coerceAtLeast(240)
+        labels.clear(); scrolled.clear(); sections.clear(); dragging = false
+        w = minOf(width - 16, 690).coerceAtLeast(240)
         h = minOf(height - 16, 420).coerceAtLeast(180)
         left = (width - w) / 2; top = (height - h) / 2
-        viewTop = top + 22; viewBottom = top + h - 42
-        val columns = if (w >= 420) 2 else 1
+        viewTop = top + 29; viewBottom = top + h - 48
+        val fields = if (form.fields.firstOrNull()?.type != "header" && form.fields.any { it.type == "header" })
+            listOf(FormField("", "기본 설정", "header", "")) + form.fields else form.fields
+        val groups = fields.count { it.type == "header" }
+        side = if (groups >= 2) (w / 4).coerceIn(80, 142) else 0
+        val columns = if (w - side >= 420) 2 else 1
         val gap = 10
-        val cellW = (w - 24 - gap * (columns - 1)) / columns
+        val cellW = (w - side - 24 - gap * (columns - 1)) / columns
         var y = 0; var column = 0
-        form.fields.forEach { field ->
+        fields.forEach { field ->
             if (field.type == "header") {
                 if (column != 0) { column = 0; y += ROW }
-                labels += Label(field.label, left + 8, y + 4, w - 24, true)
+                labels += Label(field.label, left + side + 8, y + 4, w - side - 24, true)
+                if (side > 0) {
+                    val target = y
+                    val step = minOf(24, (viewBottom - viewTop) / groups)
+                    val name = field.label.substringBefore(" (").substringBefore(" ·")
+                    val jump = addRenderableWidget(Button.builder(Component.literal(name)) { scrollTo(target, target) }
+                        .bounds(left + 4, viewTop + sections.size * step, side - 10, step - 2).build())
+                    jump.setTooltip(Tooltip.create(Component.literal(field.label)))
+                    sections += jump to target
+                }
                 y += HEADER_ROW
                 return@forEach
             }
-            val x = left + 8 + column * (cellW + gap)
-            labels += Label(field.label, x, y, cellW, false)
-            widget(field, x, y + 10, cellW)
+            val x = left + side + 8 + column * (cellW + gap)
+            labels += Label(field.label, x, y, cellW, false, field)
+            widget(field, x, y + 13, cellW)
             if (++column == columns) { column = 0; y += ROW }
         }
         if (column != 0) y += ROW
@@ -86,19 +104,26 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 .also { it.active = active && !waiting; bx += width + 4 }
         form.actions.forEach { (id, label) -> button(label, font.width(label) + 14) { send(id) } }
         bx = left + w - 8 - (56 * 3 + 8)
-        button("되돌리기", 56, changed()) { reset(); rebuildWidgets() }
-        button("§a저장", 56) { send("") }.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Ctrl+S")))
+        undo = button("되돌리기", 56, changed()) { reset(); rebuildWidgets() }
+        button("§e저장", 56) { send("") }.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Ctrl+S")))
         button("닫기", 56) { onClose() }
     }
 
     /** Moves the list widgets to the scroll position; ones not fully inside the view are hidden. */
     private fun place() {
+        val current = sections.firstOrNull { it.second == selectedSection } ?: sections.lastOrNull { it.second <= scroll + 3 }
+        sections.forEach { entry ->
+            val button = entry.first
+            val name = button.message.string.removePrefix("§e")
+            button.message = Component.literal(if (entry === current) "§e$name" else name)
+        }
         scrolled.forEach { (widget, baseY) ->
+            widget.active = !waiting
             widget.y = viewTop + baseY - scroll
             widget.visible = widget.y >= viewTop && widget.y + widget.height <= viewBottom
         }
     }
-    private fun scrollTo(value: Int) { scroll = value.coerceIn(0, maxScroll); place() }
+    private fun scrollTo(value: Int, section: Int? = null) { selectedSection = section; scroll = value.coerceIn(0, maxScroll); place() }
 
     private fun <T : AbstractWidget> listed(widget: T, baseY: Int): T {
         addRenderableWidget(widget); scrolled += widget to baseY; return widget
@@ -154,7 +179,7 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 })
                 box.value = current
                 if (field.hint.isNotEmpty()) box.setHint(Component.literal("§7" + field.hint))
-                box.setResponder { values[field.key] = it }
+                box.setResponder { values[field.key] = it; undo.active = !waiting && changed() }
                 if (field.type == "number") box.setFilter { it.isEmpty() || it.matches(Regex("-?[0-9]*\\.?[0-9]*")) }
                 listed(box, y)
             }
@@ -179,13 +204,13 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
         super.setFocused(listener)
         val entry = scrolled.firstOrNull { it.first === listener } ?: return
         val y = viewTop + entry.second - scroll
-        if (y < viewTop + 10) scrollTo(entry.second - 10)
+        if (y < viewTop + 13) scrollTo(entry.second - 13)
         else if (y + 18 > viewBottom) scrollTo(entry.second + 18 - (viewBottom - viewTop))
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
         if (maxScroll > 0 && mouseX >= left && mouseX <= left + w && mouseY >= viewTop && mouseY <= viewBottom && verticalAmount != 0.0) {
-            scrollTo(scroll - (verticalAmount * 24).toInt()); return true
+            scrollTo(scroll - (verticalAmount * ROW).toInt()); return true
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
     }
@@ -225,23 +250,65 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
         return super.keyPressed(keyCode, scanCode, modifiers)
     }
 
+    override fun onClose() {
+        if (waiting) return
+        if (!changed()) return super.onClose()
+        minecraft?.setScreen(ConfirmScreen({ discard ->
+            minecraft?.setScreen(if (discard) null else this)
+        }, Component.literal(form.title), Component.literal("저장하지 않은 변경을 버리고 닫을까요?")))
+    }
+
     override fun isPauseScreen() = false
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.renderBackground(g, mouseX, mouseY, partialTick)
-        EditorTheme.frame(g, left - 4, top - 4, left + w + 4, top + h + 4)
-        EditorTheme.inset(g, left + 2, viewTop - 3, left + w - 2, viewBottom + 2)
+        LightTheme.screen(g, width, height)
+        g.fill(left, top, left + w, top + h, -1)
+        g.fill(left, top + 23, left + w, top + 24, LightTheme.DIVIDER)
+        g.fill(left, viewBottom + 3, left + w, top + h, LightTheme.PANEL)
+        if (side > 0) g.fill(left, viewTop - 4, left + side, viewBottom + 2, LightTheme.PANEL)
+        g.enableScissor(left + side, viewTop, left + w, viewBottom)
+        for (label in labels) {
+            val y = viewTop + label.y - scroll
+            if (y + ROW < viewTop || y >= viewBottom) continue
+            val hover = mouseX in label.x until label.x + label.width && mouseY in y until y + 32
+            if (label.header || hover) {
+                g.fill(label.x, y - 2, label.x + label.width, y + if (label.header) 13 else 32,
+                    if (label.header) LightTheme.ACCENT_SOFT else LightTheme.ACCENT_PALE)
+            }
+        }
+        g.disableScissor()
     }
+
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawString(font, font.plainSubstrByWidth("${form.title} · ${form.x}, ${form.y}, ${form.z}", w - 16), left + 8, top + 5, 0xFFFFFF, false)
-        g.enableScissor(left, viewTop, left + w, viewBottom)
+        LightTheme.accentMark(g, left + 6, top + 6, 11)
+        g.drawString(font, font.plainSubstrByWidth("${form.title} · ${form.x}, ${form.y}, ${form.z}", w - 20), left + 13, top + 7, LightTheme.TEXT, false)
+        var tooltip: String? = null
+        g.enableScissor(left + side, viewTop, left + w, viewBottom)
         labels.forEach { label ->
             val y = viewTop + label.y - scroll
             if (y + 10 < viewTop || y > viewBottom) return@forEach
-            if (label.header) {
-                g.drawString(font, font.plainSubstrByWidth(label.text, label.width), label.x, y, 0xFFF3B0, false)
-                g.fill(label.x, y + 11, label.x + label.width, y + 12, LightTheme.ACCENT)
-            } else g.drawString(font, font.plainSubstrByWidth(label.text, label.width), label.x, y, 0xEFFFFF)
+            val field = label.field
+            val value = field?.let { values[it.key] }
+            val colorField = field?.key?.contains("color", ignoreCase = true) == true && field.type == "text"
+            val room = label.width - if (colorField) 24 else 10
+            val modified = field != null && value != field.value
+            val ink = when {
+                modified -> 0xFFB76913.toInt()
+                label.header -> LightTheme.ACCENT_TEXT
+                else -> LightTheme.TEXT
+            }
+            if (modified || label.header) g.fill(label.x, y, label.x + 2, y + 10, ink)
+            g.drawString(font, font.plainSubstrByWidth(label.text, room), label.x + 5, y + 1, ink, false)
+            if (colorField) {
+                val hex = value.orEmpty().trim().removePrefix("#")
+                val rgb = if (hex.length == 6) hex.toIntOrNull(16) else null
+                val right = label.x + label.width
+                g.fill(right - 16, y, right, y + 10, if (rgb == null && hex.isNotEmpty()) LightTheme.BAD else LightTheme.TEXT_FAINT)
+                g.fill(right - 15, y + 1, right - 1, y + 9, rgb?.or(0xFF000000.toInt()) ?: LightTheme.PANEL)
+            }
+            if (mouseX in label.x until label.x + label.width && mouseY in y until y + 11 && mouseY in viewTop until viewBottom) {
+                tooltip = listOfNotNull(label.text, field?.hint?.takeIf { it.isNotEmpty() }).joinToString("\n")
+            }
         }
         g.disableScissor()
         if (maxScroll > 0) {
@@ -251,22 +318,25 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
             g.fill(barX, viewTop, barX + 4, viewBottom, LightTheme.TRACK)
             g.fill(barX, thumbY, barX + 4, thumbY + thumb, if (dragging) LightTheme.ACCENT_TEXT else LightTheme.ACCENT)
             // Fade hints that more fields are above/below.
-            if (scroll > 0) g.fillGradient(left + 2, viewTop, left + w - 12, viewTop + 6, 0x18000000, 0x00000000)
-            if (scroll < maxScroll) g.fillGradient(left + 2, viewBottom - 6, left + w - 12, viewBottom, 0x00000000, 0x18000000)
+            if (scroll > 0) g.fillGradient(left + side + 2, viewTop, left + w - 12, viewTop + 6, 0x18000000, 0x00000000)
+            if (scroll < maxScroll) g.fillGradient(left + side + 2, viewBottom - 6, left + w - 12, viewBottom, 0x00000000, 0x18000000)
         }
-        val status = when {
-            waiting -> "§7저장 중..."
-            changed() -> "§6● 저장하지 않은 변경"
-            form.message.isNotEmpty() -> (if (form.ok) "§a" else "§c") + form.message
-            maxScroll > 0 -> "§7휠·스크롤바로 아래 항목을 볼 수 있습니다."
-            else -> ""
+        val (status, color) = when {
+            waiting -> "저장 중…" to LightTheme.TEXT_DIM
+            !form.ok && form.message.isNotEmpty() -> form.message to LightTheme.BAD
+            changed() -> "미저장 변경 · Ctrl+S로 저장" to 0xFFB76913.toInt()
+            form.message.isNotEmpty() -> form.message to LightTheme.GOOD
+            maxScroll > 0 -> "휠 또는 스크롤바로 이동 · Ctrl+S로 저장" to LightTheme.TEXT_DIM
+            else -> "Ctrl+S로 저장" to LightTheme.TEXT_DIM
         }
-        g.drawString(font, font.plainSubstrByWidth(status, w - 16), left + 8, top + h - 36, 0xFFFFFF)
+        g.drawString(font, font.plainSubstrByWidth(status, w - 16), left + 8, top + h - 39, color, false)
+        if (mouseY in top + h - 42 until top + h - 26 && mouseX in left until left + w) tooltip = status
+        tooltip?.let { g.renderTooltip(font, font.split(Component.literal(it), minOf(260, w - 24)), mouseX, mouseY) }
     }
 
     companion object {
-        private const val ROW = 34
-        private const val HEADER_ROW = 18
+        private const val ROW = 38
+        private const val HEADER_ROW = 23
         fun register() {
             WagyumonClientNetwork.receive(BlockFormPayload.TYPE) { payload, client ->
                 if (client.player == null) return@receive

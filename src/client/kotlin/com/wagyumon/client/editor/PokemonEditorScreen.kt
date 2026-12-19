@@ -1,5 +1,6 @@
 package com.wagyumon.client.editor
 
+import com.wagyumon.compat.cobblemon.CaptureRecord
 import com.cobblemon.mod.common.api.pokemon.Natures
 import com.cobblemon.mod.common.api.pokemon.stats.Stat
 import com.cobblemon.mod.common.api.pokemon.stats.Stats
@@ -37,6 +38,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private var spec: PokemonSpec? = null
     private var options: SpecOptions? = null
     private var draft: Draft? = null
+    private lateinit var capture: CaptureRecord
     private var tab = 0
     private var status = "편집할 포켓몬을 고르세요."
     private var statusOk = true
@@ -77,9 +79,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             clearSelection(payload.message)
         } else {
             spec = newSpec
+            capture = payload.capture
             options = payload.options
             // 실패했을 때는 관리자가 입력하던 값을 지우지 않는다.
-            if (payload.success || draft == null) draft = Draft(newSpec)
+            if (payload.success || draft == null) draft = Draft(newSpec, capture)
             status = payload.message.ifEmpty { "불러왔습니다." }
             statusOk = payload.success
         }
@@ -234,7 +237,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
         addRenderableWidget(LightTheme.button(x, bottom, 70, 18, "적용", filled = true) { applyDraft() })
         addRenderableWidget(LightTheme.button(x + 74, bottom, 70, 18, "되돌리기") {
-            spec?.let { draft = Draft(it) }
+            spec?.let { draft = Draft(it, capture) }
             status = "서버 값으로 되돌렸습니다."
             statusOk = true
             rebuildWidgets()
@@ -379,6 +382,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             }
         }
         line("어버이") { y -> textBox(fieldX, y, minOf(160, fieldW), d.originalTrainer, 32, "접속 중인 플레이어 이름 또는 임의 이름") { d.originalTrainer = it } }
+        section("포획 기록 · 한국 시간")
+        line("잡은 장소") { y -> textBox(fieldX, y, fieldW, d.record.place, 128, "장소 이름") { d.record = d.record.copy(place = it) } }
+        line("잡은 날짜") { y -> textBox(fieldX, y, minOf(140, fieldW), d.record.date, 10, "YYYY-MM-DD") { d.record = d.record.copy(date = it) } }
+        line("잡은 시간") { y -> textBox(fieldX, y, minOf(100, fieldW), d.record.time, 5, "HH:mm") { d.record = d.record.copy(time = it) } }
     }
 
     // ------------------------------------------------------------------ 위젯 도우미
@@ -444,9 +451,15 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             statusOk = false
             return
         }
+        val edit = d.record.takeIf { it != capture }
+        edit?.error()?.let {
+            status = it
+            statusOk = false
+            return
+        }
         status = "적용하는 중..."
         statusOk = true
-        WagyumonClientNetwork.send(EditorApplyPayload(data.target, selected ?: return, next))
+        WagyumonClientNetwork.send(EditorApplyPayload(data.target, selected ?: return, next, edit))
     }
 
     // ------------------------------------------------------------------ 그리기·입력
@@ -472,7 +485,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             }
             if (d != null && tab == 0) renderStats(graphics, s, d)
             if (d != null && tab == 1) renderMoves(graphics, d)
-            if (d != null && d.toSpec(s.species) != s) {
+            if (d != null && (d.toSpec(s.species) != s || d.record != capture)) {
                 val x = rightX + 150
                 graphics.drawString(font, font.plainSubstrByWidth("● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFE08A1E.toInt(), false)
             }
@@ -605,7 +618,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     }
 
     /** 화면에서 고치는 중인 값. 숫자 칸은 입력 중 빈 칸을 허용하려고 문자열로 들고 있다. */
-    private class Draft(spec: PokemonSpec) {
+    private class Draft(spec: PokemonSpec, var record: CaptureRecord) {
         var form = spec.form
         var level = spec.level.toString()
         val ivs = spec.ivs.map { it.toString() }.toTypedArray()

@@ -25,6 +25,7 @@ public abstract class SummaryInfoNumberMixin {
         var record = com.wagyumon.client.party.CaptureDisplay.get(pokemon.getUuid());
         var font = net.minecraft.client.Minecraft.getInstance().font;
         String date = record.getDate().isEmpty() ? "포획" : record.getDate();
+        if (!record.getTime().isEmpty()) date += " " + record.getTime();
         String place = record.getPlace().isEmpty() ? "기록 없음" : record.getPlace();
         int limit = Math.max(24, args.<Integer>get(2) - font.width(date) - 10);
         if (font.width(place) > limit) place = font.plainSubstrByWidth(place, limit - font.width("…")) + "…";

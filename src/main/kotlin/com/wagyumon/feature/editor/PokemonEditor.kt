@@ -1,5 +1,6 @@
 package com.wagyumon.feature.editor
 
+import com.wagyumon.compat.cobblemon.CaptureRecord
 import com.cobblemon.mod.common.Cobblemon
 import com.cobblemon.mod.common.api.Priority
 import com.cobblemon.mod.common.api.abilities.Abilities
@@ -105,7 +106,7 @@ object PokemonEditor {
         } else if (!com.wagyumon.feature.species.HoehwaDex.allows(pokemon.species.resourceIdentifier)) {
             EditorDetailPayload(targetId, pokemonId, null, null, "회화 본토·비경 도감에 없는 포켓몬은 조회할 수 없습니다.", false)
         } else {
-            EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message, success)
+            EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message, success, CaptureRecord.of(pokemon))
         }
         WagyumonNetwork.send(admin, payload)
     }
@@ -164,13 +165,18 @@ object PokemonEditor {
             sendDetail(admin, payload.target, payload.pokemon, "", false)
             return
         }
-        val errors = validate(pokemon, payload.spec)
+        val errors = validate(pokemon, payload.spec) + listOfNotNull(payload.capture?.error())
         if (errors.isNotEmpty()) {
             sendDetail(admin, payload.target, payload.pokemon, "수정하지 않았습니다: " + errors.joinToString(" / "), false)
             return
         }
         val before = specOf(pokemon)
-        val changed = apply(pokemon, before, payload.spec)
+        val changed = apply(pokemon, before, payload.spec).toMutableList()
+        payload.capture?.takeIf { it != CaptureRecord.of(pokemon) }?.let { record ->
+            record.save(pokemon)
+            WagyumonNetwork.send(target, record)
+            changed += "포획 기록"
+        }
         if (changed.isEmpty()) {
             sendDetail(admin, payload.target, payload.pokemon, "바뀐 값이 없습니다.", true)
             return
@@ -178,7 +184,7 @@ object PokemonEditor {
         Wagyumon.LOGGER.info(
             "[편집기] {} → {} 의 {} ({}) 수정: {}",
             admin.gameProfile.name, target.gameProfile.name, before.species, pokemon.uuid,
-            changed.joinToString(", ") { field -> "$field ${describe(before, field)} → ${describe(specOf(pokemon), field)}" },
+            changed.joinToString(", ") { field -> if (field == "포획 기록") field else "$field ${describe(before, field)} → ${describe(specOf(pokemon), field)}" },
         )
         sendDetail(admin, payload.target, payload.pokemon, "적용했습니다: " + changed.joinToString(", "), true)
         open(admin, target) // 목록의 이름·레벨 갱신
