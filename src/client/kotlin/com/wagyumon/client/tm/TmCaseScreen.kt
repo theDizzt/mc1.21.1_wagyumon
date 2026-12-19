@@ -1,142 +1,328 @@
 package com.wagyumon.client.tm
 
+import com.cobblemon.mod.common.client.CobblemonClient
 import com.wagyumon.client.editor.Option
 import com.wagyumon.client.editor.OptionPickerScreen
+import com.wagyumon.client.pokedex.DexButton
+import com.wagyumon.client.pokedex.DexDraw
+import com.wagyumon.client.pokedex.DexModels
 import com.wagyumon.feature.tm.*
 import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 
-class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술머신 케이스")) {
+class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술머신 도감")) {
     private var query = ""
     private var type = ""
-    private var ownedOnly = true
-    private var page = 0
+    private val filters = listOf("전체", "보유", "미보유")
+    private var filter = 0
     private var selected = view.selected
     private var waiting = false
     private var ticks = 0
     private var message = view.message
-    private var left = 0; private var top = 0; private var w = 0; private var h = 0
-    private var pageLabel = ""
     private val partyMode get() = view.mode == "case_party"
-    private val labels = mutableListOf<Triple<String, Int, Int>>()
+    private var catalog = emptyList<TmDefinition>()
+    private var shown = emptyList<TmDefinition>()
+    private var scroll = 0
+    private var cell = 0
+    private var rows = 0
+    private val maxScroll get() = ((shown.size + 4) / 5 - rows).coerceAtLeast(0)
+    private val split get() = (width * .55f).toInt()
+    private val gridX get() = (split - cell * 5) / 2
+    private val gridY get() = 46 + (height - 90 - rows * cell) / 2
+    private val trackX get() = gridX + 5 * cell + 3
+    private val thumbHeight get() = maxOf(8, cell * rows * rows / (maxScroll + rows))
+    private var dragOffset: Double? = null
+    private val current get() = shown.firstOrNull { it.number == selected }
+    private fun color(d: TmDefinition?) = (TmCatalog.types[d?.type] ?: 0x657397) or 0xFF000000.toInt()
+    private val accent get() = DexDraw.darken(color(current), .31f)
+    private val ink = 0xFF292F40.toInt()
+    private fun saved(n: Int) = view.caseCounts[n] ?: 0
+    private fun carried(n: Int) = view.inventoryCounts[n] ?: 0
+    private fun owned(n: Int) = saved(n) + carried(n) > 0
+    private var party = emptyList<com.cobblemon.mod.common.pokemon.Pokemon>()
+    private var reasons = emptyList<String>()
+    private var hover: String? = null
+    private val actions = mutableListOf<Pair<DexButton, () -> Boolean>>()
 
-    private fun definitions(): List<TmDefinition> {
-        val byNumber = view.machines.associateBy { it.number }
-        return (byNumber.keys + view.caseCounts.keys + view.inventoryCounts.keys).sorted().map {
-            byNumber[it] ?: TmDefinition(number = it, name = "미등록 기술머신", move = "", type = "normal")
+    private fun select(n: Int) {
+        selected = n
+        val move = current?.move.orEmpty()
+        reasons = party.map { p ->
+            if (partyMode) view.party.find { it.uuid == p.uuid.toString() }?.reason ?: "파티 정보 확인 필요"
+            else when {
+                p.moveSet.getMoves().any { it.name == move } || p.allAccessibleMoves.any { it.name == move } -> "이미 배웠거나 기억 가능한 기술"
+                p.form.moves.tmLearnableMoves().none { it.name == move } -> "배울 수 없음"
+                else -> ""
+            }
         }
+        actions.forEach { (button, enabled) -> button.active = !waiting && enabled() }
     }
-    private fun filtered() = definitions().filter { d ->
-        (!ownedOnly || (view.caseCounts[d.number] ?: 0) > 0 || (view.inventoryCounts[d.number] ?: 0) > 0) &&
-            (type.isEmpty() || d.type == type) &&
-            (query.isBlank() || d.label().contains(query.trim(), true) || d.move.contains(query.trim(), true))
+
+    private fun refresh(reset: Boolean) {
+        val term = query.trim()
+        shown = catalog.filter { d ->
+            (partyMode && d.number == view.selected) || (!partyMode &&
+                (filter == 0 || owned(d.number) == (filter == 1)) &&
+                (type.isEmpty() || type == d.type) &&
+                (d.label().contains(term, true) || d.move.contains(term, true)))
+        }
+        if (reset) scroll = 0
+        scroll = scroll.coerceIn(0, maxScroll)
+        select(if (!reset && current != null) selected else shown.getOrNull(scroll * 5)?.number ?: 0)
     }
-    private fun button(text: String, x: Int, y: Int, width: Int, action: () -> Unit): Button =
-        addRenderableWidget(Button.builder(Component.literal(text)) { action() }.bounds(x, y, width, 20).build()).also { it.active = !waiting }
+
+    private fun button(label: String, x: Int, y: Int, w: Int, filled: Boolean = false, run: () -> Unit) =
+        addRenderableWidget(DexButton(x, y, w, 16, label, { accent }, filled, onPress = run)).also { it.active = !waiting }
 
     override fun init() {
-        w = minOf(600, width - 12); h = minOf(390, height - 12)
-        left = (width - w) / 2; top = (height - h) / 2
-        labels.clear()
-        if (partyMode) { initParty(); return }
-        val search = addRenderableWidget(EditBox(font, left + 10, top + 29, w - 166, 18, Component.literal("번호·이름 검색")))
-        search.setMaxLength(64); search.value = query; search.setEditable(!waiting)
-        search.setHint(Component.literal("번호·이름·기술 ID")); search.setResponder { query = it }
-        button("검색", left + w - 152, top + 28, 44) { page = 0; rebuildWidgets() }
-        button(if (type.isEmpty()) "모든 타입" else Component.translatable("cobblemon.type.$type").string, left + w - 104, top + 28, 94) {
+        dragOffset = null
+        actions.clear()
+        val byNumber = view.machines.associateBy { it.number }
+        catalog = (byNumber.keys + view.caseCounts.keys + view.inventoryCounts.keys).sorted().map {
+            byNumber[it] ?: TmDefinition(number = it, name = "미등록 기술머신", move = "", type = "normal",
+                category = "미등록", power = "-", accuracy = "-", pp = 0)
+        }
+        party = CobblemonClient.storage.party.filterNotNull().take(6)
+        val available = height - 90
+        val maxCell = ((split - 20) / 5).coerceIn(24, 62)
+        rows = maxOf(3, (available.toFloat() / maxCell + .5f).toInt())
+        cell = minOf(maxCell, available / rows).coerceAtLeast(1)
+        refresh(false)
+        button("닫기", width - 43, 5, 37) { onClose() }
+        if (partyMode) {
+            view.party.take(6).forEachIndexed { i, p ->
+                val b = button(p.name, 10, 46 + i * ((height - 95) / 6), split - 20) {
+                    request(TmRequest("case_learn", number = selected, token = view.token, pokemon = p.uuid))
+                }
+                b.active = !waiting && p.reason.isEmpty()
+                b.setTooltip(Tooltip.create(Component.literal(p.name + " · " + p.reason.ifEmpty { "배우기" })))
+            }
+            button("케이스로 돌아가기", 10, height - 41, split - 20) { send("case_refresh") }
+            return
+        }
+        val search = addRenderableWidget(EditBox(font, 10, 24, split - 118, 14, Component.literal("기술 검색")))
+        search.setMaxLength(64)
+        search.value = query
+        search.setEditable(!waiting)
+        search.setHint(Component.literal("번호·이름 검색"))
+        search.setResponder { query = it; refresh(true) }
+        val ownership = button(filters[filter], split - 103, 23, 40) {
+            filter = (filter + 1) % filters.size
+            refresh(true)
+        }
+        ownership.setTooltip(Tooltip.create(Component.literal("전체 → 보유 → 미보유")))
+        filterButton = ownership
+        button(if (type.isEmpty()) "모든 타입" else typeName(type), split - 59, 23, 52) {
             minecraft?.setScreen(OptionPickerScreen(this, Component.literal("타입 필터"),
-                listOf(Option("", "모든 타입")) + TmCatalog.types.keys.map { Option(it, Component.translatable("cobblemon.type.$it").string) }, type) {
-                type = it; page = 0
+                listOf(Option("", "모든 타입")) + TmCatalog.types.keys.map { Option(it, typeName(it)) }, type) {
+                type = it
+                refresh(true)
             })
         }
-        val list = filtered()
-        val rows = ((h - 180) / 22).coerceAtLeast(1)
-        val pages = ((list.size + rows - 1) / rows).coerceAtLeast(1)
-        page = page.coerceIn(0, pages - 1); pageLabel = "${page + 1}/$pages"
-        button("<", left + 10, top + 52, 28) { page--; rebuildWidgets() }.active = page > 0 && !waiting
-        button(">", left + 42, top + 52, 28) { page++; rebuildWidgets() }.active = page < pages - 1 && !waiting
-        labels += Triple(pageLabel, left + 76, top + 58)
-        button(if (ownedOnly) "보유한 CD만" else "전체 목록", left + w - 130, top + 52, 120) {
-            ownedOnly = !ownedOnly; page = 0; rebuildWidgets()
+        val bw = (split - 24) / 4
+        fun transfer(label: String, i: Int, action: String, amount: Int, enabled: () -> Boolean) {
+            val b = button(label, 8 + i * (bw + 3), height - 40, bw) { send(action, amount) }
+            actions.add(b to enabled)
         }
-        if (selected == 0 && list.isNotEmpty()) selected = list.first().number
-        list.drop(page * rows).take(rows).forEachIndexed { i, d ->
-            val count = view.caseCounts[d.number] ?: 0
-            val inventory = view.inventoryCounts[d.number] ?: 0
-            val suffix = "  $count / $inventory"
-            val text = (if (selected == d.number) "§e" else "") + font.plainSubstrByWidth(d.label(), w - 38 - font.width(suffix)) + suffix
-            button(text, left + 10, top + 78 + i * 22, w - 20) { selected = d.number; rebuildWidgets() }
-                .setTooltip(Tooltip.create(Component.literal("${d.label()}\n케이스: $count / 인벤토리: $inventory\n${d.description}")))
-        }
-        if (list.isEmpty()) labels += Triple("보유한 CD가 없습니다. 전체 목록을 확인하세요.", left + 14, top + 82)
-        val saved = view.caseCounts[selected] ?: 0
-        val carried = view.inventoryCounts[selected] ?: 0
-        val known = view.machines.any { it.number == selected }
-        val summary = definitions().firstOrNull { it.number == selected }?.label() ?: "기술머신을 선택하세요."
-        labels += Triple("$summary · 케이스 $saved / 인벤토리 $carried", left + 10, top + h - 96)
-        val bw = (w - 32) / 4
-        fun actionButton(label: String, column: Int, row: Int, action: String, amount: Int = 1): Button =
-            button(label, left + 10 + column * (bw + 4), top + h - 82 + row * 26, bw) {
-                request(TmRequest(action, number = selected, token = view.token, amount = amount))
-            }
-        actionButton("넣기 1", 0, 0, "case_deposit").active = !waiting && known && carried > 0 && saved < 9999
-        actionButton("넣기 64", 1, 0, "case_deposit", 64).active = !waiting && known && carried >= 64 && saved <= 9935
-        actionButton("꺼내기 1", 2, 0, "case_withdraw").active = !waiting && saved > 0
-        actionButton("꺼내기 64", 3, 0, "case_withdraw", 64).active = !waiting && saved >= 64
-        actionButton("배우기", 0, 1, "case_use").active = !waiting && known && saved > 0
-        actionButton("모두 보관", 1, 1, "case_deposit_all").active = !waiting && view.inventoryCounts.values.any { it > 0 }
-        actionButton("새로고침", 2, 1, "case_refresh")
-        button("닫기", left + 10 + 3 * (bw + 4), top + h - 56, bw) { onClose() }
+        transfer("넣기 1", 0, "case_deposit", 1) { selected in byNumber && carried(selected) > 0 && saved(selected) < 9999 }
+        transfer("넣기 64", 1, "case_deposit", 64) { selected in byNumber && carried(selected) >= 64 && saved(selected) <= 9935 }
+        val withdraw = if (bw < 48) "꺼냄" else "꺼내기"
+        transfer("$withdraw 1", 2, "case_withdraw", 1) { saved(selected) > 0 }
+        transfer("$withdraw 64", 3, "case_withdraw", 64) { saved(selected) >= 64 }
+        val rw = (width - split - 20) / 2
+        val all = button("일괄 보관", split + 8, height - 40, rw) { send("case_deposit_all") }
+        all.active = !waiting && view.inventoryCounts.values.any { it > 0 }
+        val learn = button("배우기", split + 12 + rw, height - 40, rw, true) { send("case_use") }
+        actions.add(learn to { selected in byNumber && saved(selected) > 0 })
+        button("새로고침", width - 103, 5, 56) { send("case_refresh") }
+        select(selected)
     }
-    private fun initParty() {
-        val d = view.machines.firstOrNull { it.number == view.selected }
-        labels += Triple(d?.label() ?: "미등록 기술머신", left + 12, top + 31)
-        val rows = ((h - 110) / 24).coerceAtLeast(1)
-        val pages = ((view.party.size + rows - 1) / rows).coerceAtLeast(1)
-        page = page.coerceIn(0, pages - 1)
-        view.party.drop(page * rows).take(rows).forEachIndexed { i, p ->
-            val text = p.name + if (p.reason.isEmpty()) " · 배우기" else " · ${p.reason}"
-            button(font.plainSubstrByWidth(text, w - 32), left + 12, top + 49 + i * 24, w - 24) {
-                request(TmRequest("case_learn", number = view.selected, token = view.token, pokemon = p.uuid))
-            }.also { it.active = !waiting && p.reason.isEmpty(); it.setTooltip(Tooltip.create(Component.literal(text))) }
+
+    private lateinit var filterButton: DexButton
+    private fun typeName(id: String) = Component.translatable("cobblemon.type.$id").string
+    private fun send(action: String, amount: Int = 1) =
+        request(TmRequest(action, number = selected, token = view.token, amount = amount))
+
+    private fun at(x: Int, y: Int): TmDefinition? {
+        if (partyMode || x !in gridX until gridX + 5 * cell || y !in gridY until gridY + rows * cell) return null
+        return shown.getOrNull((scroll + (y - gridY) / cell) * 5 + (x - gridX) / cell)
+    }
+
+    override fun mouseClicked(x: Double, y: Double, button: Int): Boolean {
+        if (!waiting && !partyMode && button == 0 && maxScroll > 0 &&
+            x.toInt() in trackX - 2..trackX + 5 && y.toInt() in gridY until gridY + rows * cell) {
+            val top = gridY + scroll * (rows * cell - thumbHeight) / maxScroll
+            dragOffset = if (y >= top && y < top + thumbHeight) y - top else thumbHeight / 2.0
+            return dragTo(y)
         }
-        if (view.party.isEmpty()) labels += Triple("파티에 포켓몬이 없습니다.", left + 12, top + 55)
-        button("<", left + 12, top + h - 55, 28) { page--; rebuildWidgets() }.active = page > 0 && !waiting
-        button(">", left + 44, top + h - 55, 28) { page++; rebuildWidgets() }.active = page < pages - 1 && !waiting
-        button("케이스로", left + w - 144, top + h - 55, 76) { request(TmRequest("case_refresh", selected, token = view.token)) }
-        button("닫기", left + w - 64, top + h - 55, 52) { onClose() }
+        val d = at(x.toInt(), y.toInt())
+        if (!waiting && button == 0 && d != null) {
+            select(d.number)
+            setFocused(null)
+            com.wagyumon.client.editor.UiSounds.select()
+            return true
+        }
+        return super.mouseClicked(x, y, button)
+    }
+
+    private fun dragTo(y: Double): Boolean {
+        val offset = dragOffset ?: return false
+        val fraction = ((y - gridY - offset) / (rows * cell - thumbHeight)).coerceIn(0.0, 1.0)
+        scroll = (fraction * maxScroll + .5).toInt()
+        return true
+    }
+
+    override fun mouseDragged(x: Double, y: Double, button: Int, dx: Double, dy: Double) =
+        (button == 0 && dragTo(y)) || super.mouseDragged(x, y, button, dx, dy)
+
+    override fun mouseReleased(x: Double, y: Double, button: Int): Boolean {
+        if (button == 0) dragOffset = null
+        return super.mouseReleased(x, y, button)
+    }
+
+    override fun mouseScrolled(x: Double, y: Double, dx: Double, dy: Double): Boolean {
+        if (!partyMode && !waiting && x < split && dy != 0.0) {
+            scroll = (scroll + if (dy > 0) -1 else 1).coerceIn(0, maxScroll)
+            return true
+        }
+        return super.mouseScrolled(x, y, dx, dy)
     }
     private fun request(r: TmRequest) {
         if (TmClient.send(r)) { waiting = true; ticks = 0; message = "처리 중…"; rebuildWidgets() }
         else message = "서버에 요청을 보낼 수 없습니다."
     }
     fun accept(next: TmView) {
-        val wasParty = partyMode
         view = next; waiting = false; message = next.message
         if (next.selected != 0) selected = next.selected
-        if (wasParty != partyMode) page = 0
         rebuildWidgets()
     }
     override fun tick() {
-        if (waiting && ++ticks >= 200) { waiting = false; message = "응답 시간 초과. 새로고침으로 수량을 확인하세요."; rebuildWidgets() }
+        ticks++
+        if (waiting && ticks >= 200) { waiting = false; message = "응답 시간 초과. 새로고침으로 수량을 확인하세요."; rebuildWidgets() }
     }
     override fun onClose() { if (!waiting) super.onClose() }
     override fun isPauseScreen() = false
-    override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
-        super.renderBackground(g, mx, my, delta)
-        g.fill(left, top, left + w, top + h, 0xF018202B.toInt())
-        g.fill(left, top, left + 3, top + h, 0xFF53CF97.toInt())
+
+    private fun disc(g: GuiGraphics, d: TmDefinition, x: Int, y: Int, size: Int) {
+        val tex = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/item/tms/${d.type}_tm.png")
+        g.blit(tex, x, y, size, size, 0f, 0f, 16, 16, 16, 16)
     }
+
+    override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+        g.fill(0, 0, width, height, 0xFFF4F5F8.toInt())
+        val base = color(current)
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate((split + (width - split) * .56f), height / 2f, 0f)
+        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(15f))
+        val half = (width - split) / 3
+        g.fill(-half - 7, -height, half + 7, height, ink)
+        g.fill(-half - 3, -height, half + 3, height, -1)
+        g.fillGradient(-half, -height, half, height, DexDraw.lighten(base, .48f), accent)
+        pose.popPose()
+        g.fill(0, 0, split, height, 0xFFF4F5F8.toInt())
+        g.fill(0, height - 20, width, height, 0xFFE6E9EF.toInt())
+    }
+
+    private fun grid(g: GuiGraphics, mx: Int, my: Int) {
+        val hovered = at(mx, my)
+        for (i in 0 until rows * 5) {
+            val d = shown.getOrNull(scroll * 5 + i) ?: break
+            val x = gridX + i % 5 * cell
+            val y = gridY + i / 5 * cell
+            val n = d.number
+            val base = color(d)
+            val c = if (owned(n)) base else DexDraw.mix(base, 0xFFDDE0E7.toInt(), .72f)
+            g.fillGradient(x, y, x + cell, y + cell, DexDraw.lighten(c, .23f), DexDraw.darken(c, .13f))
+            DexDraw.disc(g, x + cell / 2, y + cell / 2, cell * 2 / 5, 0x26FFFFFF)
+            val size = cell * 2 / 3
+            disc(g, d, x + (cell - size) / 2, y + (cell - size) / 2, size)
+            if (!owned(n)) g.fill(x, y, x + cell, y + cell, 0x88EEF0F5.toInt())
+            val scale = minOf(.86f, cell / 43f)
+            DexDraw.outlined(g, font, "TM" + n.toString().padStart(3, '0'), x + 3f, y + cell - 10f,
+                scale, -1, ink, number = true)
+            if (owned(n)) {
+                val count = DexDraw.bold("×${saved(n) + carried(n)}")
+                val k = minOf(.78f, (cell - 7f) / font.width(count))
+                val w = (font.width(count) * k).toInt() + 4
+                g.fill(x + cell - w - 2, y + 2, x + cell - 2, y + 11, 0xB5222939.toInt())
+                DexDraw.scaled(g, font, count, x + cell - w.toFloat(), y + 3f, k, -1)
+            }
+            if (n == selected || d == hovered) {
+                g.renderOutline(x, y, cell, cell, if (n == selected) ink else -1)
+                if (n == selected) g.renderOutline(x + 1, y + 1, cell - 2, cell - 2, -1)
+            }
+        }
+        if (shown.isEmpty()) g.drawCenteredString(font, "검색 결과가 없습니다", split / 2, height / 2, ink)
+        if (maxScroll > 0) {
+            val h = rows * cell
+            val thumb = thumbHeight
+            val y = gridY + scroll * (h - thumb) / maxScroll
+            val x = trackX
+            g.fill(x, gridY, x + 3, gridY + h, 0xFFDBDFE6.toInt())
+            g.fill(x, y, x + 3, y + thumb, accent)
+        }
+        if (hovered != null) hover = "${hovered.label()} · 케이스 ${saved(hovered.number)} / 가방 ${carried(hovered.number)}"
+    }
+
+    private fun detail(g: GuiGraphics, d: TmDefinition, mx: Int, my: Int, delta: Float) {
+        val x = split + 8
+        val w = width - split - 16
+        val y = height - 154
+        val size = minOf(y - 28, w / 2, 108)
+        val cx = x + w / 2
+        DexDraw.disc(g, cx, y - size / 2 - 3, size / 2, 0x44FFFFFF)
+        disc(g, d, cx - size / 2, y - size - 3, size)
+        DexDraw.roundRect(g, x, y, w, 110, 0xFAFFFFFF.toInt(), 4f)
+        val name = d.label()
+        val k = minOf(1.28f, (w - 14f) / font.width(DexDraw.bold(name)))
+        DexDraw.outlined(g, font, name, x + 7f, y + 6f, k, -1, ink)
+        com.wagyumon.client.TypeMarks.icon(g, d.type, x + 6, y + 20, 11)
+        g.drawString(font, DexDraw.bold("${typeName(d.type)} · ${d.category}"), x + 20, y + 21, accent, false)
+        val stats = DexDraw.bold("위력 ${d.power}   명중 ${d.accuracy}   PP ${d.pp}")
+        DexDraw.scaled(g, font, stats, x + 6f, y + 34f, minOf(1f, (w - 12f) / font.width(stats)), ink)
+        val desc = Component.literal(d.description.ifBlank { "등록된 설명이 없습니다." })
+        val lines = font.split(desc, w - 12)
+        lines.take(3).forEachIndexed { i, line -> g.drawString(font, line, x + 6, y + 46 + i * 9, ink, false) }
+        if (mx in x until x + w && my in y + 45 until y + 74) hover = desc.string
+        val counts = DexDraw.bold("케이스 ${saved(selected)}   가방 ${carried(selected)}")
+        DexDraw.scaled(g, font, counts, x + 6f, y + 75f, minOf(.92f, (w - 12f) / font.width(counts)), accent)
+        val slot = minOf(23, (w - 8) / 6)
+        if (party.isEmpty()) g.drawString(font, "파티가 비어 있습니다", x + 6, y + 91, ink, false)
+        party.forEachIndexed { i, p ->
+            val px = cx - slot * 3 + i * slot
+            val py = y + 86
+            val ok = reasons[i].isEmpty()
+            g.fill(px, py, px + slot - 1, py + slot - 1, if (ok) 0xFFD2F6E6.toInt() else 0xFFE3E6EB.toInt())
+            g.enableScissor(px, py, px + slot - 1, py + slot - 1)
+            DexModels.portrait(g, p.species, p.aspects, px + slot / 2f, py.toFloat(), slot.toFloat(), !ok, ticks + delta)
+            g.disableScissor()
+            if (!ok) g.fill(px, py, px + slot - 1, py + slot - 1, 0x889CA3AF.toInt())
+            if (mx in px until px + slot && my in py until py + slot)
+                hover = p.getDisplayName().string + " · " + reasons[i].ifEmpty { "배울 수 있음" }
+        }
+    }
+
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+        hover = null
+        if (!partyMode && filterButton.label != filters[filter]) filterButton.label = filters[filter]
         super.render(g, mx, my, delta)
-        g.drawString(font, "기술머신 케이스 · ${view.caseCounts.values.sum()}개 보관", left + 12, top + 11, 0xE4F3EC, false)
-        labels.forEach { (s, x, y) -> g.drawString(font, font.plainSubstrByWidth(s, w - 24), x, y, 0xC2D1DF, false) }
-        g.drawString(font, font.plainSubstrByWidth(message, w - 24), left + 12, top + h - 21, 0xE7C48C, false)
-        if (my in top + h - 25..top + h - 6 && mx in left..left + w)
-            g.renderTooltip(font, font.split(Component.literal(message), minOf(360, width - 20)), mx, my)
+        g.drawString(font, DexDraw.bold(if (partyMode) "배울 포켓몬 선택" else "기술머신 도감"), 9, 8, ink, false)
+        if (partyMode) {
+            g.drawString(font, if (view.party.isEmpty()) "파티에 포켓몬이 없습니다." else "습득 성공 시 CD 1개 소모", 10, 26, ink, false)
+        } else {
+            val count = "보유 ${view.machines.count { owned(it.number) }} / ${view.machines.size}"
+            g.drawString(font, count, split - 9 - font.width(count), 8, accent, false)
+            grid(g, mx, my)
+        }
+        current?.let { detail(g, it, mx, my, delta) }
+        val status = message.ifBlank { "휠로 목록 이동 · 파티 아이콘에 마우스를 올려 습득 여부 확인" }
+        g.drawString(font, font.plainSubstrByWidth(status, width - 20), 10, height - 14, ink, false)
+        if (my >= height - 20) hover = status
+        hover?.let { g.renderTooltip(font, font.split(Component.literal(it), minOf(250, width - 20)), mx, my) }
     }
 }
