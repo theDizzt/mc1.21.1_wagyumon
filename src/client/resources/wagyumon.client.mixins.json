@@ -6,6 +6,7 @@
   "client": [
     "SurvivalHudMixin",
     "PartyOverlayLayoutMixin",
+    "PlayerCardWheelMixin",
     "TrainerModelRenderMixin",
     "ScreenOpenAnimationMixin",
     "MsdStatChangeMixin",

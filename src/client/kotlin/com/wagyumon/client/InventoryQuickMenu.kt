@@ -30,18 +30,18 @@ object InventoryQuickMenu {
             val party = button("party") { SummaryBinding.onPress() }
             val tm = button("tm") { TmClient.send(TmRequest("case_open")) }
             val bag = button("bag") { client.connection?.sendCommand("wagyumon bag") }
-            val buttons = listOf(map, dex, party, tm, bag)
+            val card = button("card") { client.connection?.sendCommand("wagyumon card") }
+            val buttons = listOf(map, dex, party, tm, bag, card)
             Screens.getButtons(screen).addAll(buttons)
 
             fun position() {
                 val left = panel.`wagyumon$getLeftPos`()
                 val top = panel.`wagyumon$getTopPos`()
                 val right = left + panel.`wagyumon$getImageWidth`() + 2
-                // The creative balance badge occupies the first 16 pixels beside the panel.
-                val startY = top + if (creative) 20 else 0
+                val startY = top + if (com.wagyumon.client.economy.MoneyClient.balance != null) 20 else 0
                 val available = screen.width - right
                 val above = available < 42
-                val buttonWidth = if (above) 42 else minOf(48, available)
+                val buttonWidth = if (above) minOf(48, screen.width / buttons.size - 2) else minOf(86, available - 1)
                 val rowWidth = buttons.size * (buttonWidth + 2) - 2
                 val rowStart = (right - 2 - rowWidth).coerceIn(0, maxOf(0, screen.width - rowWidth))
                 buttons.forEachIndexed { i, b ->
