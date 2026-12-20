@@ -1,5 +1,7 @@
 package com.wagyumon.feature.economy
 
+import com.wagyumon.core.config.ConfigManager
+
 import com.cobblemon.mod.common.api.Priority
 import com.cobblemon.mod.common.api.events.CobblemonEvents
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor
@@ -64,7 +66,11 @@ object TrainerLevel {
         if (pendingBattleExp.isEmpty()) return
         val batch = LinkedHashMap(pendingBattleExp); pendingBattleExp.clear()
         batch.forEach { (uuid, amount) ->
-            runCatching { give(uuid, amount.coerceAtMost(ExpRules.MAX_GAIN), "battle") }
+            runCatching {
+                val gain = ExpRules.battle(amount, com.cobblemon.mod.common.Cobblemon.config.experienceMultiplier.toDouble(),
+                    ConfigManager.config.trainerExperienceMultiplier)
+                if (gain > 0) give(uuid, gain, "battle")
+            }
                 .onFailure { Wagyumon.LOGGER.error("[트레이너 레벨] 배틀 경험치 지급 실패", it) }
         }
     }
@@ -74,7 +80,7 @@ object TrainerLevel {
      * 배틀 중 포획: 그 포켓몬과 마주친 내 포켓몬마다 계산해 합산. 배틀 밖 포획(또는 배틀을 찾지 못함): 파티 맨 앞의 기절하지 않은 포켓몬 기준.
      */
     private fun captureExp(player: ServerPlayer, pokemon: com.cobblemon.mod.common.pokemon.Pokemon): Long {
-        val multiplier = com.cobblemon.mod.common.Cobblemon.config.experienceMultiplier.toDouble()
+        val multiplier = ConfigManager.config.trainerExperienceMultiplier
         val base = pokemon.form.baseExperienceYield
         val actor = com.cobblemon.mod.common.battles.BattleRegistry.getBattleByParticipatingPlayer(player)
             ?.actors?.filterIsInstance<PlayerBattleActor>()?.firstOrNull { it.uuid == player.uuid }

@@ -4,6 +4,16 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class ExpRulesTest {
+    @Test fun `trainer multiplier replaces the pokemon base rate`() {
+        assertEquals(1800L, ExpRules.battle(720L, 0.8f.toDouble(), 2.0))
+        assertEquals(1800L, ExpRules.battle(1800L, 2.0, 2.0))
+        assertEquals(900L, ExpRules.battle(720L, 0.8, 1.0))
+        assertEquals(0L, ExpRules.battle(720L, 0.0, 2.0))
+        assertEquals(0L, ExpRules.battle(720L, 0.8, 0.0))
+        assertEquals(0L, ExpRules.capture(150, 30, 30, 0.0))
+        assertEquals(ExpRules.MAX_GAIN, ExpRules.battle(999999L, 0.8, 2.0))
+    }
+
     @Test fun `capture experience follows the Cobblemon battle formula`() {
         assertEquals(672L, ExpRules.capture(112, 30, 30))      // same level: base × level / 5
         assertEquals(1558L, ExpRules.capture(112, 30, 10))     // lower-level receiver gets more

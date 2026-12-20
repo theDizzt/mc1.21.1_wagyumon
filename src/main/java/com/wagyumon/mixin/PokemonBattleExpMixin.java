@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Trainer experience = the sum of experience the player's Pokémon earn in battle (wild and trainer battles).
+ * TrainerLevel rescales the sum of experience the player's Pokémon earn in battle (wild and trainer battles).
  * Cobblemon calls awardExperience once per Pokémon when a battle ends, with the amount from its experience calculator.
  * Cobblemon target: method name only, no descriptor (remap = false).
  */

@@ -9,6 +9,8 @@ package com.wagyumon.core.config
 data class WagyumonConfig(
     /** 디버그 로그 출력 여부 */
     var debug: Boolean = false,
+    /** 배틀과 포획으로 받는 트레이너 경험치 배율. */
+    var trainerExperienceMultiplier: Double = 2.0,
     /** 채팅 메시지 접두사 (§ 색상 코드 사용 가능) */
     var messagePrefix: String = "§6[와규몬]§r ",
     /** 모듈 활성화 여부. 키는 모듈 id. 누락된 모듈은 모듈의 기본값으로 자동 추가된다. */
