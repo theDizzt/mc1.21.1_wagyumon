@@ -20,7 +20,8 @@ object TrainerPatrol {
     private data class State(val dimension: String, val origin: Vec3, val yaw: Float? = null,
         var index: Int = 0, var direction: Int = 1, var wait: Int = 0, var repath: Int = 0,
         var lastPosition: Vec3 = origin, var progressTicks: Int = 0, var stationaryTicks: Int = 0,
-        var config: TrainerPatrolConfig? = null, var wanderTarget: Vec3? = null, var lastTarget: Vec3? = null)
+        var config: TrainerPatrolConfig? = null, var wanderTarget: Vec3? = null, var lastTarget: Vec3? = null,
+        var routine: TrainerScheduleEntry? = null)
     private val states = mutableMapOf<UUID, State>()
     private var budgetTick = Int.MIN_VALUE
     private var pathsThisTick = 0
@@ -49,6 +50,16 @@ object TrainerPatrol {
         TrainerNpcAccess.setPatrolling(npc, ai)
     }
     fun forget(uuid: UUID) { states.remove(uuid) }
+
+    /** Only a schedule transition invalidates the old destination. A conversation keeps the route index. */
+    fun routine(npc: NPCEntity, config: TrainerPatrolConfig, entry: TrainerScheduleEntry?) {
+        val state = state(npc, config, true) ?: return
+        if (state.routine == entry) return
+        stop(npc)
+        state.routine = entry
+        state.wait = 0
+        state.wanderTarget = null
+    }
 
     /**
      * [01] New placement point (and facing) for an NPC: routes are relative to it, stand-still NPCs return to it and
@@ -107,11 +118,11 @@ object TrainerPatrol {
     }
 
     /** Random strolls within [radius] blocks of the placement point, pausing 2~6 s between moves. */
-    fun wander(npc: NPCEntity, config: TrainerPatrolConfig, behavior: TrainerBehavior, paused: Boolean, look: Entity?) {
+    fun wander(npc: NPCEntity, config: TrainerPatrolConfig, behavior: TrainerBehavior, paused: Boolean, look: Entity?, offset: Vec3 = Vec3.ZERO) {
         val state = state(npc, config, true) ?: run { stop(npc); return }
         if (paused) { stop(npc); look(npc, look); controls(npc); return }
         if (state.wait > 0) { state.wait--; stop(npc); look(npc, look); controls(npc); return }
-        val target = state.wanderTarget ?: pickWanderTarget(npc, state.origin, behavior.wanderRadius)
+        val target = state.wanderTarget ?: pickWanderTarget(npc, state.origin.add(offset), behavior.wanderRadius)
         if (target == null) { state.wait = 40; stop(npc); controls(npc); return }
         state.wanderTarget = target
         if (arrived(npc, target)) {

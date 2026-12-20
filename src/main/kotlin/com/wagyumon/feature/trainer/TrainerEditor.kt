@@ -260,7 +260,7 @@ object TrainerEditor {
             saved = true
             check(TrainerModule.reloadDefinitions()) { "적용 실패. 서버 로그를 확인하세요." }
             Wagyumon.LOGGER.info("[트레이너 편집] {} 이(가) 설정을 저장했습니다.", source.textName)
-            val dexIssues = runCatching { TrainerConfig.load(false).values.flatMap { com.wagyumon.feature.species.HoehwaDexAudit.partyIssues(it.party) }.distinct() }
+            val dexIssues = runCatching { TrainerConfig.load(false).values.flatMap { com.wagyumon.feature.species.HoehwaDexAudit.partyIssues(it.partySources()) }.distinct() }
                 .getOrDefault(emptyList())
             Messages.success(source, "트레이너 설정을 저장했습니다. 같은 ID의 NPC에 적용되며 배틀 중인 NPC는 종료 후 갱신됩니다." +
                 com.wagyumon.feature.species.HoehwaDexAudit.warning(dexIssues))

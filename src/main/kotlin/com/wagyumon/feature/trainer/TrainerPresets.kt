@@ -84,7 +84,7 @@ object TrainerPresets {
 
     fun missing(t: TrainerDefinition): List<String> = buildList {
         val samples = ConfigManager.configDir.resolve("pokemon_samples")
-        t.party.mapNotNull { runCatching { TrainerParty.sampleId(it) }.getOrNull() }.distinct()
+        t.partySources().mapNotNull { runCatching { TrainerParty.sampleId(it) }.getOrNull() }.distinct()
             .filterNot { Files.isRegularFile(samples.resolve("$it.json")) }.forEach { add("샘플 $it") }
         if (t.skinFile.isNotEmpty() && TrainerSkins[t.skinFile] == null) add("스킨 ${t.skinFile}")
         if (t.battleMusic.isNotEmpty() && com.wagyumon.feature.region.RegionModule.musicTracks().none { it.id == t.battleMusic })

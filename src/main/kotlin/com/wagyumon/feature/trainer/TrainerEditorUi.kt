@@ -120,7 +120,7 @@ object TrainerEditorUi {
             val view = TrainerEditorView(definitions.values.map { TrainerSummary(it.id, it.name) }, draft.id,
                 revision(Files.readAllBytes(TrainerConfig.file)), draft,
                 "저장했습니다. 같은 ID의 모든 NPC에 반영됩니다." + com.wagyumon.feature.species.HoehwaDexAudit.warning(
-                    com.wagyumon.feature.species.HoehwaDexAudit.partyIssues(draft.party)), "saved",
+                    com.wagyumon.feature.species.HoehwaDexAudit.partyIssues(draft.partySources())), "saved",
                 musicChoices(), com.wagyumon.feature.region.RegionModule.defaultTrainerMusic(), nameTag = TrainerModule.nameTag(draft.id))
             WagyumonNetwork.send(admin, TrainerEditorViewPayload(gson.toJson(view)))
         } else {

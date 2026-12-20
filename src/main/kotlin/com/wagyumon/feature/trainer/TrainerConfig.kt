@@ -25,7 +25,7 @@ data class TrainerBehavior(
     var reengageSeconds: Int = 60, var lookAtPlayers: Boolean = true,
     /** [20] 대기 동작: 서 있을 때 [idleInterval]초마다 이 동작을 재생 (빈칸: 없음). NpcAnimations.NAMES 중 하나. */
     var idleAnimation: String = "", var idleInterval: Int = 20,
-    /** [20] 시간대별 행동: 게임 시각에 맞는 첫 항목의 지점으로 가서 그 자세로 머문다 (없으면 평소 행동). */
+    /** 게임 시각에 맞는 첫 항목의 이동과 감지 방식을 적용한다. */
     var schedule: List<TrainerScheduleEntry> = emptyList(),
 )
 /**
@@ -36,7 +36,14 @@ data class TrainerScheduleEntry(
     var label: String = "", var from: Int = 8, var to: Int = 18,
     var x: Double = 0.0, var y: Double = 0.0, var z: Double = 0.0,
     var yaw: String = "", var pose: String = "",
+    var activity: String = "hold", var detection: String = "inherit",
 ) {
+    fun detects(base: Boolean) = when (detection) {
+        "off" -> false
+        "call", "approach" -> true
+        else -> base
+    }
+    fun approaches(base: Boolean) = if (detection == "inherit") base else detection == "approach"
     fun facing(): Float? = yaw.trim().toFloatOrNull()
     fun covers(hour: Int): Boolean = if (from <= to) hour in from until to else hour >= from || hour < to
 }
@@ -99,7 +106,7 @@ data class TrainerDefinition(
     var skinPlayer: String = "", var skill: Int = 2,
     /** [18] 대화창 기본 초상화 ID: config/wagyumon/portraits/<ID>.png (빈칸: NPC 모델을 그림). */
     var portrait: String = "",
-    /** [03] battle AI: default (Cobblemon, uses [skill]) | random | aggressive | tactical | story_leader | noop. See TrainerBattleAi. */
+    /** 배틀 AI 종류는 TrainerBattleAi.MODES에서 관리한다. */
     var ai: String = "default",
     /** [08] Battle gimmicks this NPC may use: mega (incl. Ultra Burst) | zmove | max | terastal. See TrainerBattleAi.withGimmicks. */
     var gimmicks: MutableList<String> = mutableListOf(),
@@ -165,7 +172,9 @@ data class TrainerDefinition(
     var repeatRewardPokemon: List<String> = emptyList(),
     /** [01] 이름표·크기·히트박스·밀림. */
     var appearance: TrainerAppearance = TrainerAppearance(),
+    var battleDraw: TrainerBattleDraw = TrainerBattleDraw(),
 ) {
+    fun partySources() = party + battleDraw.pool
     companion object {
         val REMATCH_MODES = listOf("cooldown", "once", "once_per_player", "game_day", "real_day")
         const val MAX_TM_REWARDS = 16
@@ -185,7 +194,7 @@ object TrainerConfig {
         require(Files.size(file) <= 1024 * 1024) { "trainers.json 최대 1 MiB" }
         val settings = Files.newBufferedReader(file).use { gson.fromJson(it, TrainerSettings::class.java) }
         return requireNotNull(settings) { "트레이너 사용 여부를 확인할 수 없습니다." }.trainers
-            .filter { t -> t.party.any { TrainerParty.sampleId(it) == id } }.map { it.id }
+            .filter { t -> t.partySources().any { TrainerParty.sampleId(it) == id } }.map { it.id }
     }
 
     /** Validate the entire file before replacing the active definitions. */
@@ -216,7 +225,11 @@ object TrainerConfig {
             require(t.skill in 0..5 && t.cooldownSeconds in 0..2592000) { "${t.id}: skill 0~5, 쿨타임 0~2592000초" }
             require(t.dialogue.size in 1..12 && t.dialogue.all { it.length <= 512 }) { "${t.id}: 대사는 최대 12줄, 줄당 512자" }
             require(t.winMessage.length <= 512 && t.loseMessage.length <= 512) { "${t.id}: 결과 대사는 최대 512자" }
-            try { TrainerParty.validate(t.party, resolveSamples) }
+            try {
+                TrainerParty.validate(t.party, resolveSamples)
+                t.battleDraw.validate(t.party)
+                t.battleDraw.pool.chunked(6).forEach { TrainerParty.validate(it, resolveSamples) }
+            }
             catch (e: Exception) { throw IllegalArgumentException("${t.id}: ${e.message}", e) }
             require(t.rewards.size <= 16 && t.experience in 0..100000) { "${t.id}: 보상 최대 16종, 경험치 0~100000" }
             require(t.repeatRewards.size <= 16 && t.repeatExperience in 0..100000) { "${t.id}: 반복 보상 최대 16종, 반복 경험치 0~100000" }
@@ -248,6 +261,9 @@ object TrainerConfig {
                 require(e.yaw.isBlank() || e.facing()?.let { it.isFinite() && it in -180f..180f } == true) { "$at: 방향은 -180~180 또는 빈칸" }
                 require(e.pose.isEmpty() || e.pose in NpcPoses.NAMES) { "$at: 자세는 ${NpcPoses.NAMES.joinToString("/")} 또는 빈칸" }
                 require(e.label.length <= 24) { "$at: 메모는 24자까지" }
+                require(e.activity in setOf("hold", "wander", "route")) { "$at: 행동은 hold/wander/route" }
+                require(e.activity != "route" || t.patrol.points.isNotEmpty()) { "$at: 먼저 이동 경로를 지정하세요." }
+                require(e.detection in setOf("inherit", "off", "call", "approach")) { "$at: 감지는 inherit/off/call/approach" }
             }
             require(t.portrait.isEmpty() || t.portrait.matches(TrainerPortraits.ID)) { "${t.id}: 초상화 ID는 소문자·숫자·_·- 1~48자 (portraits/<ID>.png)" }
             (t.dialogue + t.clearedDialogue + t.variants.flatMap { it.dialogue }).forEach { line ->

@@ -48,6 +48,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         "epic" to "레벨: 플레이어 +30", "legendary" to "레벨: 플레이어 +40", "ultimate" to "레벨: 플레이어 +50", "drowned" to "레벨: 플레이어 +75")
     private val aiLabels = mapOf("default" to "AI: 기본 (난이도 적용)", "random" to "AI: 무작위", "aggressive" to "AI: 공격형",
         "tactical" to "AI: 전술형 (변화기·교체)",
+        "predictive" to "AI: 예측형 (상대 교체 대비)", "boss" to "AI: 보스형 (광역기·회복)",
         "story_leader" to "AI: 관장형 (교체 안 함)", "noop" to "AI: 테스트 (첫 기술만)")
     private val gimmickTips = mapOf(
         "mega" to "메가스톤을 지닌 포켓몬이 나오면 바로 메가진화합니다 (울트라버스트 포함).\n파티 예: charizard held_item=mega_showdown:charizardite_x",
@@ -388,12 +389,55 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         note("§7side=left|right · portrait=다른 초상화 ID · anim=win|lose|send_out|recall|punch_left|punch_right")
     }
 
+    private fun battleDrawSection(party: JsonArray) {
+        val options = draft.getAsJsonObject("battleDraw")
+            ?: gson.toJsonTree(TrainerBattleDraw()).asJsonObject.also { draft.add("battleDraw", it) }
+        val draw = gson.fromJson(options, TrainerBattleDraw::class.java)
+        val pool = array(options, "pool")
+        val slots = party.size() - draw.fixed.size
+        val count = draw.candidates(party.map { it.asString }).size
+        section("배틀마다 파티 추첨")
+        buttons(Btn(if (draw.enabled) "매번 추첨: 켬" else "매번 추첨: 끔",
+            "배틀마다 한 번 추첨합니다. 미리보기와 실제 출전 순서가 같으며 2분 이내 재대화 시 명단을 유지합니다.") {
+            options.addProperty("enabled", !draw.enabled); rebuildWidgets()
+        }, Btn(if (draw.duplicates) "중복 허용" else "중복 금지",
+            "같은 샘플 ID나 동일한 속성 문장을 한 후보로 봅니다. 크기만 다르면 같은 후보입니다.") {
+            options.addProperty("duplicates", !draw.duplicates); rebuildWidgets()
+        })
+        if (!draw.enabled && pool.size() == 0) return
+        note("출전 ${party.size()} · 고정 ${draw.fixed.size} · 추첨 $slots · 후보 $count (추첨 칸 + 추가 후보)")
+        if (draw.enabled && (slots < 1 || count < (if (draw.duplicates) 1 else slots)))
+            note("§c추첨 칸과 후보 수를 확인하세요. 중복 금지 시 칸마다 다른 후보가 필요합니다.")
+        (1..party.size()).chunked(3).forEach { group ->
+            buttons(*group.map { n ->
+                Btn("$n번 " + if (n in draw.fixed) "고정" else "추첨", "고정은 번호에 적용됩니다. 순서를 바꾸면 해당 칸의 새 포켓몬이 고정됩니다.") {
+                    val next = if (n in draw.fixed) draw.fixed - n else draw.fixed + n
+                    options.add("fixed", gson.toJsonTree(next.sorted())); rebuildWidgets()
+                }
+            }.toTypedArray())
+        }
+        buttons(Btn("+ 후보 샘플 (${pool.size()}/24)", active = pool.size() < 24) {
+            com.wagyumon.client.samples.PokemonSampleScreen.pick(this) { id ->
+                val value = TrainerParty.SAMPLE_PREFIX + id
+                if (pool.none { it.asString == value }) pool.add(value)
+                else message = "이미 등록한 후보입니다."
+                rebuildWidgets()
+            }
+        })
+        for (i in 0 until pool.size()) {
+            val value = pool[i].asString
+            buttons(Btn("${i + 1}. ${value.removePrefix(TrainerParty.SAMPLE_PREFIX)} · 후보에서 제외", value) {
+                pool.remove(i); rebuildWidgets()
+            })
+        }
+    }
+
     private fun partyTab() {
         val party = draft.getAsJsonArray("party") ?: JsonArray().also { draft.add("party", it) }
         buttons(
             Btn("+ 샘플", "저장된 포켓몬 샘플을 파티에 추가합니다", party.size() < 6) { pickSample(null) },
             Btn("+ 직접", "속성 문자열로 직접 입력할 칸을 추가합니다", party.size() < 6) { changeParty { it.add("pidgey level=5") } },
-            Btn("무작위", "저장된 샘플에서 타입·마릿수를 정해 무작위로 파티를 구성합니다. 미리보기 후 적용하며, 저장한 파티로 매 배틀을 진행합니다.") {
+            Btn("무작위", "타입과 마릿수를 골라 기본 파티를 만듭니다. 매번 추첨을 켜면 고정하지 않은 칸이 후보에 포함됩니다.") {
                 minecraft!!.setScreen(TrainerPartyDrawScreen(this) { ids ->
                     changeParty { list -> while (list.size() > 0) list.remove(0); ids.forEach { list.add(TrainerParty.SAMPLE_PREFIX + it) } }
                     message = "무작위 샘플 ${ids.size}마리로 파티 초안을 바꿨습니다. 저장을 눌러 반영하세요."
@@ -403,6 +447,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 minecraft!!.setScreen(ConfirmScreen({ yes ->
                     minecraft!!.setScreen(this)
                     if (yes) {
+                        draft.remove("battleDraw")
                         changeParty { list -> while (list.size() > 0) list.remove(0); list.add("pidgey level=5") }
                         message = "파티 초안을 초기화했습니다 (구구 5레벨 1마리). 저장 전까지는 반영되지 않습니다."
                     }
@@ -411,6 +456,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             Btn("샘플 관리") { com.wagyumon.client.samples.PokemonSampleScreen.open(this) },
         )
         if (party.size() == 0) { note("샘플 또는 직접 입력으로 포켓몬을 추가하세요."); return }
+        battleDrawSection(party)
         for (index in 0 until party.size()) {
             val value = party[index].asString
             section("파티 ${index + 1}/${party.size()} · ${if (value.startsWith(TrainerParty.SAMPLE_PREFIX)) "샘플 참조" else "속성 직접 입력"}")
@@ -460,6 +506,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             "기본: Cobblemon AI. 난이도(0~5)가 높을수록 교체·상성 판단을 자주 합니다.\n무작위: 기술·교체를 무작위로 고릅니다.\n" +
             "공격형: 매 턴 기대 피해가 가장 큰 기술만 쓰고 스스로 교체하지 않습니다.\n" +
             "전술형: 처치·상태이상·능력 상승·회복·함정을 따져 고르고, 불리하면 교체합니다. 난이도가 낮을수록 실수가 잦습니다.\n" +
+            "예측형: 한 번 나온 상대가 다시 나올 가능성을 고려합니다.\n보스형: 자발적 교체 없이 광역 피해와 아군 피해, 회복을 따집니다.\n" +
             "관장형: 기본 AI로 판단하되 스스로 교체하지 않고, 쓰러지면 파티 순서대로 내보냅니다.\n테스트: 항상 첫 번째로 쓸 수 있는 기술 (점검용).") {
             draft.addProperty("ai", ais[(ais.indexOf(ai) + 1) % ais.size]); rebuildWidgets()
         })
@@ -828,10 +875,10 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         buttons(Btn("+ 지점 추가 (${points.size()}/32)", active = points.size() < 32) { points.add(gson.toJsonTree(TrainerWaypoint())); rebuildWidgets() })
     }
 
-    /** [20] Time-of-day spots: go to a spot at certain hours and hold a pose there. */
+    /** Time windows control movement and player detection separately. */
     private fun scheduleSection(b: JsonObject) {
         section("시간대별 행동")
-        note("§7게임 시각(0~23시)에 맞는 첫 항목의 지점으로 걸어가 그 자세로 머뭅니다. 맞는 항목이 없으면 평소 행동.")
+        note("§7게임 시각에 맞는 첫 항목을 적용합니다. 해당 시간이 아니면 평소 행동으로 돌아갑니다.")
         note("§7좌표는 배치 지점 기준 상대값(가로 64·높이 16칸 이내). 끝 시각은 포함 안 함, 20→6 처럼 자정을 넘길 수 있음.")
         val list = array(b, "schedule")
         val order = listOf("") + NpcPoses.NAMES
@@ -840,6 +887,17 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             cells(Cell("${i + 1} · 메모", e, "label", 24), Cell("시작 시", e, "from", 2), Cell("끝 시", e, "to", 2)) {
                 list.remove(i); rebuildWidgets()
             }
+            fun choice(key: String, labels: Map<String, String>, tip: String): Btn {
+                val options = labels.keys.toList()
+                val current = e[key]?.asString ?: options.first()
+                return Btn(labels[current] ?: current, tip) {
+                    e.addProperty(key, options[(options.indexOf(current) + 1) % options.size]); rebuildWidgets()
+                }
+            }
+            buttons(choice("activity", linkedMapOf("hold" to "행동: 지점 대기", "wander" to "행동: 주변 배회", "route" to "행동: 경로 순찰"),
+                "대기는 아래 좌표와 자세를 사용하고 배회는 아래 좌표를 중심으로 이동합니다. 순찰은 이동 탭에 등록한 경로를 따릅니다."),
+                choice("detection", linkedMapOf("inherit" to "감지: 기본값", "off" to "감지: 끔", "call" to "감지: 제자리 호출", "approach" to "감지: 다가가기"),
+                    "평소 감지 설정을 따르거나 이 시간에만 다른 방식으로 플레이어를 부릅니다."))
             cells(Cell("X", e, "x", 12), Cell("Y", e, "y", 12), Cell("Z", e, "z", 12), Cell("방향 (빈칸: 그대로)", e, "yaw", 8))
             val pose = e.get("pose")?.asString?.takeIf { it in order } ?: ""
             val npc = view.npc
@@ -955,6 +1013,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
 
     private fun changeParty(change: (JsonArray) -> Unit) {
         change(draft.getAsJsonArray("party") ?: JsonArray().also { draft.add("party", it) })
+        draft.getAsJsonObject("battleDraw")?.let { options ->
+            val size = draft.getAsJsonArray("party").size()
+            val fixed = array(options, "fixed")
+            for (i in fixed.size() - 1 downTo 0) if (fixed[i].asInt > size) fixed.remove(i)
+        }
         message = "파티 초안을 변경했습니다. 저장을 눌러 반영하세요."
         rebuildWidgets()
     }

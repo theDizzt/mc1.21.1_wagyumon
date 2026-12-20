@@ -46,12 +46,25 @@ object TrainerModule : WagyumonModule {
     private const val TAG = "wagyumon.trainer."
     /** reach: max talking distance; larger for dialogues a trainer opened by spotting the player from afar. */
     private data class Dialogue(val token: UUID, val npc: UUID, val dimension: ResourceLocation, val expires: Long, val pausesRoute: Boolean,
-        val reach: Double = 6.0, val opponentSpecies: List<String>? = null)
+        val reach: Double = 6.0, val opponentSpecies: List<String>? = null,
+        val lineup: List<String>, val definition: TrainerDefinition)
     /** A trainer walking toward a player it spotted; expires after [until] (server tick). */
     private data class Approach(val player: UUID, val until: Int)
     private val approaching = mutableMapOf<UUID, Approach>()
     /** (npc, player) → last time this trainer engaged this player, for the re-engage delay. */
     private val engaged = mutableMapOf<Pair<UUID, UUID>, Long>()
+    private data class Draw(val trainer: String, val lineup: List<String>, val expires: Long)
+    private val pendingDraws = mutableMapOf<Pair<UUID, UUID>, Draw>()
+
+    private fun drawLineup(t: TrainerDefinition, npc: UUID, player: UUID): List<String> {
+        if (!t.battleDraw.enabled) return t.party
+        val key = npc to player
+        val now = System.currentTimeMillis()
+        val lineup = pendingDraws[key]?.takeIf { it.trainer == t.id && it.expires > now }?.lineup
+            ?: t.battleDraw.draw(t.party)
+        pendingDraws[key] = Draw(t.id, lineup, now + 120_000L)
+        return lineup
+    }
     private data class Match(val player: UUID, val npc: UUID, val trainer: TrainerDefinition,
         val badges: List<com.wagyumon.feature.badges.BadgeDefinition>) {
         var timedRequest: ShowdownActionRequest? = null
@@ -64,7 +77,7 @@ object TrainerModule : WagyumonModule {
     /** id → shown name of every trainer/NPC definition (quest editor pickers). */
     fun trainerNames(): Map<String, String> = definitions.mapValues { display(it.value) }
     fun sampleUsers(id: String): List<String> = definitions.values
-        .filter { t -> t.party.any { TrainerParty.sampleId(it) == id } }.map { it.id }
+        .filter { t -> t.partySources().any { TrainerParty.sampleId(it) == id } }.map { it.id }
     private val npcs = mutableMapOf<UUID, NPCEntity>()
     private val appliedSkins = mutableMapOf<UUID, String>()
     private val dialogues = mutableMapOf<UUID, Dialogue>()
@@ -157,6 +170,8 @@ object TrainerModule : WagyumonModule {
         TrainerPortraits.reload()
         definitions = replacement
         dialogues.clear()
+        pendingDraws.clear()
+        approaching.clear()
         npcs.values.toList().forEach { if (busy(it)) refreshAfterBattle += it.uuid else apply(it) }
         Wagyumon.LOGGER.info("필드 트레이너 {}종 로드", definitions.size)
         return true
@@ -230,14 +245,22 @@ object TrainerModule : WagyumonModule {
         val t = definitions[id]
         if (!active() || t == null || !moves(t)) { TrainerPatrol.freeze(npc); return true }
         try {
-            val paused = busy(npc) || dialogues.values.any { it.npc == npc.uuid && it.pausesRoute && it.expires >= System.currentTimeMillis() }
+            val entry = scheduled(npc, t)
+            TrainerPatrol.routine(npc, t.patrol, entry)
+            val paused = busy(npc) || TrainerTalk.speaking(npc.id) ||
+                dialogues.values.any { it.npc == npc.uuid && it.expires >= System.currentTimeMillis() }
+            if (paused || !(entry?.approaches(t.behavior.approach) ?: t.behavior.approach) ||
+                !(entry?.detects(t.behavior.engage) ?: t.behavior.engage))
+                approaching.remove(npc.uuid)?.let { TrainerPatrol.stop(npc) }
             val approach = approaching[npc.uuid]
             if (approach != null && !paused) {
                 val player = npc.server?.playerList?.getPlayer(approach.player)
                 val reach = t.behavior.sightRange + 4.0
                 NpcPoses.set(npc, "") // walking up to the player: stand
                 when {
-                    player == null || player.level() != npc.level() || player.distanceToSqr(npc) > reach * reach ||
+                    player == null || !player.isAlive || player.isSpectator || player.isCreative ||
+                        player.uuid in dialogues || TrainerTalk.reading(player.uuid) ||
+                        player.level() != npc.level() || player.distanceToSqr(npc) > reach * reach ||
                         npc.server!!.tickCount > approach.until -> { approaching.remove(npc.uuid); TrainerPatrol.stop(npc) }
                     TrainerPatrol.approach(npc, t.patrol, player) -> {
                         approaching.remove(npc.uuid)
@@ -249,8 +272,12 @@ object TrainerModule : WagyumonModule {
             val look = if (t.behavior.lookAtPlayers) npc.level().getNearestPlayer(npc, minOf(t.behavior.sightRange, 8).toDouble())
                 ?.takeIf { !it.isSpectator } else null
             // [20] A schedule entry for this hour wins over the route / wander / stand modes.
-            val entry = scheduled(npc, t)
             val pose = when {
+                entry?.activity == "route" -> { TrainerPatrol.tick(npc, t.patrol, paused); "" }
+                entry?.activity == "wander" -> {
+                    TrainerPatrol.wander(npc, t.patrol, t.behavior, paused, look, Vec3(entry.x, entry.y, entry.z))
+                    ""
+                }
                 entry != null -> if (TrainerPatrol.holdAt(npc, t.patrol, paused, look, Vec3(entry.x, entry.y, entry.z), entry.facing()))
                     entry.pose.ifEmpty { t.appearance.npcPose } else ""
                 t.patrol.enabled -> { TrainerPatrol.tick(npc, t.patrol, paused); "" }
@@ -544,16 +571,17 @@ object TrainerModule : WagyumonModule {
             return
         }
         val status = unavailable(player, npc, t, reach)
+        val lineup = if (status == null) drawLineup(t, npc.uuid, player.uuid) else t.party
         val preview = if (status == null && t.rules.teamPreview) {
             try {
-                TrainerParty.create(t.party).map { it.species.resourceIdentifier.toString() }
+                TrainerParty.create(lineup).map { it.species.resourceIdentifier.toString() }
             } catch (e: Exception) {
                 Wagyumon.LOGGER.warn("트레이너 {} 파티 미리보기 실패", t.id, e)
                 tell(player, "상대 파티를 불러올 수 없습니다. 관리자에게 알려 주세요.")
                 return
             }
         } else null
-        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach, preview)
+        val session = Dialogue(UUID.randomUUID(), npc.uuid, player.level().dimension().location(), System.currentTimeMillis() + 120_000, status == null, reach, preview, lineup, t)
         dialogues[player.uuid] = session
         if (session.pausesRoute) TrainerPatrol.stop(npc)
         if (status == null) com.wagyumon.feature.music.TrainerBattleMusic.prefetch(player, t.battleMusic)
@@ -597,7 +625,7 @@ object TrainerModule : WagyumonModule {
             val due = nextIdle.getOrPut(npc.uuid) { tick + npc.random.nextInt(b.idleInterval * 20) }
             if (tick < due) continue
             nextIdle[npc.uuid] = tick + b.idleInterval * 20
-            if (busy(npc) || npc.deltaMovement.horizontalDistanceSqr() > 1.0E-4) continue
+            if (busy(npc) || TrainerTalk.speaking(npc.id) || npc.deltaMovement.horizontalDistanceSqr() > 1.0E-4) continue
             if (dialogues.values.any { it.npc == npc.uuid && it.expires >= now }) continue
             npc.playAnimation(b.idleAnimation, emptyList())
         }
@@ -638,6 +666,10 @@ object TrainerModule : WagyumonModule {
         }
         val npc = npcs[session.npc] ?: return
         val t = definitions[trainerId(npc)] ?: return
+        if (session.definition !== t) {
+            tell(player, "트레이너 설정이 갱신되었습니다. 다시 대화해 주세요.")
+            return
+        }
         unavailable(player, npc, t, session.reach)?.let { tell(player, it); return }
         val selected = if (t.rules.partySize > 0) {
             val available = eligible(player, t.rules).associateBy { it.uuid }
@@ -653,7 +685,7 @@ object TrainerModule : WagyumonModule {
             TrainerPatrol.stop(npc)
             // A fresh NPC party for each challenge; it never replaces or heals the player's party.
             val party = NPCPartyStore(npc)
-            val members = TrainerParty.create(t.party)
+            val members = TrainerParty.create(session.lineup)
             if (t.rules.teamPreview && members.map { it.species.resourceIdentifier.toString() } != session.opponentSpecies) {
                 tell(player, "상대 명단이 변경되었습니다. 다시 대화해 확인하세요.")
                 return
@@ -665,7 +697,7 @@ object TrainerModule : WagyumonModule {
                 members.forEachIndexed { index, pokemon ->
                     if (pokemon.level == levels[index]) return@forEachIndexed
                     pokemon.level = levels[index]
-                    if (TrainerParty.autoMoves(t.party[index])) pokemon.initializeMoveset(true)
+                    if (TrainerParty.autoMoves(session.lineup[index])) pokemon.initializeMoveset(true)
                 }
             }
             members.forEachIndexed { index, pokemon -> party.set(index, pokemon) }
@@ -686,6 +718,7 @@ object TrainerModule : WagyumonModule {
             } finally { authorizedStart = null }
             when (result) {
                 is SuccessfulBattleStart -> {
+                    pendingDraws.remove(npc.uuid to player.uuid)
                     matches[result.battle.battleId] = Match(player.uuid, npc.uuid, t, com.wagyumon.feature.badges.BadgeCatalog.forTrainer(t.id))
                     com.wagyumon.feature.music.TrainerBattleMusic.start(player, result.battle.battleId, t.battleMusic)
                     dialogues.entries.removeIf { it.value.npc == npc.uuid }
@@ -846,6 +879,7 @@ object TrainerModule : WagyumonModule {
         }
         val now = System.currentTimeMillis()
         engaged.entries.removeIf { now - it.value > 3_600_000L }
+        pendingDraws.entries.removeIf { it.value.expires <= now }
         val finished = matches.filterKeys { BattleRegistry.getBattle(it) == null }.keys
         finished.forEach { battle -> matches.remove(battle)?.let { npcs[it.npc]?.let(::apply) } }
         refreshAfterBattle.toList().forEach { uuid ->
@@ -900,7 +934,9 @@ object TrainerModule : WagyumonModule {
             val t = definitions[trainerId(npc) ?: continue] ?: continue
             val b = t.behavior
             // Talk-only NPCs spot players only when they have "detect" events (e.g. a story NPC calling out).
-            if (!b.engage || npc.isRemoved || npc.uuid in approaching || busy(npc)) continue
+            val entry = scheduled(npc, t)
+            if (!(entry?.detects(b.engage) ?: b.engage) || npc.isRemoved || npc.uuid in approaching ||
+                busy(npc) || TrainerTalk.speaking(npc.id)) continue
             if (t.talkOnly && t.events.none { it.trigger == "detect" }) continue
             if (dialogues.values.any { it.npc == npc.uuid && it.expires >= now }) continue
             val range = b.sightRange.toDouble()
@@ -908,7 +944,8 @@ object TrainerModule : WagyumonModule {
                 .filter { p ->
                     !p.isSpectator && !p.isCreative && p.isAlive &&
                         p.distanceToSqr(npc) <= range * range && kotlin.math.abs(p.y - npc.y) <= 4.0 &&
-                        p.uuid !in dialogues && now - (engaged[npc.uuid to p.uuid] ?: 0L) >= b.reengageSeconds * 1000L &&
+                        p.uuid !in dialogues && !TrainerTalk.reading(p.uuid) &&
+                        now - (engaged[npc.uuid to p.uuid] ?: 0L) >= b.reengageSeconds * 1000L &&
                         npc.hasLineOfSight(p) && !hiddenFrom(npc, p) && (if (t.talkOnly) detectable(p, npc, t) else unavailable(p, npc, t, range + 2.0) == null)
                 }
                 .minByOrNull { it.distanceToSqr(npc) } ?: continue
@@ -923,13 +960,14 @@ object TrainerModule : WagyumonModule {
                 val screen = try { runEvents(target, t, "detect") } finally { npcPosition.remove(target.uuid) }
                 if (screen || t.talkOnly) continue
             }
-            if (b.approach && target.distanceToSqr(npc) > 2.5 * 2.5) {
+            if ((entry?.approaches(b.approach) ?: b.approach) && target.distanceToSqr(npc) > 2.5 * 2.5) {
                 TrainerPatrol.stop(npc)
                 approaching[npc.uuid] = Approach(target.uuid, server.tickCount + 200)
             } else open(target, npc, engagedReach(t))
         }
     }
     override fun onPlayerLeave(player: ServerPlayer) {
+        pendingDraws.keys.removeIf { it.second == player.uuid }
         approaching.entries.removeIf { it.value.player == player.uuid }
         engaged.keys.removeIf { it.second == player.uuid }
         com.wagyumon.feature.music.TrainerBattleMusic.leave(player)
@@ -939,11 +977,13 @@ object TrainerModule : WagyumonModule {
         TrainerTalk.leave(player); TrainerPortraits.leave(player); talkPrefix.remove(player.uuid)
     }
     override fun onDisabled() {
+        pendingDraws.clear()
         com.wagyumon.feature.music.TrainerBattleMusic.clear(Wagyumon.server)
         dialogues.clear(); lastOpen.clear(); approaching.clear(); engaged.clear(); npcs.values.toList().forEach(TrainerPatrol::freeze)
         TrainerChoices.clear(); TrainerTalk.clear(); talkPrefix.clear(); nextIdle.clear()
     }
     override fun onServerStopping(server: MinecraftServer) {
+        pendingDraws.clear()
         com.wagyumon.feature.music.TrainerBattleMusic.clear()
         npcs.values.toList().filterNot { it.isRemoved }.forEach(TrainerPatrol::freeze)
         TrainerPatrol.clear(); TrainerChoices.clear(); TrainerTalk.clear(); talkPrefix.clear(); nextIdle.clear()

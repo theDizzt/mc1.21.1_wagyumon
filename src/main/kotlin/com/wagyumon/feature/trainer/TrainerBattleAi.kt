@@ -36,7 +36,7 @@ import com.cobblemon.mod.common.net.messages.client.battle.BattleHealthChangePac
  *   that is likely to lose. Lower skill makes more mistakes. See [TacticalAI].
  */
 object TrainerBattleAi {
-    val MODES = listOf("default", "random", "aggressive", "tactical", "story_leader", "noop")
+    val MODES = listOf("default", "random", "aggressive", "tactical", "predictive", "boss", "story_leader", "noop")
 
     /** null = keep the AI Cobblemon created (StrongBattleAI with the trainer's skill). */
     fun create(mode: String, skill: Int): BattleAI? = when (mode) {
@@ -44,6 +44,8 @@ object TrainerBattleAi {
         "aggressive" -> AggressiveAI(skill)
         "story_leader" -> StoryLeaderAI(skill)
         "tactical" -> TacticalAI(skill)
+        "predictive" -> TacticalAI(skill, predict = true)
+        "boss" -> TacticalAI(skill, boss = true)
         "noop" -> NoOpAI
         else -> null
     }
@@ -283,7 +285,7 @@ object TrainerBattleAi {
         return offence.coerceAtMost(1.2) - threatShare(opponent, mon).coerceAtMost(1.5)
     }
 
-    private class TacticalAI(skill: Int) : BattleAI {
+    private class TacticalAI(skill: Int, private val predict: Boolean = false, private val boss: Boolean = false) : BattleAI {
         private val strong = StrongBattleAI(skill)
         private val random = java.util.Random()
         /** Chance to pick a random move instead (skill 5 never, skill 0 about one turn in three). */
@@ -291,6 +293,18 @@ object TrainerBattleAi {
         /** Moves used this battle per Pokémon, so boosts and hazards are not spammed. */
         private val used = HashMap<java.util.UUID, MutableMap<String, Int>>()
         private val lastSwitch = HashMap<java.util.UUID, Int>()
+        private val seen = mutableSetOf<java.util.UUID>()
+
+        /** Only consider opponents that have actually appeared. Never inspect the player's pending choice. */
+        private fun likelySwitch(self: BattlePokemon, active: ActiveBattlePokemon): BattlePokemon? {
+            if (!predict) return null
+            val foes = opponents(active)
+            foes.forEach { seen += it.uuid }
+            val foe = foes.singleOrNull() ?: return null
+            if (hpFraction(foe) < 0.25 || matchup(self, foe) < 0.35) return null
+            return foe.actor.pokemonList.filter { it.uuid in seen && it.uuid != foe.uuid && it.health > 0 }
+                .minByOrNull { matchup(self, it) }?.takeIf { matchup(self, it) < 0.0 }
+        }
 
         override fun choose(activeBattlePokemon: ActiveBattlePokemon, battle: PokemonBattle, aiSide: BattleSide, moveset: ShowdownMoveset?, forceSwitch: Boolean): ShowdownActionResponse {
             val active = activeBattlePokemon
@@ -306,17 +320,34 @@ object TrainerBattleAi {
 
             var best: Triple<InBattleMove, Targetable?, Double>? = null
             var bestDamage = 0.0
+            val incoming = likelySwitch(self, active)
             for (move in usable) {
                 val template = Moves.getByName(move.id) ?: continue
                 val candidates: List<Targetable?> = targets(active, move).ifEmpty { listOf(null) }
                 for (target in candidates) {
                     val foe = (target as? ActiveBattlePokemon)?.takeIf { !it.isAllied(active) }?.battlePokemon
-                    val value = value(self, template, move.id, foe, active) + random.nextDouble() * 3.0
+                    var value = value(self, template, move.id, foe, active)
+                    if (incoming != null && foe != null && template.power > 0 && template.damageCategory != DamageCategories.STATUS) {
+                        val coverage = this.value(self, template, move.id, incoming, active)
+                        value = 0.66 * value + 0.34 * coverage
+                    }
+                    if (boss && template.power > 0 && template.damageCategory != DamageCategories.STATUS &&
+                        move.target.name in setOf("allAdjacentFoes", "allAdjacent")) {
+                        val foes = opponents(active)
+                        val spread = if (foes.size > 1) 0.75 else 1.0
+                        val damage = foes.sumOf { damageShare(self, template, it).coerceAtMost(1.0) }
+                        val friendly = if (move.target.name == "allAdjacent") active.getSide().activePokemon
+                            .mapNotNull { it.battlePokemon }.filter { it.uuid != self.uuid && it.health > 0 }
+                            .sumOf { damageShare(self, template, it).coerceAtMost(1.0) } else 0.0
+                        val accuracy = template.accuracy.let { if (it in 0.01..100.0) it / 100.0 else 1.0 }
+                        value = (damage - friendly) * 100 * spread * accuracy
+                    }
+                    value += random.nextDouble() * 3.0
                     if (foe != null) bestDamage = maxOf(bestDamage, damageShare(self, template, foe))
                     if (best == null || value > best.third) best = Triple(move, target, value)
                 }
             }
-            switchOut(active, battle, moveset, self, bestDamage)?.let { return it }
+            if (!boss) switchOut(active, battle, moveset, self, bestDamage)?.let { return it }
             val (move, target) = best ?: return DefaultActionResponse()
             val counts = used.getOrPut(self.uuid) { HashMap() }
             counts[move.id] = (counts[move.id] ?: 0) + 1
@@ -364,7 +395,12 @@ object TrainerBattleAi {
                 if (status == "leech") return if (bp(foe).types.any { it.showdownId == "grass" } || times(self, id) > 0) 0.0 else 40.0 * accuracy
                 return if (times(self, id) > 0) 0.0 else 28.0 * accuracy // confusion etc.
             }
-            if (id in AIUtility.selfRecoveryMoves) return when { hp < 0.45 -> 85.0; hp < 0.6 -> 40.0; else -> 0.0 }
+            if (id in AIUtility.selfRecoveryMoves) return when {
+                boss && hp < 0.5 && threat < 1.0 && times(self, id) < 2 -> 110.0
+                hp < 0.45 -> 85.0
+                hp < 0.6 -> 40.0
+                else -> 0.0
+            }
             AIUtility.boostFromMoves[id]?.let { boosts ->
                 val maxed = boosts.keys.all { (self.statChanges[it] ?: 0) >= 2 }
                 if (maxed || hp < 0.7 || threat >= 0.6) return 0.0

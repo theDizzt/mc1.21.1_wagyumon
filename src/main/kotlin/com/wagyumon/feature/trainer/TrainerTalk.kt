@@ -46,8 +46,10 @@ data class TrainerTalkDonePayload(val token: UUID, val read: Boolean) : CustomPa
 object TrainerTalk {
     const val MAX_LINES = 40
     private class Pending(val token: UUID, val expires: Long, val trainer: String, val name: String, val lines: List<String>,
-        val onDone: (() -> Unit)?)
+        val onDone: (() -> Unit)?, val speaker: Int = -1)
     private val pending = HashMap<UUID, Pending>()
+    fun speaking(npc: Int) = pending.values.any { it.speaker == npc && it.expires >= System.currentTimeMillis() }
+    fun reading(player: UUID) = pending[player]?.let { it.speaker >= 0 && it.expires >= System.currentTimeMillis() } == true
     private val gson = TrainerEditorUi.gson
 
     fun register() {
@@ -77,7 +79,7 @@ object TrainerTalk {
         val token = UUID.randomUUID()
         val view = TalkView(token.toString(), "talk", name, npc, portrait, shown, portraits = portraits(portrait, shown), trainer = trainer)
         if (!WagyumonNetwork.send(player, TrainerTalkPayload(gson.toJson(view)))) return false
-        replace(player, Pending(token, System.currentTimeMillis() + 600_000, trainer, name, shown, onDone))
+        replace(player, Pending(token, System.currentTimeMillis() + 600_000, trainer, name, shown, onDone, npc))
         return true
     }
 
