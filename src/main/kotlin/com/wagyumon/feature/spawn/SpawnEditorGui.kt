@@ -51,7 +51,7 @@ object SpawnEditorGui {
                 val slot = p["slot"].asInt
                 require(region.length <= 64 && slot in 0..4096)
                 val action = p["action"].asString
-                if (action == "get") open(player, region, slot)
+                if (action == "get") open(player, region, slot, cached = p["catalogRevision"]?.asString)
                 else if (action == "clearWild") {
                     val permit = clearPermits.remove(player.uuid)
                     require(permit != null && permit.region == region && permit.token.toString() == p["clearToken"].asString && player.server.tickCount <= permit.expires) { "정리 확인이 만료되었습니다. 새로고침하세요." }
@@ -161,7 +161,7 @@ object SpawnEditorGui {
         ?: RegionSpawnFormat.HABITATS.entries.firstOrNull { it.value == entry["spawnablePositionType"]?.asString }?.key
         ?: RegionSpawnFormat.autoHabitat(entry["pokemon"]?.asString ?: "")
 
-    fun open(player: ServerPlayer, requested: String = "", requestedSlot: Int = 0, message: String = "") {
+    fun open(player: ServerPlayer, requested: String = "", requestedSlot: Int = 0, message: String = "", cached: String? = null) {
         require(Permissions.isAdmin(player.createCommandSourceStack()))
         val root = RegionSpawnModule.readJson()
         val regions = RegionConfigFile.read().regions
@@ -170,6 +170,7 @@ object SpawnEditorGui {
         val table = root.getAsJsonObject("regions")?.getAsJsonObject(region)
         val entries = table?.getAsJsonArray("spawns")
         val count = entries?.size() ?: 0
+        val levels = runCatching { RegionSpawnFormat.stageLevels(table?.get("levels"), region) }.getOrDefault(emptyList())
         val slot = requestedSlot.coerceIn(0, count)
         val entry = if (slot < count) entries!![slot].asJsonObject else JsonObject()
         val permit = ClearPermit(region, java.util.UUID.randomUUID(), player.server.tickCount + 1200)
@@ -200,21 +201,32 @@ object SpawnEditorGui {
             })
             addProperty("replace", table?.get("replaceDefault")?.asBoolean ?: (table != null))
             addProperty("pokemon", entry["pokemon"]?.asString ?: "")
-            val levels = runCatching { RegionSpawnFormat.stageLevels(table?.get("levels"), region) }.getOrDefault(emptyList())
             addProperty("level", entry["level"]?.asString ?: RegionSpawnFormat.autoLevel(levels, entry["pokemon"]?.asString ?: "") ?: "5-10")
             addProperty("weight", entry["weight"]?.asDouble ?: 10.0)
             addProperty("habitat", habitat(entry)); addProperty("bucket", entry["bucket"]?.asString ?: "common")
         }
-        // Keep navigation available even for tables too large for a single view packet.
-        val start = (slot - 64).coerceIn(0, (count - 128).coerceAtLeast(0))
-        val names = com.google.gson.JsonArray()
-        for (i in start until minOf(count, start + 128)) {
-            names.add(entries!![i].asJsonObject["pokemon"]?.asString.orEmpty().substringBefore(' ').take(40))
-        }
-        if (view.toString().length + names.toString().length < 32700) {
-            view.addProperty("start", start)
-            view.add("names", names)
-        }
+        val current = view["revision"].asString
+        view.addProperty("reuseCatalog", cached == current)
         check(WagyumonNetwork.send(player, SpawnEditView(view.toString()))) { "스폰 편집 GUI를 지원하는 클라이언트가 필요합니다." }
+        if (cached == current) return
+        // Keep each packet below the view codec limit, including escaped JSON characters.
+        for (start in 0 until count step 32) {
+            val rows = com.google.gson.JsonArray()
+            for (i in start until minOf(count, start + 32)) {
+                val item = entries!![i].asJsonObject
+                val pokemon = item["pokemon"]?.asString.orEmpty()
+                rows.add(com.google.gson.JsonArray().apply {
+                    add(pokemon.trim().substringBefore(' ').take(80))
+                    add((item["level"]?.asString ?: RegionSpawnFormat.autoLevel(levels, pokemon) ?: "5-10").take(12))
+                    add(habitat(item).take(16))
+                    add((item["bucket"]?.asString ?: "common").take(16))
+                    add(item["weight"]?.asDouble ?: 10.0)
+                })
+            }
+            WagyumonNetwork.send(player, SpawnEditView(JsonObject().apply {
+                addProperty("region", region); addProperty("revision", current)
+                addProperty("start", start); add("catalog", rows)
+            }.toString()))
+        }
     }
 }

@@ -1,6 +1,11 @@
 package com.wagyumon.client.spawn
 
 import com.wagyumon.client.editor.EditorOptions
+import com.wagyumon.client.editor.OptionPickerScreen
+import com.wagyumon.client.editor.Option
+import com.wagyumon.client.pokedex.DexModels
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
+import com.wagyumon.feature.spawn.SpawnCatalogEntry as Entry
 import com.wagyumon.client.editor.EditorScroll
 import com.wagyumon.client.editor.LightEditor
 import com.wagyumon.client.editor.LightTheme
@@ -28,8 +33,42 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
     private var waiting = false
     private var ticks = 0
     private var message = ""
-    private val sidebar get() = (width / 3).coerceIn(110, 170)
-    private val catalog = EditorScroll(22)
+    private val sidebar get() = (width * 2 / 5).coerceIn(120, 210)
+    private val catalog = EditorScroll(36)
+    private val habitats = linkedMapOf("land" to "육상", "water" to "수중", "air" to "공중",
+        "surface" to "수면", "seafloor" to "물 바닥", "lava" to "용암 바닥")
+    private val tiers = linkedMapOf("common" to "일반", "uncommon" to "고급", "rare" to "희귀",
+        "ultra-rare" to "초희귀", "boss" to "보스")
+    private val entries = mutableListOf<Entry>()
+    private val visibleRows = mutableListOf<Pair<Entry, Int>>()
+    private var results = emptyList<Entry>()
+    private var query = ""
+    private var refilter = false
+    private lateinit var search: EditBox
+
+    private fun acceptCatalog(packet: JsonObject) {
+        if (packet["region"] != state["region"] || packet["revision"] != state["revision"] ||
+            packet["start"].asInt != entries.size) return
+        for (row in packet.getAsJsonArray("catalog")) {
+            val fields = row.asJsonArray
+            val id = fields[0].asString
+            val name = EditorOptions.speciesName(if (':' in id) id else "cobblemon:$id")
+            val area = fields[2].asString
+            val tier = fields[3].asString
+            entries += Entry(entries.size, id, name, fields[1].asString, area, tier, fields[4].asString)
+        }
+        if (entries.size == state["count"].asInt) {
+            reveal = true
+            filterCatalog()
+        }
+    }
+
+    private fun filterCatalog() {
+        val terms = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        results = if (terms.isEmpty()) entries else entries.filter { it.matches(terms, habitats, tiers) }
+        refilter = false
+        rebuildWidgets()
+    }
     private val detail = EditorScroll(24)
     private val labels = mutableListOf<Pair<String, Int>>()
     private var reveal = true
@@ -42,9 +81,16 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         message = state["message"].asString; dirty = false
     }
     fun update(next: JsonObject) {
+        if (next.has("catalog")) { acceptCatalog(next); return }
         waiting = false
         if (next.has("error")) message = next["error"].asString
-        else { state = next; reveal = true; load() }
+        else {
+            if (next["region"] != state["region"]) { query = ""; detail.reset() }
+            if (next["reuseCatalog"]?.asBoolean != true) {
+                entries.clear(); results = emptyList(); catalog.reset()
+            }
+            state = next; reveal = true; load()
+        }
         rebuildWidgets()
     }
     private fun confirm(text: String, action: () -> Unit) {
@@ -60,6 +106,8 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             val p = JsonObject().apply {
                 addProperty("action", action); addProperty("region", region); addProperty("slot", slot)
                 addProperty("revision", state["revision"].asString); addProperty("value", value)
+                if (action == "get" && region == state["region"].asString && entries.size == state["count"].asInt)
+                    addProperty("catalogRevision", state["revision"].asString)
                 if (airRange != null) { addProperty("min", airRange.first); addProperty("max", airRange.last) }
                 extra?.entrySet()?.forEach { (key, v) -> add(key, v) }
                 if (action == "save") {
@@ -92,22 +140,28 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         val side = sidebar
         button("◀", 6, 25, 22) { navigate(state["previous"].asString, 0) }.active = state["previous"].asString != region
         button("▶", side - 28, 25, 22) { navigate(state["next"].asString, 0) }.active = state["next"].asString != region
-        button("+ 새 항목", 6, 48, side - 12) { navigate(region, count) }.active = region.isNotEmpty()
-        val start = state["start"]?.asInt ?: slot
-        val names = state.getAsJsonArray("names")
-        val end = start + (names?.size() ?: 0)
-        catalog.begin(6, 72, side - 16, height - 34)
-        names?.forEachIndexed { index, name ->
-            val i = start + index
-            val y = catalog.row(18) ?: return@forEachIndexed
-            val id = name.asString
-            val title = "${i + 1}. " + EditorOptions.speciesName(if (':' in id) id else "cobblemon:$id")
-            button((if (i == slot) "§e" else "") + title, 6, y, catalog.width) { navigate(region, i) }
-                .tooltip = Tooltip.create(Component.literal("$title\n$id"))
+        button("+ 추가", side - 49, 5, 43) { navigate(region, count) }.active = region.isNotEmpty()
+        search = addRenderableWidget(EditBox(font, 6, 48, side - 34, 18, Component.literal("스폰 검색")).apply {
+            setMaxLength(80); value = query
+            setHint(Component.literal("이름 / ID / 조건"))
+            setTooltip(Tooltip.create(Component.literal("이름, ID, 서식지, 희귀도 또는 #번호\n띄어쓰기로 조건 조합 (예: 수중 희귀)")))
+            setResponder { query = it; refilter = true; reveal = false; catalog.reset() }
+        })
+        button("×", side - 25, 48, 19) { search.value = "" }
+        visibleRows.clear()
+        catalog.begin(6, 72, side - 16, height - 32)
+        results.forEach { row ->
+            val y = catalog.row(32) ?: return@forEach
+            visibleRows += row to y
+            val entry = button(if (row.index == slot) "§e" else "", 6, y, catalog.width) { navigate(region, row.index) }
+            entry.height = 32
+            entry.tooltip = Tooltip.create(Component.literal("#${row.index + 1}  ${row.name} · ${row.id}\nLv.${row.level}  ${habitats[row.area]} · ${tiers[row.tier]}\n상대 가중치 ${row.weight}"))
         }
         val half = (side - 16) / 2
-        button("이전", 6, height - 26, half) { navigate(region, slot - 1) }.active = slot > 0
-        button("다음", 10 + half, height - 26, half) { navigate(region, slot + 1) }.active = slot < count
+        val prev = results.lastOrNull { it.index < slot }
+        val next = results.firstOrNull { it.index > slot }
+        button("이전", 6, height - 26, half) { prev?.let { navigate(region, it.index) } }.active = prev != null
+        button("다음", 10 + half, height - 26, half) { next?.let { navigate(region, it.index) } }.active = next != null
         val x = side + 9
         val w = width - x - 12
         button("추가 설정", width - 74, 6, 64) {
@@ -121,24 +175,33 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             val lw = minOf(86, w / 3)
             draw(x + lw, y, w - lw)
         }
-        row("포켓몬") { a, y, b -> field("포켓몬 ID / 속성 (예: pikachu)", pokemon, a, y, b, 2048) { pokemon = it } }
+        row("포켓몬") { a, y, b ->
+            field("포켓몬 ID / 속성 (예: pikachu)", pokemon, a, y, b - 39, 2048) { pokemon = it }
+            button("선택", a + b - 35, y, 35) {
+                val current = pokemon.trim().substringBefore(' ')
+                minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("스폰 포켓몬 선택"),
+                    EditorOptions.species { it.resourceIdentifier.path }, current.substringAfter(':')) {
+                    pokemon = it + pokemon.trim().removePrefix(current)
+                    dirty = true
+                })
+            }
+        }
         row("레벨 범위") { a, y, b ->
             field("최소 레벨", min, a, y, b / 2 - 3, 3) { min = it }
             field("최대 레벨", max, a + b / 2 + 3, y, b / 2 - 3, 3) { max = it }
         }
         row("가중치") { a, y, b -> field("상대 가중치 (퍼센트 아님)", weight, a, y, b, 20) { weight = it } }
-        val habitats = listOf("land", "water", "air", "surface", "seafloor", "lava")
-        val habitatNames = listOf("육상", "수중", "공중", "수면", "물 바닥", "용암 바닥")
         row("서식지") { a, y, b ->
-            button(habitatNames.getOrNull(habitats.indexOf(habitat)) ?: habitat, a, y, b) {
-                habitat = habitats[(habitats.indexOf(habitat) + 1) % habitats.size]; dirty = true; rebuildWidgets()
+            button((habitats[habitat] ?: habitat) + " ▾", a, y, b) {
+                minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("서식지 선택"),
+                    habitats.map { Option(it.key, it.value) }, habitat) { habitat = it; dirty = true })
             }
         }
-        val buckets = listOf("common", "uncommon", "rare", "ultra-rare", "boss")
         row("희귀도") { a, y, b ->
             val chance = state.getAsJsonObject("bucketChances")[bucket]?.asString?.let { " $it%" } ?: ""
-            button(bucket + chance, a, y, b) {
-                bucket = buckets[(buckets.indexOf(bucket) + 1) % buckets.size]; dirty = true; rebuildWidgets()
+            button((tiers[bucket] ?: bucket) + chance + " ▾", a, y, b) {
+                minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("희귀도 선택"),
+                    tiers.map { Option(it.key, it.value) }, bucket) { bucket = it; dirty = true })
             }.tooltip = Tooltip.create(Component.literal("등급 확률은 추가 설정에서 편집합니다. 같은 등급 안에서는 상대 가중치로 포켓몬을 고릅니다."))
         }
         val blocked = state["blockDefault"].asBoolean
@@ -165,7 +228,8 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             reveal = false
             val oldOffset = catalog.offset
             catalog.reset()
-            if (slot in start until end) catalog.scroll(-maxOf(0, slot - start - (catalog.bottom - catalog.top) / 44).toDouble())
+            val index = results.indexOfFirst { it.index == slot }
+            catalog.scroll(-maxOf(0, index - (catalog.bottom - catalog.top) / 72).toDouble())
             if (catalog.offset != oldOffset) return rebuildWidgets()
         }
         val bw = (w - 12) / 4
@@ -181,6 +245,12 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         else super.onClose()
     }
     override fun tick() {
+        if (refilter) {
+            val active = search.isFocused
+            val cursor = search.cursorPosition
+            filterCatalog()
+            if (active) { setFocused(search); search.moveCursorTo(cursor, false) }
+        }
         if (waiting && ++ticks > 200) { waiting = false; message = "응답 지연. 새로고침으로 저장 여부를 확인하세요." }
     }
     override fun isPauseScreen() = false
@@ -390,7 +460,43 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         val count = state["count"].asInt
         val slot = state["slot"].asInt
         val x = detail.x
-        g.drawString(font, "영역 스폰  $count", 7, 10, LightTheme.TEXT, false)
+        val counter = if (query.isBlank()) "스폰 $count" else "${results.size} / $count"
+        g.drawString(font, counter, 7, 10, LightTheme.TEXT, false)
+        if (visibleRows.isEmpty()) {
+            val empty = when {
+                entries.size < count -> "목록 불러오는 중…"
+                count == 0 -> "등록된 항목 없음"
+                else -> "검색 결과 없음"
+            }
+            g.drawString(font, empty, 10, 80, LightTheme.TEXT_DIM, false)
+        }
+        for ((row, y) in visibleRows) {
+            val selected = row.index == slot
+            val color = when (row.tier) {
+                "boss" -> 0xFFE75455.toInt()
+                "ultra-rare" -> 0xFF995BE2.toInt()
+                "rare" -> 0xFF488CDB.toInt()
+                "uncommon" -> 0xFF35A681.toInt()
+                else -> 0xFF8996A6.toInt()
+            }
+            val left = catalog.x + 4
+            g.fill(left, y + 5, left + 2, y + 27, color)
+            PokemonSpecies.getByName(row.id.substringAfter(':'))?.let { species ->
+                g.enableScissor(left + 3, y + 2, left + 32, y + 30)
+                DexModels.portrait(g, species, emptySet(), left + 17f, y + 1f, 28f, false,
+                    (minecraft?.player?.tickCount ?: 0) + delta)
+                g.disableScissor()
+            }
+            val room = catalog.width - 42
+            val name = "${row.index + 1}. ${row.name}"
+            val area = habitats[row.area] ?: row.area
+            val info = "Lv.${row.level} · $area"
+            val full = "$info · ${tiers[row.tier] ?: row.tier}"
+            g.drawString(font, font.plainSubstrByWidth(name, room), left + 34, y + 5,
+                if (selected) -1 else LightTheme.TEXT, false)
+            g.drawString(font, font.plainSubstrByWidth(if (font.width(full) <= room) full else info, room),
+                left + 34, y + 18, if (selected) -1 else LightTheme.TEXT_DIM, false)
+        }
         val short = font.plainSubstrByWidth(region, sidebar - 60)
         g.drawString(font, short, (sidebar - font.width(short)) / 2, 30, LightTheme.ACCENT_TEXT, false)
         val header = if (slot == count) "새 항목" else "항목 ${slot + 1} / $count"
@@ -411,6 +517,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                 val data = JsonParser.parseString(packet.json).asJsonObject
                 val screen = client.screen as? SpawnEditorScreen
                 if (screen != null) screen.update(data)
+                else if (data.has("catalog")) return@receive
                 else if (!data.has("error")) client.setScreen(SpawnEditorScreen(data))
                 else client.player?.sendSystemMessage(Component.literal(data["error"].asString))
             }
