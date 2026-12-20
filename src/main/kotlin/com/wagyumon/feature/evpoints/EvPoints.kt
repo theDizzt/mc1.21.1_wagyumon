@@ -45,7 +45,7 @@ object EvPoints {
         return IntArray(STATS.size) { stored.getOrNull(it)?.coerceAtLeast(0) ?: 0 }
     }
 
-    private fun setPoints(pokemon: Pokemon, points: IntArray) {
+    internal fun setPoints(pokemon: Pokemon, points: IntArray) {
         if (points.all { it == 0 }) pokemon.persistentData.remove(KEY)
         else pokemon.persistentData.put(KEY, IntArrayTag(points))
     }

@@ -106,7 +106,8 @@ object PokemonEditor {
         } else if (!com.wagyumon.feature.species.HoehwaDex.allows(pokemon.species.resourceIdentifier)) {
             EditorDetailPayload(targetId, pokemonId, null, null, "회화 본토·비경 도감에 없는 포켓몬은 조회할 수 없습니다.", false)
         } else {
-            EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message, success, CaptureRecord.of(pokemon))
+            EditorDetailPayload(targetId, pokemonId, specOf(pokemon), optionsOf(pokemon), message.take(1024), success,
+                CaptureRecord.of(pokemon), OwnedPokemonFields(pokemon).fields)
         }
         WagyumonNetwork.send(admin, payload)
     }
@@ -165,13 +166,18 @@ object PokemonEditor {
             sendDetail(admin, payload.target, payload.pokemon, "", false)
             return
         }
-        val errors = validate(pokemon, payload.spec) + listOfNotNull(payload.capture?.error())
+        val extras = OwnedPokemonFields(pokemon)
+        val baseErrors = validate(pokemon, payload.spec)
+        val errors = baseErrors + listOfNotNull(payload.capture?.error(),
+            if (baseErrors.isEmpty()) extras.error(payload.edits, payload.spec) else null)
         if (errors.isNotEmpty()) {
             sendDetail(admin, payload.target, payload.pokemon, "수정하지 않았습니다: " + errors.joinToString(" / "), false)
             return
         }
         val before = specOf(pokemon)
         val changed = apply(pokemon, before, payload.spec).toMutableList()
+        val extraChanges = extras.applyChanges(payload.edits)
+        if (extraChanges.isNotEmpty()) changed += "확장 " + extraChanges.distinct().joinToString("·")
         payload.capture?.takeIf { it != CaptureRecord.of(pokemon) }?.let { record ->
             record.save(pokemon)
             WagyumonNetwork.send(target, record)
@@ -184,7 +190,7 @@ object PokemonEditor {
         Wagyumon.LOGGER.info(
             "[편집기] {} → {} 의 {} ({}) 수정: {}",
             admin.gameProfile.name, target.gameProfile.name, before.species, pokemon.uuid,
-            changed.joinToString(", ") { field -> if (field == "포획 기록") field else "$field ${describe(before, field)} → ${describe(specOf(pokemon), field)}" },
+            changed.joinToString(", ") { field -> if (field == "포획 기록" || field.startsWith("확장 ")) field else "$field ${describe(before, field)} → ${describe(specOf(pokemon), field)}" },
         )
         sendDetail(admin, payload.target, payload.pokemon, "적용했습니다: " + changed.joinToString(", "), true)
         open(admin, target) // 목록의 이름·레벨 갱신
@@ -353,7 +359,10 @@ object PokemonEditor {
             pokemon.teraType = TeraTypes.get(id(spec.teraType)!!)!!
             changed += "테라 타입"
         }
-        if (spec.originalTrainer != before.originalTrainer && spec.originalTrainer.isNotBlank()) {
+        if (spec.originalTrainer != before.originalTrainer && spec.originalTrainer.isBlank()) {
+            pokemon.removeOriginalTrainer()
+            changed += "어버이"
+        } else if (spec.originalTrainer != before.originalTrainer) {
             // 접속 중인 플레이어 이름이면 그 플레이어로, 아니면 이름만 있는 어버이로 기록한다.
             val online = Wagyumon.server?.playerList?.getPlayerByName(spec.originalTrainer)
             if (online != null) pokemon.setOriginalTrainer(online.uuid) else pokemon.setOriginalTrainer(spec.originalTrainer)

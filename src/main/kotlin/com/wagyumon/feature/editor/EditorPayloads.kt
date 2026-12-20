@@ -245,6 +245,12 @@ data class EditorAddPayload(val target: UUID, val box: Int, val slot: Int, val s
 }
 
 /** spec 이 null 이면 포켓몬을 찾지 못한 것 (목록에서 빠짐). message 는 상태 줄에 그대로 보인다. */
+/** Server-owned choices. Only edited key/value pairs travel back to the server. */
+data class ExtraField(val group: String, val key: String, val label: String, val value: String,
+                      val hint: String = "", val choices: List<String> = emptyList())
+
+private fun RegistryFriendlyByteBuf.extraCount() = readVarInt().also { require(it in 0..256) }
+
 data class EditorDetailPayload(
     val target: UUID,
     val pokemon: UUID,
@@ -253,6 +259,7 @@ data class EditorDetailPayload(
     val message: String,
     val success: Boolean,
     val capture: CaptureRecord = CaptureRecord(pokemon),
+    val extras: List<ExtraField> = emptyList(),
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -265,7 +272,14 @@ data class EditorDetailPayload(
                 val found = buf.readBoolean()
                 val spec = if (found) PokemonSpec.read(buf) else null
                 val options = if (found) SpecOptions.read(buf) else null
-                return EditorDetailPayload(target, pokemon, spec, options, buf.readUtf(1024), buf.readBoolean(), CaptureRecord.readFields(buf, pokemon))
+                val message = buf.readUtf(1024)
+                val success = buf.readBoolean()
+                val capture = CaptureRecord.readFields(buf, pokemon)
+                val extras = List(buf.extraCount()) {
+                    ExtraField(buf.readUtf(ID_MAX), buf.readUtf(ID_MAX), buf.readUtf(ID_MAX),
+                        buf.readUtf(ID_MAX), buf.readUtf(ID_MAX), buf.readStrings())
+                }
+                return EditorDetailPayload(target, pokemon, spec, options, message, success, capture, extras)
             }
 
             override fun encode(buf: RegistryFriendlyByteBuf, value: EditorDetailPayload) {
@@ -280,12 +294,19 @@ data class EditorDetailPayload(
                 buf.writeUtf(value.message, 1024)
                 buf.writeBoolean(value.success)
                 value.capture.writeFields(buf)
+                buf.writeVarInt(value.extras.size)
+                value.extras.forEach {
+                    buf.writeUtf(it.group, ID_MAX).writeUtf(it.key, ID_MAX).writeUtf(it.label, ID_MAX)
+                    buf.writeUtf(it.value, ID_MAX).writeUtf(it.hint, ID_MAX)
+                    buf.writeStrings(it.choices)
+                }
             }
         }
     }
 }
 
-data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: PokemonSpec, val capture: CaptureRecord? = null) : CustomPacketPayload {
+data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: PokemonSpec,
+                              val capture: CaptureRecord? = null, val edits: Map<String, String> = emptyMap()) : CustomPacketPayload {
     override fun type() = TYPE
 
     companion object {
@@ -295,7 +316,11 @@ data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: Pok
                 val target = buf.readUUID()
                 val pokemon = buf.readUUID()
                 val spec = PokemonSpec.read(buf)
-                return EditorApplyPayload(target, pokemon, spec, if (buf.readBoolean()) CaptureRecord.readFields(buf, pokemon) else null)
+                val capture = if (buf.readBoolean()) CaptureRecord.readFields(buf, pokemon) else null
+                val edits = buildMap {
+                    repeat(buf.extraCount()) { put(buf.readUtf(ID_MAX), buf.readUtf(ID_MAX)) }
+                }
+                return EditorApplyPayload(target, pokemon, spec, capture, edits)
             }
 
             override fun encode(buf: RegistryFriendlyByteBuf, value: EditorApplyPayload) {
@@ -304,6 +329,8 @@ data class EditorApplyPayload(val target: UUID, val pokemon: UUID, val spec: Pok
                 value.spec.write(buf)
                 buf.writeBoolean(value.capture != null)
                 value.capture?.writeFields(buf)
+                buf.writeVarInt(value.edits.size)
+                value.edits.forEach { (key, value) -> buf.writeUtf(key, ID_MAX).writeUtf(value, ID_MAX) }
             }
         }
     }

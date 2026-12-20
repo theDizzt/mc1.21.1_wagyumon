@@ -9,6 +9,7 @@ import com.wagyumon.feature.editor.EditorAddPayload
 import com.wagyumon.feature.editor.EditorApplyPayload
 import com.wagyumon.feature.editor.EditorDetailPayload
 import com.wagyumon.feature.editor.EditorEntry
+import com.wagyumon.feature.editor.ExtraField
 import com.wagyumon.feature.editor.EditorOpenPayload
 import com.wagyumon.feature.editor.EditorSelectPayload
 import com.wagyumon.feature.editor.PokemonEditor
@@ -39,6 +40,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private var options: SpecOptions? = null
     private var draft: Draft? = null
     private lateinit var capture: CaptureRecord
+    private var extras = emptyList<ExtraField>()
+    private var group = ""
     private var tab = 0
     private var status = "편집할 포켓몬을 고르세요."
     private var statusOk = true
@@ -80,6 +83,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         } else {
             spec = newSpec
             capture = payload.capture
+            extras = payload.extras
+            if (extras.none { it.group == group }) group = extras.firstOrNull()?.group.orEmpty()
             options = payload.options
             // 실패했을 때는 관리자가 입력하던 값을 지우지 않는다.
             if (payload.success || draft == null) draft = Draft(newSpec, capture)
@@ -217,8 +222,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         val d = draft ?: return
         val opts = options ?: return
 
-        val tabNames = listOf("능력치", "기술", "외형", "기타")
-        val tabWidth = ((contentW - 6) / tabNames.size).coerceAtMost(80)
+        val tabNames = listOf("능력치", "기술", "외형", "기타", "확장")
+        val tabWidth = ((contentW - 8) / tabNames.size).coerceAtMost(80)
         tabNames.forEachIndexed { i, name ->
             addRenderableWidget(LightTheme.button(x + i * (tabWidth + 2), 22, tabWidth, 18, name, filled = i == tab) {
                 tab = i
@@ -227,11 +232,12 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             })
         }
 
-        detail.begin(x, 48, contentW, height - 46)
+        detail.begin(x, if (tab == 4) 72 else 48, contentW, height - 46)
         when (tab) {
             0 -> initStatsTab(d, opts)
             1 -> initMovesTab(d, opts)
             2 -> initLooksTab(d, opts)
+            4 -> initExtras(d)
             else -> initMiscTab(d)
         }
 
@@ -368,6 +374,62 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         }
     }
 
+    private fun initExtras(d: Draft) {
+        val groups = extras.map { it.group }.distinct()
+        picker(rightX, 45, contentW, "$group  ▾") {
+            open("확장 설정", groups.map { Option(it, it) }, group) {
+                group = it
+                detail.reset()
+            }
+        }
+        for (field in extras.filter { it.group == group }) {
+            val key = field.key
+            val value = d.edits[key] ?: field.value
+            fun change(next: String) {
+                if (next == field.value) d.edits.remove(key) else d.edits[key] = next
+            }
+            if (key.startsWith("up:")) section(EditorOptions.moveName(key.substringAfter(':')))
+            val title = field.label + if (field.hint.isEmpty()) "" else "  ·  ${field.hint}"
+            val y = detail.row(33, 6) ?: continue
+            val prefix = if (key in d.edits) "§6● " else ""
+            labels += Triple(prefix + font.plainSubstrByWidth(title, contentW - 12), rightX, y)
+            fun display(id: String): String = when {
+                id.isEmpty() -> "없음"
+                key.startsWith("marking:") -> if (id == "0") "없음" else "색상 $id"
+                key == "status" -> when (id) {
+                    "brn" -> "화상"
+                    "slp" -> "잠듦"
+                    "frz" -> "얼음"
+                    "par" -> "마비"
+                    "psn" -> "독"
+                    "tox" -> "맹독"
+                    else -> id
+                }
+                key == "mark" || key == "removeMark" -> ResourceLocation.tryParse(id)?.let {
+                    com.cobblemon.mod.common.api.mark.Marks.getByIdentifier(it)?.getName()?.string
+                } ?: id
+                else -> id
+            }
+            when {
+                field.choices == listOf("false", "true") -> {
+                    val enabled = value == "true"
+                    addRenderableWidget(LightTheme.button(rightX, y + 13, minOf(110, contentW), 18,
+                        if (enabled) "켜짐" else "꺼짐", filled = enabled) {
+                        change((!enabled).toString())
+                        rebuildWidgets()
+                    })
+                }
+                key == "cosmetic" -> picker(rightX, y + 12, contentW, EditorOptions.itemName(value)) {
+                    open(field.label, listOf(EditorOptions.NONE) + EditorOptions.items(), value, onPick = ::change)
+                }
+                field.choices.isNotEmpty() -> picker(rightX, y + 12, contentW, display(value) + "  ▾") {
+                    open(field.label, field.choices.map { Option(it, display(it)) }, value, onPick = ::change)
+                }
+                else -> textBox(rightX, y + 12, minOf(180, contentW), value, 24, field.hint, ::change)
+            }
+        }
+    }
+
     // --- 탭: 기타
     private fun initMiscTab(d: Draft) {
         line("지닌 물건") { y ->
@@ -459,7 +521,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         }
         status = "적용하는 중..."
         statusOk = true
-        WagyumonClientNetwork.send(EditorApplyPayload(data.target, selected ?: return, next, edit))
+        WagyumonClientNetwork.send(EditorApplyPayload(data.target, selected ?: return, next, edit, d.edits.toMap()))
     }
 
     // ------------------------------------------------------------------ 그리기·입력
@@ -485,7 +547,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             }
             if (d != null && tab == 0) renderStats(graphics, s, d)
             if (d != null && tab == 1) renderMoves(graphics, d)
-            if (d != null && (d.toSpec(s.species) != s || d.record != capture)) {
+            if (d != null && (d.toSpec(s.species) != s || d.record != capture || d.edits.isNotEmpty())) {
                 val x = rightX + 150
                 graphics.drawString(font, font.plainSubstrByWidth("● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFE08A1E.toInt(), false)
             }
@@ -497,7 +559,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         }
         labels.forEach { (text, x, y) -> graphics.drawString(font, text, x, y, LightTheme.TEXT_DIM, false) }
         detail.renderBar(graphics)
-        graphics.drawString(font, status, rightX, height - 40, if (statusOk) LightTheme.GOOD else LightTheme.BAD, false)
+        graphics.drawString(font, font.plainSubstrByWidth(status, contentW), rightX, height - 40,
+            if (statusOk) LightTheme.GOOD else LightTheme.BAD, false)
+        if (mouseX >= rightX && mouseY in height - 43..height - 30 && font.width(status) > contentW)
+            graphics.renderTooltip(font, font.split(Component.literal(status), width - 28), mouseX, mouseY)
     }
 
     /** 종족값 / 현재 레벨 실능치 / 50레벨 기준 능력치. 초안의 레벨·개체값·노력치·성격(민트 우선)·폼으로 계산한다. */
@@ -511,7 +576,11 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         val nature = (d.mintedNature.ifEmpty { d.nature }).let { id -> ResourceLocation.tryParse(id)?.let { Natures.getNature(it) } }
         val raised = nature?.increasedStat?.let { STATS.indexOf(it) }?.takeIf { it >= 0 }
         val lowered = nature?.decreasedStat?.let { STATS.indexOf(it) }?.takeIf { it >= 0 }
-        val ivs = d.ivs.map { it.toIntOrNull() ?: 0 }
+        val ivs = d.ivs.mapIndexed { i, original ->
+            val key = "hyper:$i"
+            val trained = d.edits[key] ?: extras.firstOrNull { it.key == key }?.value
+            trained?.toIntOrNull()?.takeIf { it in 0..31 } ?: original.toIntOrNull() ?: 0
+        }
         val evs = d.evs.map { it.toIntOrNull() ?: 0 }
         val level = (d.level.toIntOrNull() ?: 1).coerceIn(1, 100)
         val single = s.species.substringAfter(':') == "shedinja"
@@ -619,6 +688,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     /** 화면에서 고치는 중인 값. 숫자 칸은 입력 중 빈 칸을 허용하려고 문자열로 들고 있다. */
     private class Draft(spec: PokemonSpec, var record: CaptureRecord) {
+        val edits = mutableMapOf<String, String>()
         var form = spec.form
         var level = spec.level.toString()
         val ivs = spec.ivs.map { it.toString() }.toTypedArray()
