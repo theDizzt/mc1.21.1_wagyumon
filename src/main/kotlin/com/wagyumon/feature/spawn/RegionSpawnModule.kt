@@ -124,10 +124,40 @@ object RegionSpawnModule : WagyumonModule {
         PlayerSpawnerFactory.influenceBuilders.add { _ -> Influence }
     }
 
+    private data class Anchor(val region: String, val x: Double, val z: Double)
+    private val anchors = mutableMapOf<java.util.UUID, Anchor>()
+
+    override fun onServerTick(server: MinecraftServer) {
+        val config = snapshot
+        if (!config.enabled) return
+        for (player in server.playerList.players) {
+            // Spread the more expensive population checks across two seconds.
+            if ((server.tickCount + player.id) % 40 != 0) continue
+            val id = player.uuid
+            val region = RegionModule.current(player).firstOrNull { it.id in config.tables }
+            if (region == null || !player.isAlive || player.isSpectator || region.footprintArea < WideSpawn.MIN_AREA) {
+                anchors.remove(id)
+                continue
+            }
+            val previous = anchors[id]
+            val entered = previous == null || previous.region != region.id
+            if (!entered && !WideSpawn.moved(player.x - previous.x, player.z - previous.z)) continue
+            anchors[id] = Anchor(region.id, player.x, player.z)
+            if (entered) continue // RegionEvents.CHANGE already requests the first attempt.
+            val table = config.tables.getValue(region.id)
+            if (table.details.isNotEmpty() && table.maxWild != 0 &&
+                SpawnPopulation.remaining(region.id, table.interval) == 0 &&
+                SpawnPopulation.sparseAround(region.id, table.maxWild, player)) {
+                com.wagyumon.compat.cobblemon.SpawnPopulationAccess.requestSpawnAttempt(player)
+            }
+        }
+    }
+    override fun onPlayerLeave(player: net.minecraft.server.level.ServerPlayer) { anchors.remove(player.uuid) }
     override fun onServerStarted(server: MinecraftServer) { reload(server) }
     override fun onReload() { Wagyumon.server?.let { reload(it) } }
-    override fun onServerStopping(server: MinecraftServer) { snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
+    override fun onServerStopping(server: MinecraftServer) { anchors.clear(); snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
     override fun onDisabled() {
+        anchors.clear()
         snapshot = Snapshot(false, emptyMap(), emptySet())
         Wagyumon.server?.let { DexHabitats.update(it, JsonObject(), false) } ?: DexHabitats.clear()
     }

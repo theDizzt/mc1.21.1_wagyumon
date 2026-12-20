@@ -8,6 +8,27 @@ import org.junit.jupiter.api.assertThrows
 import com.wagyumon.feature.weather.WeatherType
 
 class RegionSpawnFormatTest {
+    @Test fun wideAreasScaleWithoutBypassingCaps() {
+        assertEquals(16, wildLimit(32, 1, -1, 4095.0))
+        assertEquals(20, wildLimit(32, 1, -1, 4096.0))
+        assertEquals(24, wildLimit(32, 1, -1, 8192.0))
+        assertEquals(24, wildLimit(32, 1, 32, 1e6))
+        assertEquals(32, wildLimit(32, 2, 100, 1e6))
+        assertEquals(5, wildLimit(32, 2, 5, 1e6))
+        assertEquals(0, wildLimit(32, 0, -1, 1e6))
+        assertEquals(0, wildLimit(32, 1, 0, 1e6))
+    }
+
+    @Test fun wideAreaMovementAndSpacing() {
+        assertFalse(WideSpawn.moved(16.0, -16.0))
+        assertTrue(WideSpawn.moved(-24.0, 0.0))
+        assertTrue(WideSpawn.sparse(19, 7, 20))
+        assertFalse(WideSpawn.sparse(20, 0, 20))
+        assertFalse(WideSpawn.sparse(10, 8, 20))
+        assertFalse(WideSpawn.crowded(sequenceOf(1.0, 20.0, 64.0)))
+        assertTrue(WideSpawn.crowded(sequenceOf(1.0, 20.0, 63.9)))
+    }
+
     @Test fun `population scales with players and respects lower limits`() {
         assertEquals(0, wildLimit(32, 0, -1))
         assertEquals(16, wildLimit(32, 1, -1))

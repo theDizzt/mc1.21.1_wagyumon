@@ -12,9 +12,18 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import java.util.UUID
 import java.util.WeakHashMap
 
-private const val PER_PLAYER = 16
-internal fun wildLimit(areaCap: Int, players: Int, configured: Int): Int =
-    minOf(areaCap, players * PER_PLAYER, if (configured < 0) 32 else configured.coerceAtMost(32))
+internal object WideSpawn {
+    const val MIN_AREA = 4096.0
+    fun perPlayer(area: Double) = if (area < MIN_AREA) 16 else 16 + (area / 1024).toInt().coerceAtMost(8)
+
+    fun moved(dx: Double, dz: Double) = dx * dx + dz * dz >= 24.0 * 24.0
+    fun sparse(total: Int, close: Int, cap: Int) = total < cap && close < minOf(8, cap)
+    // Keep the extra capacity for open ground. Compare actual positions across chunk boundaries.
+    fun crowded(distanceSquared: Sequence<Double>) = distanceSquared.filter { it < 64.0 }.take(3).count() == 3
+}
+
+internal fun wildLimit(areaCap: Int, players: Int, configured: Int, area: Double = 0.0): Int =
+    minOf(areaCap, players * WideSpawn.perPlayer(area), if (configured < 0) 32 else configured.coerceAtMost(32))
 
 internal object SpawnPopulation {
     private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution)
@@ -42,7 +51,14 @@ internal object SpawnPopulation {
         kotlin.math.ceil(it.footprintArea / 128.0).toInt().coerceIn(1, 32)
     } ?: 0
     private fun effectiveMax(id: String, configured: Int): Int =
-        wildLimit(areaCap(id), players(id), configured)
+        wildLimit(areaCap(id), players(id), configured, region(id)?.footprintArea ?: 0.0)
+
+    fun sparseAround(id: String, max: Int, player: net.minecraft.server.level.ServerPlayer): Boolean {
+        val cap = effectiveMax(id, max)
+        if (cap == 0) return false
+        val all = members(id)
+        return WideSpawn.sparse(all.size, all.count { it.distanceToSqr(player) <= 40.0 * 40.0 }, cap)
+    }
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution()) {
         pending.remove(position)
@@ -70,7 +86,8 @@ internal object SpawnPopulation {
             left > 0 -> "생성 간격 대기 ${left}초"
             else -> "개체 수·간격 제한 없음"
         }
-        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 $PER_PLAYER) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
+        val perPlayer = WideSpawn.perPlayer(region(id)?.footprintArea ?: 0.0)
+        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 $perPlayer) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
     }
     fun clear(id: String): Pair<Int, Int> {
         require(RegionModule.allRegions().any { it.id == id }) { "없는 영역입니다." }
@@ -160,6 +177,8 @@ internal object SpawnPopulation {
                 remaining(limit.region, limit.seconds) > 0 -> "생성 간격 대기"
                 limit.distribution.enabled -> limit.distribution.rejection(point(entity),
                     nearby.map(::point), kotlin.random.Random.nextInt(100))
+                nearby.size >= 16 && (region(limit.region)?.footprintArea ?: 0.0) >= WideSpawn.MIN_AREA &&
+                    WideSpawn.crowded(nearby.asSequence().map { it.distanceToSqr(entity) }) -> "넓은 영역 근거리 밀집"
                 else -> null
             }
             if (reason != null) { record(limit.region, reason); event.cancel() }
