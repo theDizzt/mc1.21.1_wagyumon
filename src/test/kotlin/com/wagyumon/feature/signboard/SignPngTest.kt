@@ -7,6 +7,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class SignPngTest {
+    @Test fun bundledKoreanFontsLoadAndDisplaySignText() {
+        for (file in listOf("gochang_pansori.ttf", "busan_dandi_myeongjo_b.ttf")) {
+            val stream = requireNotNull(javaClass.getResourceAsStream("/data/wagyumon/sign_fonts/$file"))
+            val font = stream.use { java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, it) }
+            org.junit.jupiter.api.Assertions.assertEquals(-1, font.canDisplayUpTo("와규마트 123"), file)
+        }
+    }
+
     private fun png(w: Int, h: Int) = ByteArrayOutputStream().also {
         ImageIO.write(BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB), "png", it)
     }.toByteArray()

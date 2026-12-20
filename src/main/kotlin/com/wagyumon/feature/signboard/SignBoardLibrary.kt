@@ -49,6 +49,42 @@ object SignBoardLibrary : WagyumonModule {
     /** Settings of each base design as last loaded or saved from the GUI (server thread). */
     private var specs = linkedMapOf<String, Spec>()
     private val pending = linkedMapOf<UUID, Int>()
+    private val localImages = linkedMapOf<String, CompletableFuture<SignDesign>>()
+    private val requests = mutableMapOf<UUID, Pair<Int, Int>>()
+
+    fun renderLocal(spec: Spec, orientation: String): CompletableFuture<SignDesign> {
+        val key = SignBoardData.visualKey(spec, orientation)
+        localImages[key]?.takeUnless { it.isCompletedExceptionally }?.let { return it }
+        if (localImages.size >= 96) {
+            val oldest = localImages.entries.firstOrNull { it.value.isDone }?.key
+                ?: return CompletableFuture.failedFuture(IllegalStateException("간판 처리 중입니다. 다시 시도하세요."))
+            localImages.remove(oldest)
+        }
+        return CompletableFuture.supplyAsync({
+            val variant = if (orientation == "auto") null else oriented(spec, orientation == "horizontal")
+            rasterize(variant?.first ?: spec, key, variant?.second ?: false)
+        }, worker).also { localImages[key] = it }
+    }
+
+    private fun sendLocal(request: SignViewRequest, player: ServerPlayer) {
+        val level = player.serverLevel()
+        val pos = request.pos
+        if (!pos.closerToCenterThan(player.position(), 96.0) || !level.hasChunk(pos.x shr 4, pos.z shr 4)) return
+        val entity = level.getBlockEntity(pos) as? SignBoardEntity ?: return
+        val spec = entity.localSpec() ?: return
+        val server = player.server
+        val used = requests[player.uuid]?.takeIf { it.first == server.tickCount }?.second ?: 0
+        if (used >= 4) return
+        requests[player.uuid] = server.tickCount to used + 1
+        val version = generation
+        renderLocal(spec, entity.orientation()).thenAccept { design ->
+            server.execute {
+                if (version == generation && !player.hasDisconnected() && player.serverLevel() === level &&
+                    !entity.isRemoved && entity.visualId() == design.id)
+                    WagyumonNetwork.send(player, SignDesignPayload(version, design))
+            }
+        }
+    }
     private val root get() = ConfigManager.configDir.resolve("signboards")
     /** Config file name → resource path in the jar. */
     private val bundledFonts = linkedMapOf("a로케트.ttf" to "/data/wagyumon/sign_fonts/rocket.ttf",
@@ -57,6 +93,8 @@ object SignBoardLibrary : WagyumonModule {
         "HakgyoansimEdgeTTF.ttf" to "/data/wagyumon/sign_fonts/edge.ttf", "kodia.ttf" to "/data/wagyumon/sign_fonts/kodia.ttf",
         "NeoDunggeunmoPro-Regular.ttf" to "/data/wagyumon/sign_fonts/neodunggeunmo.ttf", "SUITE-Variable.ttf" to "/data/wagyumon/sign_fonts/suite.ttf",
         // UI fonts already in the jar (assets/), offered for signs too: K League Dynamic, Wagyumon Sans (full Hangul).
+        "GochangPansori.ttf" to "/data/wagyumon/sign_fonts/gochang_pansori.ttf",
+        "부산단디명조B.ttf" to "/data/wagyumon/sign_fonts/busan_dandi_myeongjo_b.ttf",
         "KLeague-Dynamic.ttf" to "/assets/wagyumon/font/kleague_dynamic.ttf",
         "WagyumonSans-Bold.ttf" to "/assets/wagyumon/font/wagyumon_sans_bold.ttf",
         "WagyumonSans-Regular.ttf" to "/assets/wagyumon/font/wagyumon_sans_regular.ttf")
@@ -65,17 +103,19 @@ object SignBoardLibrary : WagyumonModule {
         SignBoards.register()
         WagyumonNetwork.s2c(SignCatalogPayload.TYPE, SignCatalogPayload.CODEC)
         WagyumonNetwork.s2c(SignDesignPayload.TYPE, SignDesignPayload.CODEC)
+        WagyumonNetwork.c2s(SignViewRequest.TYPE, SignViewRequest.CODEC, ::sendLocal)
     }
     override fun onServerStarted(server: MinecraftServer) { forceReload = true }
     override fun onReload() { forceReload = true }
     override fun onPlayerJoin(player: ServerPlayer) { send(player) }
-    override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid) }
+    override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid); requests.remove(player.uuid) }
     override fun onServerStopping(server: MinecraftServer) { clear() }
     override fun onDisabled() {
         clear(); generation++
         Wagyumon.server?.let { WagyumonNetwork.broadcast(it, SignCatalogPayload(generation, emptyList())) }
     }
     private fun clear() {
+        localImages.clear(); requests.clear()
         loading?.cancel(true); loading = null; designs = emptyList(); specs = linkedMapOf(); pending.clear(); fingerprint = ""; forceReload = true
     }
     private fun send(player: ServerPlayer) {
@@ -87,6 +127,7 @@ object SignBoardLibrary : WagyumonModule {
             runCatching { future.join() }.onSuccess { loaded ->
                 if (loaded != null) {
                     fingerprint = loaded.fingerprint; designs = loaded.designs; generation++; pending.clear()
+                    localImages.clear()
                     specs = LinkedHashMap(loaded.specs.associateBy { it.id })
                     server.playerList.players.forEach(::send)
                     Wagyumon.LOGGER.info("입체 간판 디자인 {}개 로드", designs.size)
@@ -156,8 +197,8 @@ object SignBoardLibrary : WagyumonModule {
 
     /**
      * Saves one design from the edit GUI. It is rendered first on the loader thread (the same checks as a
-     * reload, so a design that would be dropped is refused), then written into designs.json: replacing the
-     * entry with the same id, or added as a new one. The previous file is kept as designs.json.prev.
+     * reload, so a design that would be dropped is refused), then appended under a new ID only.
+     * The previous file is kept as designs.json.prev.
      * The future completes on the loader thread; callers hop back to the server thread themselves.
      */
     fun saveDesign(spec: Spec): CompletableFuture<Unit> = CompletableFuture.supplyAsync({
@@ -166,7 +207,9 @@ object SignBoardLibrary : WagyumonModule {
         val settings = if (Files.exists(config)) Files.newBufferedReader(config).use { gson.fromJson(it, Settings::class.java) } ?: Settings() else Settings()
         val list = settings.designs.toMutableList()
         val index = list.indexOfFirst { it.id == spec.id }
-        if (index >= 0) list[index] = spec else { require(list.size < 32) { "디자인은 최대 32개입니다." }; list += spec }
+        require(index < 0) { "이미 있는 디자인 ID입니다: ${spec.id}" }
+        require(list.size < 32) { "디자인은 최대 32개입니다." }
+        list += spec
         if (Files.exists(config)) Files.copy(config, root.resolve("designs.json.prev"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         val temp = root.resolve("designs.json.tmp")
         Files.newBufferedWriter(temp).use { gson.toJson(Settings(list), it) }
@@ -251,7 +294,7 @@ object SignBoardLibrary : WagyumonModule {
                         } finally { reader.dispose() }
                     }
                 } else {
-                    require(s.text.isNotBlank() && s.text.length <= 256) { "문구는 1~256자" }
+                    require(s.text.length <= 256) { "문구는 최대 256자" }
                     val file = safeFile("fonts", s.font)
                     require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
                     val base = Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
@@ -315,7 +358,9 @@ object SignBoardLibrary : WagyumonModule {
                         if (entity == null || id !in designIds()) {
                             ctx.source.sendFailure(Component.literal("간판 블록 위치와 디자인 ID를 확인하세요. /wm signboard list")); 0
                         } else {
-                            entity.setDesign(id)
+                            val local = entity.localSpec()
+                            if (local == null) entity.setDesign(id)
+                            else entity.setLocal(spec(id)!!.copy(text = local.text), entity.orientation(), entity.board(), entity.boardColor())
                             ctx.source.sendSuccess({ Component.literal("간판 디자인: $id") }, true); 1
                         }
                     })))

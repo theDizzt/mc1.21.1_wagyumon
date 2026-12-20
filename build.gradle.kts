@@ -97,6 +97,12 @@ tasks.test {
 }
 
 tasks.processResources {
+    from("font") {
+        include("GochangPansori.ttf", "부산단디명조B.ttf")
+        into("data/wagyumon/sign_fonts")
+        rename("GochangPansori.ttf", "gochang_pansori.ttf")
+        rename("부산단디명조B.ttf", "busan_dandi_myeongjo_b.ttf")
+    }
     val props = mapOf(
         "version" to project.version,
         "minecraft_version" to minecraftVersion,

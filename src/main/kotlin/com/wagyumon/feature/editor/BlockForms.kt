@@ -165,7 +165,7 @@ object BlockForms {
             is SignBoardEntity -> {
                 val ids = SignBoardLibrary.designIds().ifEmpty { listOf(entity.design()) }
                 val designs = (if (entity.design() in ids) ids else listOf(entity.design()) + ids).map { listOf(it, it) }
-                val spec = SignBoardLibrary.spec(entity.design()) ?: SignBoardLibrary.Spec(id = entity.design())
+                val spec = entity.localSpec() ?: SignBoardLibrary.spec(entity.design()) ?: SignBoardLibrary.Spec(id = entity.design())
                 fun n(v: Float) = if (v % 1f == 0f) v.toInt().toString() else v.toString()
                 fun files(list: List<String>, current: String, none: String? = null) =
                     (listOfNotNull(none?.let { listOf("", it) }) +
@@ -181,8 +181,8 @@ object BlockForms {
                         listOf("design", "디자인 설정 따름"), listOf("on", "켜기"), listOf("off", "끄기"))),
                     FormField("blockBoardColor", "배경판 색 (이 간판만, 비우면 디자인 색)", "text",
                         if (entity.boardColor() < 0) "" else String.format("#%06X", entity.boardColor()), hint = "#RRGGBB", maxLength = 7),
-                    FormField("", "디자인 설정 · 같은 디자인을 쓰는 모든 간판에 적용 (글자 색·폰트 포함)", "header", ""),
-                    FormField("id", "디자인 ID (바꾸면 새 디자인으로 저장)", "text", spec.id, hint = "영문/한글/숫자/_/-", maxLength = 64),
+                    FormField("", "문구와 서식 · 이 간판에만 적용", "header", ""),
+                    FormField("id", "디자인 ID (변경하면 문구 없이 새 서식 등록)", "text", spec.id, hint = "영문/한글/숫자/_/-", maxLength = 64),
                     FormField("text", "문구 (줄바꿈은 \\n)", "text", spec.text.replace("\n", "\\n"), hint = "예: 와규\\n마트", maxLength = 600),
                     FormField("font", "폰트", "choice", spec.font, files(SignBoardLibrary.fonts(), spec.font)),
                     FormField("color", "글자 색", "text", spec.color, hint = "#RRGGBB", maxLength = 7),
@@ -279,13 +279,13 @@ object BlockForms {
         if (!id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) throw Invalid("디자인 ID는 문자/숫자/_/- 1~64자입니다.")
         val image = text("image")
         val words = (v["text"] ?: "").replace("\\n", "\n").trim('\n')
-        if (image.isEmpty() && (words.isBlank() || words.length > 256)) throw Invalid("문구를 1~256자로 입력하세요.")
+        if (words.length > 256) throw Invalid("문구는 최대 256자입니다.")
         if (words.split('\n').size > 32) throw Invalid("문구는 최대 32줄입니다.")
         val font = text("font")
         if (image.isEmpty() && font !in SignBoardLibrary.fonts()) throw Invalid("폰트 파일이 없습니다: $font")
         if (image.isNotEmpty() && image !in SignBoardLibrary.images()) throw Invalid("이미지 파일이 없습니다: $image")
         return SignBoardLibrary.Spec(
-            id = id, text = words.ifEmpty { "-" }, font = font, image = image,
+            id = id, text = words, font = font, image = image,
             width = size("width", "가로", 0.25f, 8f), height = size("height", "세로", 0.25f, 8f), depth = size("depth", "두께", 0.01f, 0.5f),
             board = text("board") == "true", boardColor = color("boardColor", "배경판 색"), color = color("color", "글자 색"),
             emissive = text("emissive") == "true", vertical = text("vertical") == "true", keyColor = color("keyColor", "투명 색", true),
@@ -431,37 +431,37 @@ object BlockForms {
                     }
                 } ?: entity.boardColor()
                 val mount = v["mount"]
-                if (mount != null) {
-                    if (mount !in listOf("wall", "center")) throw Invalid("설치 위치를 고르세요.")
-                    level.setBlockAndUpdate(pos, entity.blockState.setValue(SignBoardBlock.WALL, mount == "wall"))
-                }
-                entity.setOrientation(orientation)
-                entity.setBoard(blockBoard, blockBoardColor)
-                if (design != entity.design()) {
-                    // A different design was picked: switch to it and show its settings, ignoring the old ones.
-                    entity.setDesign(design)
-                    return "디자인을 $design(으)로 바꿨습니다. 아래는 이 디자인의 설정입니다."
-                }
-                val spec = signSpec(v)
-                val known = SignBoardLibrary.spec(entity.design())
-                if (spec == known) return "간판을 저장했습니다."
-                // The form showed placeholder values: saving them would overwrite the real design.
-                if (known == null && spec.id == design) throw Invalid("디자인 설정을 아직 불러오지 못했습니다. 잠시 후 다시 여세요.")
-                if (spec.id != design && SignBoardLibrary.spec(spec.id) != null)
-                    throw Invalid("이미 있는 디자인 ID입니다: ${spec.id}. 그 디자인을 고친다면 위에서 먼저 고르세요.")
+                if (mount != null && mount !in listOf("wall", "center")) throw Invalid("설치 위치를 고르세요.")
+                val switching = design != entity.design()
+                val spec = if (switching) {
+                    val template = SignBoardLibrary.spec(design) ?: throw Invalid("디자인을 불러올 수 없습니다.")
+                    template.copy(text = (v["text"] ?: "").replace("\\n", "\n").trim('\n'))
+                } else signSpec(v)
+                if (spec.text.length > 256) throw Invalid("문구는 최대 256자입니다.")
+                val publish = spec.id != design
+                if (publish && SignBoardLibrary.spec(spec.id) != null) throw Invalid("이미 있는 디자인 ID입니다: ${spec.id}")
                 val server = player.server
-                SignBoardLibrary.saveDesign(spec).whenComplete { _, error ->
+                val previous = entity.localSpec()
+                val previousId = entity.design()
+                val rendered = SignBoardLibrary.renderLocal(spec, orientation)
+                val ready = if (publish) rendered.thenCompose { SignBoardLibrary.saveDesign(spec.copy(text = "")) } else rendered
+                ready.whenComplete { _, error ->
                     server.execute {
+                        if (error == null && publish) SignBoardLibrary.saved(spec.copy(text = ""))
+                        if (player.hasDisconnected() || player.serverLevel() !== level) return@execute
                         if (error != null) {
-                            val reason = (error.cause ?: error).message ?: "디자인을 저장하지 못했습니다."
+                            val reason = (error.cause ?: error).message ?: "간판을 저장하지 못했습니다."
                             reply(player, pos, "저장 실패: $reason", false, v)
                             return@execute
                         }
-                        SignBoardLibrary.saved(spec)
-                        val copy = spec.id != design
-                        (player.serverLevel().getBlockEntity(pos) as? SignBoardEntity)?.takeIf { copy }?.setDesign(spec.id)
-                        reply(player, pos, if (copy) "새 디자인 ${spec.id}을(를) 만들어 이 간판에 적용했습니다. 잠시 후 모양이 바뀝니다."
-                            else "디자인 ${spec.id}을(를) 저장했습니다. 잠시 후 모든 간판에 반영됩니다.", true, null)
+                        if (level.getBlockEntity(pos) !== entity || entity.localSpec() !== previous || entity.design() != previousId) {
+                            reply(player, pos, "간판이 변경되었습니다. 다시 확인하세요.", false, null)
+                            return@execute
+                        }
+                        if (mount != null) level.setBlockAndUpdate(pos, entity.blockState.setValue(SignBoardBlock.WALL, mount == "wall"))
+                        entity.setLocal(spec, orientation, blockBoard, blockBoardColor)
+                        reply(player, pos, if (publish) "새 서식 ${spec.id} 저장 완료. 문구는 이 간판에만 적용됩니다."
+                            else "이 간판에만 저장했습니다.", true, null)
                     }
                 }
                 null

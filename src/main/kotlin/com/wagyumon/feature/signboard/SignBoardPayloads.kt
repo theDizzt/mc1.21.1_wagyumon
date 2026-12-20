@@ -9,6 +9,17 @@ const val MAX_SIGN_BYTES = 768 * 1024
 const val MAX_SIGN_SIDE = 512
 const val MAX_SIGN_EDGES = 32768
 
+data class SignViewRequest(val pos: net.minecraft.core.BlockPos) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<SignViewRequest>("sign_view")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, SignViewRequest> {
+            override fun decode(buf: RegistryFriendlyByteBuf) = SignViewRequest(buf.readBlockPos())
+            override fun encode(buf: RegistryFriendlyByteBuf, value: SignViewRequest) { buf.writeBlockPos(value.pos) }
+        }
+    }
+}
+
 /** Check the PNG bounds before allocating a client texture. */
 fun validateSignPng(png: ByteArray) {
     val header = java.nio.ByteBuffer.wrap(png)

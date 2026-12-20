@@ -3,6 +3,10 @@ package com.wagyumon.feature.signboard;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.*;
@@ -34,6 +38,19 @@ public final class SignBoardBlock extends BaseEntityBlock {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new SignBoardEntity(pos, state); }
+    @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
+        if (level.isClientSide || !stack.has(DataComponents.BLOCK_ENTITY_DATA)
+                || !(level.getBlockEntity(pos) instanceof SignBoardEntity sign)) return;
+        // Legacy picks may only carry a design ID if the catalog was still loading.
+        if (sign.localSpec() == null) {
+            var spec = SignBoardLibrary.INSTANCE.spec(sign.design());
+            if (spec != null) {
+                spec.setText("");
+                sign.setLocal(spec, sign.orientation(), sign.board(), sign.boardColor());
+            }
+        }
+        level.sendBlockUpdated(pos, state, state, 3);
+    }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         Direction facing = state.getValue(FACING);
