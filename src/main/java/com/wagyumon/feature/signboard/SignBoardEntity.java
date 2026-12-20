@@ -89,7 +89,7 @@ public final class SignBoardEntity extends BlockEntity {
         var tag = saveWithoutMetadata(registries);
         if (local == null) {
             var spec = SignBoardLibrary.INSTANCE.spec(design);
-            if (spec != null) tag.put("Template", SignBoardData.INSTANCE.style(spec));
+            if (spec != null) tag.put("Template", SignBoardData.INSTANCE.template(spec));
         }
         return tag;
     }

@@ -18,6 +18,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
  */
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
+        com.wagyumon.HerbCrops.blocks.forEach {
+            net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
+                it, net.minecraft.client.renderer.RenderType.cutout())
+        }
         WagyumonFonts.register()
         net.minecraft.client.gui.screens.MenuScreens.register(com.wagyumon.Bag.type, ::BagScreen)
         com.wagyumon.client.party.PartyHudScale.register()

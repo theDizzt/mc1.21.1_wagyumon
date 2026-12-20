@@ -180,7 +180,7 @@ object PokemonEditor {
         if (extraChanges.isNotEmpty()) changed += "확장 " + extraChanges.distinct().joinToString("·")
         payload.capture?.takeIf { it != CaptureRecord.of(pokemon) }?.let { record ->
             record.save(pokemon)
-            WagyumonNetwork.send(target, record)
+            WagyumonNetwork.send(target, record.forSummary())
             changed += "포획 기록"
         }
         if (changed.isEmpty()) {

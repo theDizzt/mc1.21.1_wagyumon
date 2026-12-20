@@ -1,0 +1,11 @@
+{
+  "type":"minecraft:block",
+  "pools":[
+    {"rolls":1,"entries":[{"type":"minecraft:item","name":"wagyumon:tea_seeds"}]},
+    {"rolls":1,"conditions":[{"condition":"minecraft:block_state_property","block":"wagyumon:tea_crop","properties":{"age":"7"}}],
+     "entries":[{"type":"minecraft:item","name":"wagyumon:tea_leaves","functions":[{"function":"minecraft:set_count","count":{"type":"minecraft:uniform","min":1,"max":3}}]}]},
+    {"rolls":1,"conditions":[{"condition":"minecraft:block_state_property","block":"wagyumon:tea_crop","properties":{"age":"7"}}],
+     "entries":[{"type":"minecraft:item","name":"wagyumon:tea_seeds","functions":[{"function":"minecraft:apply_bonus","enchantment":"minecraft:fortune","formula":"minecraft:binomial_with_bonus_count","parameters":{"extra":2,"probability":0.5}}]}]}
+  ],
+  "functions":[{"function":"minecraft:explosion_decay"}]
+}

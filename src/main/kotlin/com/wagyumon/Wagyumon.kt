@@ -33,6 +33,7 @@ object Wagyumon : ModInitializer {
         private set
 
     override fun onInitialize() {
+        HerbCrops.register()
         ConfigManager.load()
         com.wagyumon.feature.polesign.PoleSigns.register()
         com.wagyumon.feature.gatedisplay.GateDisplays.register()

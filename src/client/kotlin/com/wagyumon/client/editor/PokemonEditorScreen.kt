@@ -444,10 +444,9 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             }
         }
         line("어버이") { y -> textBox(fieldX, y, minOf(160, fieldW), d.originalTrainer, 32, "접속 중인 플레이어 이름 또는 임의 이름") { d.originalTrainer = it } }
-        section("포획 기록 · 한국 시간")
-        line("잡은 장소") { y -> textBox(fieldX, y, fieldW, d.record.place, 128, "장소 이름") { d.record = d.record.copy(place = it) } }
+        section("포획 기록")
+        line("장소 번호") { y -> textBox(fieldX, y, fieldW, d.record.place, 10, "예: 39 · 비우면 알 수 없는 장소") { d.record = d.record.copy(place = it) } }
         line("잡은 날짜") { y -> textBox(fieldX, y, minOf(140, fieldW), d.record.date, 10, "YYYY-MM-DD") { d.record = d.record.copy(date = it) } }
-        line("잡은 시간") { y -> textBox(fieldX, y, minOf(100, fieldW), d.record.time, 5, "HH:mm") { d.record = d.record.copy(time = it) } }
     }
 
     // ------------------------------------------------------------------ 위젯 도우미

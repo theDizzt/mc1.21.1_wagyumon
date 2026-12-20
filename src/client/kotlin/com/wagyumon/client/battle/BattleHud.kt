@@ -13,6 +13,9 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.network.chat.Component
 import kotlin.math.ceil
+import kotlin.math.roundToInt
+import com.mojang.blaze3d.systems.RenderSystem
+import net.minecraft.resources.ResourceLocation
 
 /**
  * 와규몬 배틀 HUD. Cobblemon 타일 텍스처 대신 납작한 칩·바 디자인으로 다시 그린다.
@@ -33,10 +36,7 @@ object BattleHud {
     private const val HOTBAR_HEIGHT = 22
     const val LOG_X = 6
     const val LOG_Y = 3
-    // 화면 픽셀 단위의 원형 외곽선. 대각선 모서리가 두껍게 뭉치지 않게 한다.
-    private val thinStroke = intArrayOf(-1,-1, 0,-1, 1,-1, -1,0, 1,0, -1,1, 0,1, 1,1)
-    private val roundStroke = intArrayOf(-1,-2, 0,-2, 1,-2, 2,-1, 2,0, 2,1,
-        1,2, 0,2, -1,2, -2,1, -2,0, -2,-1)
+    private val healthDigits = ResourceLocation.fromNamespaceAndPath("wagyumon", "textures/health_digits.png")
 
     private val height get() = Minecraft.getInstance().window.guiScaledHeight
     private val width get() = Minecraft.getInstance().window.guiScaledWidth
@@ -154,38 +154,32 @@ object BattleHud {
         val barW = b.iw + 3
         BattleTheme.battleGauge(g, barX, barY, barW, barH, ratio,
             if (player && pokemon != null) expProgress(pokemon) else null, reversed, opacity)
-        // 현재 체력은 크게, 최대 체력은 작게 표시하고 아랫선을 맞춘다.
-        val bigScale = if (compact) 0.6f else 0.85f
-        val smallScale = if (compact) 0.45f else 0.6f
-        val right = (barX + barW - 3).toFloat()
-        val bigY = barY + (barH - 8 * bigScale) / 2f
-        val smallY = bigY + 7 * (bigScale - smallScale)
-        val pixel = 1f / Minecraft.getInstance().window.guiScale.toFloat()
-        fun healthText(value: Component, x: Float, y: Float, scale: Float) {
-            val stroke = if (scale / pixel >= 3f) roundStroke else thinStroke
-            for (i in stroke.indices step 2) {
-                BattleTheme.text(g, value, x + stroke[i] * pixel, y + stroke[i + 1] * pixel, scale,
-                    0x000000, opacity, right = !flatHealth, shadow = false)
+        // 실제 화면 픽셀 크기에 맞춘 숫자와 외곽선을 한 번에 그린다.
+        val gui = Minecraft.getInstance().window.guiScale.toFloat()
+        val main = ceil(if (flatHealth) health else ratio * 100f).toInt().coerceAtLeast(0).toString()
+        val suffix = if (flatHealth) "/$maxHealth" else "%"
+        val h = ((if (compact) 4.5f else 6f) * gui).roundToInt().coerceIn(1, 48)
+        val small = (h * .72f).roundToInt().coerceAtLeast(1)
+        fun advance(size: Int) = (size * .71f).roundToInt()
+        val baseline = ((barY + barH / 2f) * gui + h / 2f).roundToInt()
+        var x = if (flatHealth) ((barX + 3) * gui).roundToInt()
+            else ((barX + barW - 3) * gui).roundToInt() - main.length * advance(h) - small
+        fun drawDigits(value: String, size: Int) {
+            for (c in value) {
+                val column = "0123456789/%".indexOf(c)
+                g.blit(healthDigits, x - 8, baseline - size - 8, column * 64f, (size - 1) * 64f,
+                    size + 16, size + 16, 768, 3072)
+                x += advance(size)
             }
-            BattleTheme.text(g, value, x, y, scale, 0xFFFFFF, opacity, right = !flatHealth, shadow = false)
         }
-        if (flatHealth) {
-            val number = digits("${ceil(health).toInt()}")
-            val numberScale = minOf(bigScale, (barW * 0.30f - 5) / BattleTheme.textWidth(number, 1f).coerceAtLeast(1f))
-            // 최대 체력은 현재 체력 바로 뒤에 붙인다.
-            val maxX = barX + 3f + BattleTheme.textWidth(number, numberScale) + 0.5f
-            val maxY = bigY + 7 * (numberScale - smallScale) // 현재 체력과 아랫선 정렬
-            val maximum = digits("/$maxHealth")
-            healthText(number, barX + 3f, bigY, numberScale)
-            healthText(maximum, maxX, maxY, smallScale)
-        } else {
-            val pct = digits("%")
-            val number = digits("${ceil(ratio * 100f).toInt()}")
-            val numberRight = right - BattleTheme.textWidth(pct, smallScale)
-            healthText(pct, right, smallY, smallScale)
-            healthText(number, numberRight, bigY, bigScale)
-        }
-
+        g.pose().pushPose()
+        g.pose().scale(1f / gui, 1f / gui, 1f)
+        RenderSystem.enableBlend()
+        RenderSystem.setShaderColor(1f, 1f, 1f, opacity.coerceIn(0f, 1f))
+        drawDigits(main, h)
+        drawDigits(suffix, small)
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
+        g.pose().popPose()
         // 능력치 랭크: 체력바 바로 아래 작은 칩 (올라감 파랑 +, 내려감 빨강 -). 아군은 왼쪽부터, 상대는 오른쪽부터.
         if (stages.isNotEmpty()) {
             val s = if (compact) 0.45f else 0.55f
@@ -206,10 +200,6 @@ object BattleHud {
         BattleTheme.sparkles(g, b.ix, b.py - 3, b.iw, 4, if (player) 0 else 50, accent, opacity)
         pose.popPose()
     }
-
-    /** 체력바 숫자 (K리그 베이직). */
-    private fun digits(text: String): Component =
-        Component.literal(text).withStyle { it.withFont(com.wagyumon.client.font.WagyumonFonts.NUMBER) }
 
     /** 굵은 Wagyumon 글꼴 (wght 900). */
     private fun bold(text: String): Component = hudLabel(Component.literal(text))

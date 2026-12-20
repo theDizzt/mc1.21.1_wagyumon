@@ -24,12 +24,10 @@ public abstract class SummaryInfoNumberMixin {
     private void wagyumon$capture(org.spongepowered.asm.mixin.injection.invoke.arg.Args args) {
         var record = com.wagyumon.client.party.CaptureDisplay.get(pokemon.getUuid());
         var font = net.minecraft.client.Minecraft.getInstance().font;
-        String date = record.getDate().isEmpty() ? "포획" : record.getDate();
-        if (!record.getTime().isEmpty()) date += " " + record.getTime();
-        String place = record.getPlace().isEmpty() ? "기록 없음" : record.getPlace();
-        int limit = Math.max(24, args.<Integer>get(2) - font.width(date) - 10);
+        String place = record.getPlace().isEmpty() ? "알 수 없는 장소" : record.getPlace();
+        int limit = Math.max(24, args.<Integer>get(2) - 53);
         if (font.width(place) > limit) place = font.plainSubstrByWidth(place, limit - font.width("…")) + "…";
-        args.set(4, net.minecraft.network.chat.Component.literal(date));
+        args.set(4, net.minecraft.network.chat.Component.literal("잡은 곳"));
         args.set(5, net.minecraft.network.chat.Component.literal(place));
     }
 

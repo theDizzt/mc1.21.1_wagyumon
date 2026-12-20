@@ -45,7 +45,6 @@ public final class SignBoardBlock extends BaseEntityBlock {
         if (sign.localSpec() == null) {
             var spec = SignBoardLibrary.INSTANCE.spec(sign.design());
             if (spec != null) {
-                spec.setText("");
                 sign.setLocal(spec, sign.orientation(), sign.board(), sign.boardColor());
             }
         }

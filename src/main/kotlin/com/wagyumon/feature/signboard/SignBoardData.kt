@@ -3,7 +3,7 @@ package com.wagyumon.feature.signboard
 import net.minecraft.nbt.CompoundTag
 import java.util.UUID
 
-/** Text is deliberately outside the style so a picked block can omit it. */
+/** Each placed sign owns its text separately from its style and the shared catalog. */
 object SignBoardData {
     fun style(s: SignBoardLibrary.Spec) = CompoundTag().apply {
         putString("Font", s.font)
@@ -27,10 +27,16 @@ object SignBoardData {
         emissive = style.getBoolean("Emissive"), width = style.getFloat("Width"),
         height = style.getFloat("Height"), depth = style.getFloat("Depth"))
 
+    fun template(s: SignBoardLibrary.Spec) = style(s).apply { putString("Text", s.text) }
+
     @JvmStatic fun pick(tag: CompoundTag) {
-        if (!tag.contains("Style") && tag.contains("Template")) tag.put("Style", tag.getCompound("Template").copy())
+        if (!tag.contains("Style") && tag.contains("Template")) {
+            val style = tag.getCompound("Template").copy()
+            if (!tag.contains("Text")) tag.putString("Text", style.getString("Text"))
+            style.remove("Text")
+            tag.put("Style", style)
+        }
         tag.remove("Template")
-        tag.remove("Text")
     }
 
     fun visualKey(s: SignBoardLibrary.Spec, orientation: String): String =
