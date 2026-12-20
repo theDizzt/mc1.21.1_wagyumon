@@ -9,6 +9,10 @@ import com.wagyumon.client.region.RegionTitleOverlay
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.Screens
+import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.network.chat.contents.TranslatableContents
 
 /**
  * 클라이언트 전용 진입점. 렌더러, 화면(GUI), HUD, 키바인드, S2C 패킷 수신 처리는 이 소스셋(src/client)에 둔다.
@@ -18,6 +22,18 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
  */
 object WagyumonClient : ClientModInitializer {
     override fun onInitializeClient() {
+        ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+            if (screen !is PauseScreen) return@register
+            val buttons = Screens.getButtons(screen)
+            fun find(key: String) = buttons.firstOrNull { (it.message.contents as? TranslatableContents)?.key == key }
+            val advancements = find("gui.advancements") ?: return@register
+            val stats = find("gui.stats")
+            if (stats != null && stats.y == advancements.y && stats.x > advancements.x) {
+                stats.width = stats.x + stats.width - advancements.x
+                stats.x = advancements.x
+            }
+            buttons.remove(advancements)
+        }
         com.wagyumon.HerbCrops.blocks.forEach {
             net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
                 it, net.minecraft.client.renderer.RenderType.cutout())
