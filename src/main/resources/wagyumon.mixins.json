@@ -6,6 +6,7 @@
   "mixins": [
     "AdvancementDisplayMixin",
     "PartyNaturalHealingMixin",
+    "RegionalAgingMixin",
     "RegionalBattleWeatherMixin",
     "PlayerBagMixin",
     "MoveRegistryMixin",

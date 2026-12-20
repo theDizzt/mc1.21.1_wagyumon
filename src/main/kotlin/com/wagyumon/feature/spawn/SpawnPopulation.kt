@@ -18,6 +18,8 @@ internal object WideSpawn {
 
     fun moved(dx: Double, dz: Double) = dx * dx + dz * dz >= 24.0 * 24.0
     fun sparse(total: Int, close: Int, cap: Int) = total < cap && close < minOf(8, cap)
+    fun deficit(total: Int, close: Int, cap: Int, target: Int) =
+        minOf(cap - total, target - total, 8 - close).coerceAtLeast(0)
     // Keep the extra capacity for open ground. Compare actual positions across chunk boundaries.
     fun crowded(distanceSquared: Sequence<Double>) = distanceSquared.filter { it < 64.0 }.take(3).count() == 3
 }
@@ -71,6 +73,42 @@ internal object SpawnPopulation {
             region.contains(e.level().dimension().location().toString(), e.x, e.y, e.z, e.boundingBox) }
     }
     fun count(id: String) = members(id).size
+    fun nearPlayer(id: String, entity: PokemonEntity): Boolean {
+        val area = region(id) ?: return false
+        return Wagyumon.server?.playerList?.players?.any {
+            it.isAlive && !it.isSpectator && it.level() === entity.level() && it.distanceToSqr(entity) <= 48.0 * 48.0 &&
+                area.contains(it.level().dimension().location().toString(), it.x, it.y, it.z, it.boundingBox)
+        } == true
+    }
+    fun refillMembers(id: String, max: Int, target: Int, player: net.minecraft.server.level.ServerPlayer): List<PokemonEntity>? {
+        val cap = effectiveMax(id, max)
+        val all = members(id)
+        return all.takeIf { WideSpawn.deficit(it.size, it.count { e -> e.distanceToSqr(player) <= 1600.0 }, cap, target) > 0 }
+    }
+
+    fun monitor(id: String, d: Distribution, max: Int, target: Int, player: net.minecraft.server.level.ServerPlayer) =
+        com.google.gson.JsonObject().apply {
+            val all = members(id)
+            val (cx, cz) = d.cell(Distribution.Point(player.x, player.y, player.z, ""))
+            val cells = IntArray(49)
+            for (e in all) {
+                if (kotlin.math.abs(e.y - player.y) >= 8 || e.level() !== player.level()) continue
+                val (x, z) = d.cell(point(e))
+                if (x in cx-3..cx+3 && z in cz-3..cz+3) cells[(z-cz+3)*7 + x-cx+3]++
+            }
+            add("cells", com.google.gson.JsonArray().also { array -> cells.forEach { array.add(it) } })
+            addProperty("region", id)
+            addProperty("monitor", true)
+            addProperty("grid", "${d.gridSize}칸 · 중심 ($cx, $cz)")
+            addProperty("total", "야생 ${all.size} / ${effectiveMax(id, max)} · 목표 ${if (target == 0) "꺼짐" else target.toString()}")
+            addProperty("close", all.count { it.level() === player.level() && it.distanceToSqr(player) <= 1600.0 })
+            addProperty("ms", (Wagyumon.server?.averageTickTimeNanos ?: 0L) / 100000 / 10.0)
+            addProperty("last", when {
+                target > 0 && (Wagyumon.server?.averageTickTimeNanos ?: 0L) >= 45_000_000L -> "서버 부하로 보충 대기"
+                else -> reasons[id] ?: "관측 없음"
+            })
+            addProperty("stats", totals[id]?.entries?.sortedByDescending { it.value }?.joinToString("\n") { "${it.key}  ${it.value}" } ?: "기록 없음")
+        }
     fun remaining(id: String, seconds: Int): Int {
         val tick = Wagyumon.server?.tickCount ?: return 0
         val elapsed = lastSpawn[id]?.let { tick - it } ?: return 0
@@ -98,7 +136,7 @@ internal object SpawnPopulation {
         return removable.size to (members.size - removable.size)
     }
     private val totals = mutableMapOf<String, MutableMap<String, Long>>()
-    private fun record(id: String, outcome: String) {
+    fun record(id: String, outcome: String) {
         val counts = totals.getOrPut(id) { mutableMapOf() }
         counts[outcome] = (counts[outcome] ?: 0L) + 1
         note(id, outcome)
@@ -109,6 +147,7 @@ internal object SpawnPopulation {
     fun report(id: String, d: Distribution, mode: String, x: Double, y: Double, z: Double) = buildList {
         add("분포 ${if (d.enabled) "켜짐" else "꺼짐"} · 격자 ${d.gridSize} · 한도 ${d.maxPerGrid} · 거리 ${d.minDistance} / 동종 ${d.sameSpeciesDistance}")
         if (mode == "debug") {
+            add("40블록 이내 ${members(id).count { it.distanceToSqr(x,y,z) <= 1600.0 }}마리 · 평균 ${(Wagyumon.server?.averageTickTimeNanos ?: 0L) / 100000 / 10.0} ms/tick")
             add("서버 시작 이후 · " + (totals[id]?.entries?.joinToString { "${it.key} ${it.value}회" } ?: "기록 없음"))
         }
         if (mode == "map") {
@@ -139,7 +178,8 @@ internal object SpawnPopulation {
                 if (players(id) > 0) { emptySince.remove(id); continue }
                 val since = emptySince.getOrPut(id) { server.tickCount }
                 if (server.tickCount - since < 600) continue
-                val removable = members(id).filter(SpawnPopulationAccess::removable)
+                val removable = members(id).filter { SpawnPopulationAccess.removable(it) &&
+                    !RegionSpawnModule.protectFromAging(it) }
                 removable.forEach { it.discard() }
                 unloaded.forEach { (uuid, regions) -> if (id in regions) expiredUnloaded.add(uuid) }
                 if (removable.isNotEmpty()) note(id, "30초 무인으로 ${removable.size}마리 자동 정리")

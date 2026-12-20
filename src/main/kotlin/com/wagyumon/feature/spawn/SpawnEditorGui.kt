@@ -40,6 +40,8 @@ object SpawnEditorGui {
         .digest(root.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     fun register() {
+        val polls = mutableMapOf<java.util.UUID, Int>()
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> polls.remove(handler.player.uuid) }
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register { clearPermits.clear() }
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> clearPermits.remove(handler.player.uuid) }
         WagyumonNetwork.s2c(SpawnEditView.TYPE, SpawnEditView.CODEC)
@@ -51,6 +53,14 @@ object SpawnEditorGui {
                 val slot = p["slot"].asInt
                 require(region.length <= 64 && slot in 0..4096)
                 val action = p["action"].asString
+                if (action == "monitor") {
+                    val now = player.serverLevel().server.tickCount
+                    if (polls[player.uuid]?.let { now - it < 15 } == true) return@c2s
+                    polls[player.uuid] = now
+                    val view = RegionSpawnModule.monitor(region, player)
+                    WagyumonNetwork.send(player, SpawnEditView(view.toString()))
+                    return@c2s
+                }
                 if (action == "get") open(player, region, slot, cached = p["catalogRevision"]?.asString)
                 else if (action == "clearWild") {
                     val permit = clearPermits.remove(player.uuid)
@@ -73,6 +83,11 @@ object SpawnEditorGui {
                                     val max = p["maxWild"].asString.toInt(); val seconds = p["interval"].asString.toInt()
                                     require(max in -1..32 && seconds in 0..86400) { "최대 개체 수 -1~32, 간격 0~86400초" }
                                     table.addProperty("maxWild", max); table.addProperty("spawnIntervalSeconds", seconds)
+                                    p["targetWild"]?.let {
+                                        val goal = it.asString.toInt()
+                                        require(goal in 0..32) { "보충 목표 0~32마리" }
+                                        table.addProperty("targetWild", goal)
+                                    }
                                     p.get("distribution")?.asJsonObject?.let { incoming ->
                                         val target = table.get("distribution")?.asJsonObject ?: JsonObject()
                                         for (key in listOf("enabled", "gridSize", "maxPerGrid", "minDistance", "sameSpeciesDistance"))
@@ -179,6 +194,7 @@ object SpawnEditorGui {
             addProperty("clearToken", permit.token.toString())
             addProperty("maxWild", (table?.get("maxWild")?.asInt ?: 32).coerceAtMost(32))
             addProperty("interval", table?.get("spawnIntervalSeconds")?.asInt ?: 0)
+            addProperty("targetWild", table?.get("targetWild")?.asInt ?: 0)
             addProperty("population", SpawnPopulation.count(region))
             add("distribution", com.google.gson.Gson().toJsonTree(Distribution.read(table ?: JsonObject())))
             addProperty("populationStatus", RegionSpawnModule.populationStatus(region))

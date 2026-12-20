@@ -277,12 +277,68 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             g.drawCenteredString(font, title, width / 2, 24, LightTheme.TEXT)
         }
     }
+    private inner class LiveDensity(val parent: Screen) : SettingsScreen(Component.literal("실시간 밀도")) {
+        var sample: JsonObject? = null
+        private var age = 0
+        private var pollTicks = 0
+        override fun init() {
+            addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }
+                .bounds(width / 2 - 60, height - 26, 120, 18).build())
+        }
+        override fun onClose() { minecraft!!.setScreen(parent) }
+        override fun isPauseScreen() = false
+        override fun tick() {
+            age++
+            if (pollTicks++ % 20 != 0) return
+            val packet = JsonObject().apply {
+                addProperty("action", "monitor")
+                addProperty("region", state["region"].asString)
+                addProperty("slot", 0)
+            }
+            WagyumonClientNetwork.send(SpawnEditRequest(packet.toString()))
+        }
+        fun receive(data: JsonObject) {
+            if (data["region"] == state["region"]) { sample = data; age = 0 }
+        }
+        override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.render(g, mx, my, delta)
+            g.drawCenteredString(font, "실시간 밀도 · ${state["region"].asString} · 북쪽 ↑", width / 2, 10, LightTheme.TEXT)
+            val data = sample
+            if (data == null || age > 80) {
+                g.drawCenteredString(font, "서버 응답 대기 중", width / 2, 42, LightTheme.TEXT_DIM)
+                return
+            }
+            val size = minOf(24, (height - 82) / 7, (width - 164) / 7)
+            val left = (width - size * 7 - 148) / 2
+            val top = (height - size * 7) / 2 - 8
+            val textX = left + 7 * size + 10
+            val palette = intArrayOf(0xffe3eaf3.toInt(), 0xffc2eadf.toInt(), 0xff88dcd0.toInt(), 0xffffd78d.toInt(), 0xffff9784.toInt())
+            data["cells"].asJsonArray.forEachIndexed { i, count ->
+                val x = left + i % 7 * size
+                val y = top + i / 7 * size
+                if (i == 24) g.fill(x, y, x + size, y + size, 0xff2554b8.toInt())
+                val pad = if (i == 24) 2 else 1
+                g.fill(x + pad, y + pad, x + size - pad, y + size - pad, palette[count.asInt.coerceIn(0, 4)])
+                g.drawCenteredString(font, count.asString, x + size / 2, y + (size - 8) / 2, LightTheme.TEXT)
+            }
+            g.drawString(font, data["grid"].asString, left, top + size * 7 + 5, LightTheme.TEXT_DIM, false)
+            val lines = listOf(data["total"].asString, "반경 40 · ${data["close"].asInt}마리",
+                "평균 ${data["ms"].asString} ms/tick", "최근 · ${data["last"].asString}", "서버 시작 후 누적") +
+                data["stats"].asString.lines()
+            lines.take((size * 7 + 12) / 13).forEachIndexed { i, line ->
+                g.drawString(font, font.plainSubstrByWidth(line, 140), textX, top + i * 13, LightTheme.TEXT, false)
+            }
+            if (mx >= textX && my in top..(top + size * 7))
+                g.renderTooltip(font, font.split(Component.literal(lines.joinToString("\n")), 205), mx, my)
+        }
+    }
     private inner class DensityScreen : SettingsScreen(Component.literal("영역 스폰 밀도·관리")) {
         private val distribution = state["distribution"].asJsonObject.deepCopy()
         private val keys = listOf("gridSize", "maxPerGrid", "minDistance", "sameSpeciesDistance")
         private val labels = listOf("격자 크기", "격자 한도", "최소 거리", "동종 거리")
         private val values = keys.map { distribution[it].asString }.toMutableList()
         private var limit = state["maxWild"].asString
+        private var target = state["targetWild"]?.asString ?: "0"
         private var interval = state["interval"].asString
         private var error = ""
         override fun init() {
@@ -293,7 +349,12 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                 })
             }
             field(limit, 30, "추가 한도 (-1: 기본 정책, 0: 생성 차단)") { limit = it }
-            field(interval, 52, "성공한 생성 간격 (초)") { interval = it }
+            addRenderableWidget(EditBox(font, left + 72, 52, 50, 18, Component.literal("생성 간격")).apply {
+                setMaxLength(5); value = interval; setResponder { interval = it }
+            })
+            addRenderableWidget(EditBox(font, left + 211, 52, 49, 18, Component.literal("보충 목표")).apply {
+                setMaxLength(2); value = target; setResponder { target = it }
+            })
             fun toggleText() = Component.literal("분포 제어 " + if (distribution["enabled"].asBoolean) "ON" else "OFF")
             addRenderableWidget(Button.builder(toggleText()) {
                 distribution.addProperty("enabled", !distribution["enabled"].asBoolean)
@@ -307,20 +368,24 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                     setResponder { values[i] = it }
                 })
             }
-            addRenderableWidget(Button.builder(Component.literal("야생 정리 (배틀·사용 중 제외)")) {
+            addRenderableWidget(Button.builder(Component.literal("실시간 밀도 지도")) {
+                minecraft!!.setScreen(LiveDensity(this@DensityScreen))
+            }.bounds(left, 156, 125, 20).build())
+            addRenderableWidget(Button.builder(Component.literal("야생 정리")) {
                 confirm("${state["region"].asString} 영역에서 실행 시점에 로드된 야생 포켓몬을 정리합니다. 조회 시 ${state["population"].asInt}마리입니다. 되돌릴 수 없습니다. 진행할까요?") {
                     request("clearWild", extra = JsonObject().apply { addProperty("clearToken", state["clearToken"].asString) })
                 }
-            }.bounds(left, 156, 260, 20).build())
+            }.bounds(left + 135, 156, 125, 20).build())
             addRenderableWidget(Button.builder(Component.literal("저장")) {
                 val max = limit.toIntOrNull(); val seconds = interval.toIntOrNull()
                 if (max == null || seconds == null || max !in -1..32 || seconds !in 0..86400) error = "개체 수 -1~32, 간격 0~86400초"
+                else if ((target.toIntOrNull() ?: -1) !in 0..32) error = "보충 목표 0~32 (0은 꺼짐)"
                 else if (values.map { it.toIntOrNull() ?: -1 }.zip(listOf(4..128, 1..32, 0..64, 0..64)).any { it.first !in it.second })
                     error = "격자 4~128, 한도 1~32, 거리 0~64"
                 else {
                     keys.forEachIndexed { i, key -> distribution.addProperty(key, values[i].toInt()) }
                     minecraft!!.setScreen(this@SpawnEditorScreen)
-                    request("density", extra = JsonObject().apply { addProperty("maxWild", max); addProperty("interval", seconds); add("distribution", distribution) })
+                    request("density", extra = JsonObject().apply { addProperty("targetWild", target.toInt()); addProperty("maxWild", max); addProperty("interval", seconds); add("distribution", distribution) })
                 }
             }.bounds(left, height - 28, 125, 20).build())
             addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }.bounds(left + 135, height - 28, 125, 20).build())
@@ -333,6 +398,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             g.drawCenteredString(font, title, width / 2, 16, LightTheme.TEXT)
             g.drawString(font, "추가 한도 (-1: 기본)", left, 35, LightTheme.TEXT, false)
             g.drawString(font, "생성 간격 (초)", left, 57, LightTheme.TEXT, false)
+            g.drawString(font, "보충 목표 (0 꺼짐)", left + 130, 57, LightTheme.TEXT, false)
             val status = state["populationStatus"].asString
             g.drawString(font, font.plainSubstrByWidth(status, 260), left, 142, LightTheme.TEXT_DIM, false)
             labels.forEachIndexed { i, label -> g.drawString(font, label, left + 135 * (i % 2), 101 + 22 * (i / 2), LightTheme.TEXT, false) }
@@ -515,6 +581,10 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         fun register() {
             WagyumonClientNetwork.receive(SpawnEditView.TYPE) { packet, client ->
                 val data = JsonParser.parseString(packet.json).asJsonObject
+                if (data.has("monitor")) {
+                    (client.screen as? LiveDensity)?.receive(data)
+                    return@receive
+                }
                 val screen = client.screen as? SpawnEditorScreen
                 if (screen != null) screen.update(data)
                 else if (data.has("catalog")) return@receive

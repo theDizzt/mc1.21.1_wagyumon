@@ -8,6 +8,25 @@ import org.junit.jupiter.api.assertThrows
 import com.wagyumon.feature.weather.WeatherType
 
 class RegionSpawnFormatTest {
+    @Test fun refillRespectsLocalDensityAndEffectiveLimit() {
+        assertEquals(0, WideSpawn.deficit(0, 0, 20, 0))
+        assertEquals(0, WideSpawn.deficit(8, 8, 24, 12))
+        assertEquals(0, WideSpawn.deficit(10, 2, 10, 12))
+        assertEquals(0, WideSpawn.deficit(12, 1, 24, 12))
+        assertEquals(2, WideSpawn.deficit(10, 2, 24, 12))
+        assertEquals(1, WideSpawn.deficit(10, 7, 24, 12))
+    }
+
+    @Test fun refillIsOptInAndBounded() {
+        fun target(extra: String) = RegionSpawnFormat.parse(json(
+            """{"regions":{"zone02":{"spawns":[]$extra}}}"""
+        )).tables.single().targetWild
+        assertEquals(0, target(""))
+        assertEquals(12, target(""","targetWild":12"""))
+        assertThrows<IllegalArgumentException> { target(""","targetWild":33""") }
+        assertThrows<IllegalArgumentException> { target(""","targetWild":-1""") }
+    }
+
     @Test fun wideAreasScaleWithoutBypassingCaps() {
         assertEquals(16, wildLimit(32, 1, -1, 4095.0))
         assertEquals(20, wildLimit(32, 1, -1, 4096.0))

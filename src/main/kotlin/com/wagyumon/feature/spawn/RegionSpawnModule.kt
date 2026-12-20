@@ -12,6 +12,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.Wagyumon
+import com.wagyumon.compat.cobblemon.SpawnPopulationAccess
+import net.minecraft.server.level.ServerPlayer
 import com.wagyumon.core.Messages
 import com.wagyumon.core.command.Permissions
 import com.wagyumon.core.config.ConfigManager
@@ -43,7 +45,7 @@ object RegionSpawnModule : WagyumonModule {
 
     private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int, val distribution: Distribution,
                         /** Cobblemon JSON of each detail (same order), for the admin view: level, timeRange. */
-                        val raw: List<JsonObject> = emptyList())
+                        val raw: List<JsonObject> = emptyList(), val target: Int = 0)
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true,
                            val excludedGround: GroundFilter = GroundFilter.DEFAULT)
 
@@ -102,7 +104,8 @@ object RegionSpawnModule : WagyumonModule {
     internal fun populationStatus(id: String): String {
         val table = snapshot.tables[id]
         val active = snapshot.enabled && RegionModule.definitions().any { it.id == id }
-        return "${if (active && table != null) "활성" else "미적용/비활성"} · " + SpawnPopulation.status(id, table?.maxWild ?: -1, table?.interval ?: 0)
+        val target = table?.target?.takeIf { it > 0 }?.toString() ?: "꺼짐"
+        return "${if (active && table != null) "활성" else "미적용/비활성"} · 보충 $target · " + SpawnPopulation.status(id, table?.maxWild ?: -1, table?.interval ?: 0)
     }
 
     override fun onInitialize() {
@@ -126,10 +129,80 @@ object RegionSpawnModule : WagyumonModule {
 
     private data class Anchor(val region: String, val x: Double, val z: Double)
     private val anchors = mutableMapOf<java.util.UUID, Anchor>()
+    private val attempted = mutableMapOf<String, Int>()
+    private var cursor = 0
+
+    internal fun monitor(id: String, player: ServerPlayer): JsonObject {
+        val table = snapshot.tables[id]
+        return SpawnPopulation.monitor(id, table?.distribution ?: Distribution(), table?.maxWild ?: 0,
+            table?.target ?: 0, player)
+    }
+
+    @JvmStatic fun protectFromAging(entity: com.cobblemon.mod.common.entity.pokemon.PokemonEntity): Boolean {
+        val config = snapshot
+        if (!config.enabled || entity.level().isClientSide || !SpawnPopulationAccess.wild(entity)) return false
+        val region = orderedSpawnRegions(config).first(entity.level().dimension().location().toString(),
+            entity.x, entity.y, entity.z, entity.boundingBox) ?: return false
+        val table = config.tables[region.id] ?: return false
+        if (table.target == 0 || table.details.isEmpty() || table.maxWild == 0) return false
+        return !SpawnPopulationAccess.removable(entity) || SpawnPopulation.nearPlayer(region.id, entity)
+    }
+
+    private fun refill(server: MinecraftServer, config: Snapshot) {
+        val tick = server.tickCount
+        if (tick % 10 != 0 || server.averageTickTimeNanos >= 45_000_000L) return
+        val settings = com.cobblemon.mod.common.Cobblemon.config
+        if (!settings.enableSpawning || settings.maximumSpawnsPerPass < 1 ||
+            config.tables.values.none { it.target > 0 }) return
+        val players = server.playerList.players
+        if (players.isEmpty()) return
+        for (i in players.indices) {
+            cursor %= players.size
+            val player = players[cursor++]
+            if (!player.isAlive || player.isSpectator || player.level().dimension().location() in settings.worldSpawningBlocklist ||
+                !player.serverLevel().gameRules.getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) continue
+            val region = orderedSpawnRegions(config).first(player.level().dimension().location().toString(),
+                player.x, player.y, player.z, player.boundingBox) ?: continue
+            val id = region.id
+            val table = config.tables[id] ?: continue
+            if (table.target == 0 || table.maxWild == 0 || table.details.none { it.bucket == "common" } ||
+                (table.bucketChances?.let { (it["common"] ?: 0.0) <= 0 } == true) ||
+                attempted[id]?.let { tick - it < 40 } == true || SpawnPopulation.remaining(id, table.interval) > 0) continue
+            val nearby = SpawnPopulation.refillMembers(id, table.maxWild, table.target, player) ?: continue
+            attempted[id] = tick
+            runCatching {
+                val action = SpawnPopulationAccess.candidate(player) { zone ->
+                    val center = zone.getCenter()
+                    if (!zone.world.hasChunksAt(zone.baseX - 1, zone.baseZ - 1, zone.baseX + zone.length, zone.baseZ + zone.width) ||
+                        !region.contains(zone.world.dimension().location().toString(), center.x, center.y, center.z,
+                            net.minecraft.world.phys.AABB.ofSize(center, 0.6, 1.8, 0.6))) Int.MAX_VALUE
+                    else nearby.count { it.distanceToSqr(center) < 16.0 * 16.0 }
+                }
+                when {
+                    action == null -> SpawnPopulation.record(id, "보충 후보 없음")
+                    action.detail.bucket != "common" -> SpawnPopulation.record(id, "보충 희귀 등급 제외")
+                    tableAt(action.spawnablePosition) !== table || action.detail !in table.details ->
+                        SpawnPopulation.record(id, "보충 영역 경계 제외")
+                    nearby.any { it.blockPosition().closerThan(action.spawnablePosition.position, 5.0) } ->
+                        SpawnPopulation.record(id, "보충 근거리 밀집")
+                    else -> {
+                        SpawnPopulation.record(id, "보충 시도")
+                        val result = action.complete()
+                        SpawnPopulation.record(id, if (result == null) "보충 생성 취소" else "보충 완료")
+                    }
+                }
+            }.onFailure {
+                Wagyumon.LOGGER.warn("영역 {} 자동 보충 실패", id, it)
+                SpawnPopulation.record(id, "보충 오류")
+            }
+            return
+        }
+    }
 
     override fun onServerTick(server: MinecraftServer) {
         val config = snapshot
         if (!config.enabled) return
+        refill(server, config)
         for (player in server.playerList.players) {
             // Spread the more expensive population checks across two seconds.
             if ((server.tickCount + player.id) % 40 != 0) continue
@@ -145,7 +218,7 @@ object RegionSpawnModule : WagyumonModule {
             anchors[id] = Anchor(region.id, player.x, player.z)
             if (entered) continue // RegionEvents.CHANGE already requests the first attempt.
             val table = config.tables.getValue(region.id)
-            if (table.details.isNotEmpty() && table.maxWild != 0 &&
+            if (table.target == 0 && table.details.isNotEmpty() && table.maxWild != 0 &&
                 SpawnPopulation.remaining(region.id, table.interval) == 0 &&
                 SpawnPopulation.sparseAround(region.id, table.maxWild, player)) {
                 com.wagyumon.compat.cobblemon.SpawnPopulationAccess.requestSpawnAttempt(player)
@@ -155,7 +228,7 @@ object RegionSpawnModule : WagyumonModule {
     override fun onPlayerLeave(player: net.minecraft.server.level.ServerPlayer) { anchors.remove(player.uuid) }
     override fun onServerStarted(server: MinecraftServer) { reload(server) }
     override fun onReload() { Wagyumon.server?.let { reload(it) } }
-    override fun onServerStopping(server: MinecraftServer) { anchors.clear(); snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
+    override fun onServerStopping(server: MinecraftServer) { anchors.clear(); attempted.clear(); snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
     override fun onDisabled() {
         anchors.clear()
         snapshot = Snapshot(false, emptyMap(), emptySet())
@@ -174,6 +247,7 @@ object RegionSpawnModule : WagyumonModule {
             return e.message ?: e.javaClass.simpleName
         }
         snapshot = next
+        attempted.clear()
         spawnRegions = emptyList<RegionDefinition>() to RegionIndex.EMPTY
         overlaps().filter { it.tie }.forEach {
             Wagyumon.LOGGER.warn("region_spawns: {} 와 {} 의 범위가 겹치고 우선순위({})가 같습니다. 더 작은 영역 {} 의 스폰을 씁니다.",
@@ -227,7 +301,7 @@ object RegionSpawnModule : WagyumonModule {
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             val air = details.filterIndexed { index, _ -> raw.spawns[index].air }.toSet()
             raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds, raw.distribution,
-                raw.spawns.map { it.json })
+                raw.spawns.map { it.json }, raw.targetWild)
         }
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns,
             GroundFilter.of(parsed.excludedGround))

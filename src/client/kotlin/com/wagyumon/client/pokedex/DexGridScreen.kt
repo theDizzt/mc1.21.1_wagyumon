@@ -56,8 +56,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
 
     // 다른 칸을 그릴 때 선택한 폼이 초기화되지 않도록 항목별로 관리한다.
     private fun formsOf(row: DexRow) = encountered.getOrPut(row) {
-        runCatching { com.cobblemon.mod.common.client.CobblemonClient.clientPokedexData.getEncounteredForms(row.entry) }
-            .getOrDefault(emptyList()).ifEmpty { row.entry.forms.take(1) }
+        row.visibleForms()
     }
 
     private fun currentForm(row: DexRow) = formsOf(row).getOrNull(formIndices[row] ?: 0)

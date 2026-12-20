@@ -13,6 +13,13 @@ import net.minecraft.resources.ResourceLocation
 
 /** 도감 화면이 쓰는 한 줄: 도감 항목 + 종 + 그 도감 안의 번호. */
 class DexRow(val entry: PokedexEntry, val species: Species, val number: Int, val appendix: Boolean, val mark: String = "") {
+    fun visibleForms(): List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm> {
+        val seen = runCatching { CobblemonClient.clientPokedexData.getEncounteredForms(entry) }.getOrDefault(emptyList())
+        if (mark.isEmpty()) return seen.ifEmpty { entry.forms.take(1) }
+        return entry.forms.filter { allowed -> seen.any { it.displayForm.equals(allowed.displayForm, true) } }
+            .ifEmpty { entry.forms.take(1) }
+    }
+
     fun knowledge(): PokedexEntryProgress =
         runCatching { CobblemonClient.clientPokedexData.getHighestKnowledgeFor(entry) }.getOrDefault(PokedexEntryProgress.UNREGISTERED)
 }
@@ -51,6 +58,12 @@ object DexData {
     fun formLabel(f: com.cobblemon.mod.common.api.pokedex.entry.PokedexForm?): String {
         val name = f?.displayForm ?: return "기본"
         if (name.equals("normal", true)) return "기본"
+        when (name.lowercase()) {
+            "hisui" -> return "히스이의 모습"
+            "alola" -> return "알로라의 모습"
+            "galar" -> return "가라르의 모습"
+            "paldea" -> return "팔데아의 모습"
+        }
         val key = "cobblemon.ui.pokedex.info.form.${name.lowercase().replace(' ', '_')}"
         val t = net.minecraft.network.chat.Component.translatable(key).string
         return if (t == key) name else t
