@@ -8,7 +8,7 @@ import javax.imageio.ImageIO;
 class HealthDigits {
     public static void main(String[] args) throws Exception {
         var assets = "src/client/resources/assets/wagyumon/";
-        var font = Font.createFont(Font.TRUETYPE_FONT, new File(assets+"font/wagyumon_sans_bold.ttf")).deriveFont(100f);
+        var font = Font.createFont(Font.TRUETYPE_FONT, new File(assets+"font/kleague_basic.ttf")).deriveFont(100f);
         var image = new BufferedImage(12*64, 48*64, BufferedImage.TYPE_INT_ARGB);
         var g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);

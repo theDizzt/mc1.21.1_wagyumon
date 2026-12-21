@@ -159,7 +159,8 @@ object BattleHud {
         val main = ceil(if (flatHealth) health else ratio * 100f).toInt().coerceAtLeast(0).toString()
         val label = if (flatHealth) "$main/$maxHealth" else "$main%"
         val h = ((if (compact) 4f else 5.25f) * gui).roundToInt().coerceIn(1, 48)
-        fun advance(c: Char) = (h * when (c) {
+        val suffixH = (h * 0.90f).roundToInt().coerceAtLeast(1)
+        fun advance(c: Char, size: Int) = (size * when (c) {
             '1' -> .58f
             '/' -> .66f
             '%' -> 1.08f
@@ -167,16 +168,17 @@ object BattleHud {
         }).roundToInt()
         val baseline = ((barY + barH / 2f) * gui + h / 2f).roundToInt()
         var x = if (flatHealth) ((barX + 3) * gui).roundToInt()
-            else ((barX + barW - 3) * gui).roundToInt() - label.sumOf { advance(it) }
+            else ((barX + barW - 3) * gui).roundToInt() - label.sumOf { advance(it, h) }
         g.pose().pushPose()
         g.pose().scale(1f / gui, 1f / gui, 1f)
         RenderSystem.enableBlend()
         RenderSystem.setShaderColor(1f, 1f, 1f, opacity.coerceIn(0f, 1f))
-        for (c in label) {
+        for ((index, c) in label.withIndex()) {
+            val size = if (flatHealth && index >= main.length) suffixH else h
             val column = "0123456789/%".indexOf(c)
-            g.blit(healthDigits, x - 8, baseline - h - 8, column * 64f, (h - 1) * 64f,
-                h + 16, h + 16, 768, 3072)
-            x += advance(c)
+            g.blit(healthDigits, x - 8, baseline - size - 8, column * 64f, (size - 1) * 64f,
+                size + 16, size + 16, 768, 3072)
+            x += advance(c, size)
         }
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
         g.pose().popPose()
