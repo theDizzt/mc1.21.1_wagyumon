@@ -120,6 +120,7 @@ object RegionSpawnModule : WagyumonModule {
         SpawnEditorGui.register()
         AirSpawns.register()
         SpawnPopulation.register()
+        WildBoss.register()
         com.wagyumon.feature.region.RegionEvents.CHANGE.register { player, previous, current ->
             for (region in current) if (previous.none { it.id == region.id }) {
                 live[region.id]?.let { notifyOutbreak(player, it) }
@@ -453,7 +454,7 @@ object RegionSpawnModule : WagyumonModule {
             SpawnPopulation.prepare(action.spawnablePosition, null)
             val table = tableAt(action.spawnablePosition) ?: return
             if (action.detail in table.details) SpawnPopulation.prepare(action.spawnablePosition, table.regionId, table.maxWild, table.interval, table.distribution,
-                table.outbreak?.takeIf { action.detail in table.targets })
+                table.outbreak?.takeIf { action.detail in table.targets }, action.detail.bucket == "boss")
             if (action.detail in table.air) AirSpawns.prepare(action.spawnablePosition, table.regionId, table.airHeights)
         }
         override fun injectSpawns(bucket: String, spawnablePosition: SpawnablePosition): List<SpawnDetail> {

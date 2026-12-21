@@ -15,6 +15,8 @@ import com.wagyumon.feature.polesign.PoleSigns
 import com.wagyumon.feature.signboard.SignBoardEntity
 import com.wagyumon.feature.signboard.SignBoardBlock
 import com.wagyumon.feature.signboard.SignBoardLibrary
+import com.wagyumon.feature.signboard.SignBoardData
+import com.wagyumon.feature.signboard.SignPreview
 import com.wagyumon.feature.statue.StatueBlock
 import com.wagyumon.feature.statue.StatueBlockEntity
 import com.wagyumon.feature.water.WaterEffectBlockEntity
@@ -74,6 +76,7 @@ object BlockForms {
     private class Invalid(message: String) : Exception(message)
 
     fun register() {
+        WagyumonNetwork.s2c(SignPreview.TYPE, SignPreview.CODEC)
         WagyumonNetwork.s2c(BlockFormPayload.TYPE, BlockFormPayload.CODEC)
         WagyumonNetwork.c2s(BlockFormSubmitPayload.TYPE, BlockFormSubmitPayload.CODEC) { payload, player -> submit(player, payload.json) }
     }
@@ -186,6 +189,7 @@ object BlockForms {
                     FormField("text", "문구 (줄바꿈은 \\n)", "text", spec.text.replace("\n", "\\n"), hint = "예: 와규\\n마트", maxLength = 600),
                     FormField("font", "폰트", "choice", spec.font, files(SignBoardLibrary.fonts(), spec.font)),
                     FormField("color", "글자 색", "text", spec.color, hint = "#RRGGBB", maxLength = 7),
+                    FormField("lineStyles", "줄별 서식 · 미리보기", "signLines", SignBoardData.encode(spec.lineStyles)),
                     FormField("vertical", "세로쓰기 (줄바꿈 없는 문구)", "toggle", spec.vertical.toString()),
                     FormField("emissive", "발광 (어두운 곳에서도 밝게)", "toggle", spec.emissive.toString()),
                     FormField("", "크기", "header", ""),
@@ -278,19 +282,28 @@ object BlockForms {
         val id = text("id")
         if (!id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) throw Invalid("디자인 ID는 문자/숫자/_/- 1~64자입니다.")
         val image = text("image")
-        val words = (v["text"] ?: "").replace("\\n", "\n").trim('\n')
+        val words = (v["text"] ?: "").replace("\\n", "\n")
         if (words.length > 256) throw Invalid("문구는 최대 256자입니다.")
         if (words.split('\n').size > 32) throw Invalid("문구는 최대 32줄입니다.")
         val font = text("font")
-        if (image.isEmpty() && font !in SignBoardLibrary.fonts()) throw Invalid("폰트 파일이 없습니다: $font")
+        val fonts = SignBoardLibrary.fonts()
+        if (image.isEmpty() && font !in fonts) throw Invalid("폰트 파일이 없습니다: $font")
+        val rows = try { SignBoardData.decode(v["lineStyles"].orEmpty()) }
+        catch (e: Exception) { throw Invalid(e.message ?: "줄별 서식을 확인하세요.") }
+        if (image.isEmpty()) rows.forEachIndexed { index, row ->
+            if (row.font.isNotEmpty() && row.font !in fonts) throw Invalid("${index + 1}줄 폰트가 없습니다: ${row.font}")
+        }
         if (image.isNotEmpty() && image !in SignBoardLibrary.images()) throw Invalid("이미지 파일이 없습니다: $image")
         return SignBoardLibrary.Spec(
             id = id, text = words, font = font, image = image,
+            lineStyles = rows,
             width = size("width", "가로", 0.25f, 8f), height = size("height", "세로", 0.25f, 8f), depth = size("depth", "두께", 0.01f, 0.5f),
             board = text("board") == "true", boardColor = color("boardColor", "배경판 색"), color = color("color", "글자 색"),
             emissive = text("emissive") == "true", vertical = text("vertical") == "true", keyColor = color("keyColor", "투명 색", true),
         )
     }
+
+    private val previewTicks = java.util.WeakHashMap<ServerPlayer, Int>()
 
     private fun submit(player: ServerPlayer, json: String) {
         if (!admin(player)) return
@@ -300,9 +313,22 @@ object BlockForms {
         if (request.dimension != level.dimension().location().toString()) return
         val pos = BlockPos(request.x, request.y, request.z)
         if (!level.isLoaded(pos) || player.blockPosition().distSqr(pos) > 128.0 * 128.0) return
+        if (request.kind == "sign_preview") {
+            if (request.action.length != 36 || level.getBlockEntity(pos) !is SignBoardEntity) return
+            val tick = player.server.tickCount
+            if (previewTicks[player]?.let { tick - it < 3 } == true) {
+                WagyumonNetwork.send(player, SignPreview(request.action, null, "잠시 후 다시 시도하세요."))
+                return
+            }
+            previewTicks[player] = tick
+        }
         val message = try {
             apply(player, pos, request) ?: return // answered later (sign design being rendered)
         } catch (e: Invalid) {
+            if (request.kind == "sign_preview") {
+                WagyumonNetwork.send(player, SignPreview(request.action, null, e.message ?: "입력값을 확인하세요."))
+                return
+            }
             reply(player, pos, e.message ?: "입력값을 확인하세요.", false, request.values); return
         }
         reply(player, pos, message, true, null)
@@ -415,7 +441,7 @@ object BlockForms {
                 "연결된 전광판 ${panels.size}칸에 저장했습니다."
             }
             is SignBoardEntity -> {
-                if (r.kind != "signboard") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
+                if (r.kind != "signboard" && r.kind != "sign_preview") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
                 val design = text("design"); val orientation = text("orientation")
                 if (design != entity.design() && design !in SignBoardLibrary.designIds()) throw Invalid("없는 디자인입니다: $design")
                 if (orientation !in SignBoardEntity.ORIENTATIONS) throw Invalid("방향을 고르세요.")
@@ -435,7 +461,7 @@ object BlockForms {
                 val switching = design != entity.design()
                 val spec = if (switching) {
                     val template = SignBoardLibrary.spec(design) ?: throw Invalid("디자인을 불러올 수 없습니다.")
-                    template.copy(text = (v["text"] ?: "").replace("\\n", "\n").trim('\n'))
+                    template.copy(text = (v["text"] ?: "").replace("\\n", "\n"))
                 } else signSpec(v)
                 if (spec.text.length > 256) throw Invalid("문구는 최대 256자입니다.")
                 val publish = spec.id != design
@@ -444,6 +470,18 @@ object BlockForms {
                 val previous = entity.localSpec()
                 val previousId = entity.design()
                 val rendered = SignBoardLibrary.renderLocal(spec, orientation)
+                if (r.kind == "sign_preview") {
+                    rendered.whenComplete { result, error ->
+                        server.execute {
+                            if (player.hasDisconnected() || player.serverLevel() !== level) return@execute
+                            val preview = result?.copy(
+                                board = when (blockBoard) { "on" -> true; "off" -> false; else -> result.board },
+                                boardColor = if (blockBoardColor < 0) result.boardColor else (0xFF000000.toInt() or blockBoardColor))
+                            WagyumonNetwork.send(player, SignPreview(r.action, preview, (error?.cause ?: error)?.message.orEmpty()))
+                        }
+                    }
+                    return null
+                }
                 val ready = if (publish) rendered.thenCompose { SignBoardLibrary.saveDesign(spec.copy(text = "")) } else rendered
                 ready.whenComplete { _, error ->
                     server.execute {

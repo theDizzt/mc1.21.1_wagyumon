@@ -36,6 +36,7 @@ object SignBoardLibrary : WagyumonModule {
         var image: String = "", var width: Float = 1f, var height: Float = 4f, var depth: Float = 0.12f,
         var board: Boolean = true, var boardColor: String = "#101010", var color: String = "#FFF4DC",
         var emissive: Boolean = true, var vertical: Boolean = true, var keyColor: String = "",
+        var lineStyles: List<SignLineStyle> = emptyList(),
     )
     data class Settings(var designs: List<Spec> = listOf(Spec()))
     private data class Loaded(val fingerprint: String, val designs: List<SignDesign>, val specs: List<Spec>)
@@ -241,6 +242,8 @@ object SignBoardLibrary : WagyumonModule {
             val rotate = if (horizontal) s.width < s.height else s.width > s.height
             return if (rotate) s.copy(width = w, height = h) to true else null
         }
+        // Joining explicit rows would discard the style associated with each line.
+        if (s.lineStyles.isNotEmpty() && '\n' in s.text) return s.copy(width = w, height = h) to false
         val vertical = verticalLayout(s)
         if (horizontal && !vertical && s.width >= s.height) return null
         if (!horizontal && vertical && s.width <= s.height) return null
@@ -262,6 +265,60 @@ object SignBoardLibrary : WagyumonModule {
     }
     private const val MAX_DENSITY = 64f
     /** Unmerged pixel edges of the silhouette; the client merges runs, so its mesh is smaller than this. */
+
+    private fun styledText(g: java.awt.Graphics2D, s: Spec, width: Int, height: Int) {
+        val vertical = s.vertical && '\n' !in s.text
+        val lines = if (vertical) s.text.codePoints().toArray().map { String(Character.toChars(it)) } else s.text.split('\n')
+        require(lines.size <= 32 && s.lineStyles.size <= 32) { "최대 32줄" }
+        if (lines.isEmpty()) return
+        val fonts = mutableMapOf<String, Font>()
+        val styles = lines.indices.map { s.lineStyles.getOrNull(if (vertical) 0 else it) ?: SignLineStyle() }
+        val shapes = lines.mapIndexed { i, line ->
+            val style = styles[i]
+            style.validate()
+            val base = fonts.getOrPut(style.font.ifEmpty { s.font }) {
+                val file = safeFile("fonts", style.font.ifEmpty { s.font })
+                require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
+                Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
+            }
+            val flags = (if (style.bold) Font.BOLD else 0) or (if (style.italic) Font.ITALIC else 0)
+            val glyphs = base.deriveFont(flags, 100f).createGlyphVector(g.fontRenderContext, line)
+            java.awt.geom.Path2D.Double(java.awt.geom.Path2D.WIND_NON_ZERO).apply {
+                append(glyphs.outline, false)
+                val b = bounds2D
+                if (style.underline && !b.isEmpty) append(java.awt.geom.Rectangle2D.Double(b.x, b.maxY + 4, b.width, 5.0), false)
+            }
+        }
+        val bounds = shapes.map { it.bounds2D }
+        val innerW = (width - 2).coerceAtLeast(1).toDouble()
+        val innerH = (height - 2).coerceAtLeast(1).toDouble()
+        val cell = innerH / lines.size
+        val em = max(105.0, bounds.maxOf { it.height } + 6.0)
+        // Start at the whole sign's automatic size. Allow enlarged rows to use spare
+        // space, cap each row at its own width, then fit the stack as a unit.
+        val auto = min(cell / em, innerW / max(1.0, bounds.maxOf { it.width }))
+        val scales = styles.indices.map { i -> min(auto * styles[i].size / 100.0, innerW / max(1.0, bounds[i].width)) }
+        val total = scales.sum() * em
+        val fit = min(1.0, innerH / total)
+        var y = (height - total * fit) / 2
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF)
+        for (i in lines.indices) {
+            val b = bounds[i]
+            val scale = scales[i] * fit
+            val gap = innerW - b.width * scale
+            val x = (width - innerW) / 2 + when (styles[i].align) {
+                "left" -> 0.0
+                "right" -> gap
+                else -> gap / 2
+            }
+            val transform = java.awt.geom.AffineTransform.getTranslateInstance(
+                x - b.x * scale, y + ((em - b.height) / 2 - b.y) * scale)
+            transform.scale(scale, scale)
+            g.color = Color(color(styles[i].color.ifEmpty { s.color }), true)
+            g.fill(transform.createTransformedShape(shapes[i]))
+            y += em * scale
+        }
+    }
 
     private fun rasterize(s: Spec, id: String = s.id, rotate: Boolean = false): SignDesign {
         require(s.id.matches(Regex("[\\p{L}\\p{N}_-]{1,64}"))) { "ID는 문자/숫자/_/- 1~64자" }
@@ -293,6 +350,9 @@ object SignBoardLibrary : WagyumonModule {
                             } finally { source.flush() }
                         } finally { reader.dispose() }
                     }
+                } else if (s.lineStyles.isNotEmpty()) {
+                    require(s.text.length <= 256) { "문구는 최대 256자" }
+                    styledText(g, s, width, height)
                 } else {
                     require(s.text.length <= 256) { "문구는 최대 256자" }
                     val file = safeFile("fonts", s.font)

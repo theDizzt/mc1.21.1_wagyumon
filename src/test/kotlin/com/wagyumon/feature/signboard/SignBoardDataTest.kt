@@ -5,6 +5,18 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class SignBoardDataTest {
+    @Test fun lineStylesKeepRowPositionsAndDoNotStoreWords() {
+        val original = SignBoardLibrary.Spec(text = "\n꽃집")
+        val rows = listOf(SignLineStyle(), SignLineStyle(size = 150, color = "#FFFF00", bold = true))
+        val styled = original.copy(lineStyles = rows)
+        val tag = SignBoardData.style(styled)
+        assertFalse(tag.contains("Text"))
+        assertEquals(styled, SignBoardData.read(styled.id, styled.text, tag))
+        assertNotEquals(SignBoardData.visualKey(original, "auto"), SignBoardData.visualKey(styled, "auto"))
+        assertThrows(IllegalArgumentException::class.java) { SignBoardData.decode("""[{"size":301}]""") }
+        assertThrows(IllegalArgumentException::class.java) { SignBoardData.decode(SignBoardData.encode(List(33) { rows.last() })) }
+    }
+
     @Test fun pickCopiesStyleAndIndependentWords() {
         val spec = SignBoardLibrary.Spec(text = "모란\n상점", color = "#123456", width = 3f, vertical = false)
         val source = CompoundTag().apply {

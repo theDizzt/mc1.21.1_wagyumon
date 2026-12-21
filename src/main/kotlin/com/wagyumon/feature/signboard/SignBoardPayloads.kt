@@ -9,6 +9,26 @@ const val MAX_SIGN_BYTES = 768 * 1024
 const val MAX_SIGN_SIDE = 512
 const val MAX_SIGN_EDGES = 32768
 
+data class SignPreview(val token: String, val design: SignDesign?, val error: String = "") : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<SignPreview>("sign_preview")
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, SignPreview> {
+            override fun encode(buf: RegistryFriendlyByteBuf, value: SignPreview) {
+                buf.writeUtf(value.token, 36)
+                buf.writeBoolean(value.design != null)
+                if (value.design == null) buf.writeUtf(value.error.take(256), 256)
+                else SignDesignPayload.CODEC.encode(buf, SignDesignPayload(0, value.design))
+            }
+            override fun decode(buf: RegistryFriendlyByteBuf): SignPreview {
+                val token = buf.readUtf(36)
+                return if (buf.readBoolean()) SignPreview(token, SignDesignPayload.CODEC.decode(buf).design)
+                else SignPreview(token, null, buf.readUtf(256))
+            }
+        }
+    }
+}
+
 data class SignViewRequest(val pos: net.minecraft.core.BlockPos) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {

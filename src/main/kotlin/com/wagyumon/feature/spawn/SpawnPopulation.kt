@@ -29,7 +29,7 @@ internal fun wildLimit(areaCap: Int, players: Int, configured: Int, area: Double
     minOf(areaCap, players * WideSpawn.perPlayer(area), if (configured < 0) 32 else configured.coerceAtMost(32))
 
 internal object SpawnPopulation {
-    private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution, val outbreak: Outbreak?)
+    private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution, val outbreak: Outbreak?, val boss: Boolean)
     private val loaded = mutableMapOf<UUID, PokemonEntity>()
     private val pending = WeakHashMap<SpawnablePosition, Limit>()
     private val accepted = WeakHashMap<PokemonEntity, String>()
@@ -63,9 +63,9 @@ internal object SpawnPopulation {
         return WideSpawn.sparse(all.size, all.count { it.distanceToSqr(player) <= 40.0 * 40.0 }, cap)
     }
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution(), outbreak: Outbreak? = null) {
+    fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution(), outbreak: Outbreak? = null, boss: Boolean = false) {
         pending.remove(position)
-        if (region != null) pending[position] = Limit(region, max, seconds, distribution, outbreak)
+        if (region != null) pending[position] = Limit(region, max, seconds, distribution, outbreak, boss)
     }
     fun note(region: String, reason: String) { reasons[region] = reason }
     private fun members(id: String): List<PokemonEntity> {
@@ -209,7 +209,11 @@ internal object SpawnPopulation {
             }
         } }
         CobblemonEvents.ENTITY_SPAWN.subscribe(Priority.LOWEST) { event ->
-            val limit = pending.remove(event.spawnablePosition) ?: return@subscribe
+            val limit = pending.remove(event.spawnablePosition)
+            if (limit == null) {
+                if (!event.isCanceled) (event.entity as? PokemonEntity)?.let { WildBoss.prepare(it, false, false) }
+                return@subscribe
+            }
             if (event.isCanceled) { record(limit.region, "공중 공간/비행 조건 또는 다른 생성 제한"); return@subscribe }
             val entity = event.entity as? PokemonEntity ?: return@subscribe
             val nearby = members(limit.region)
@@ -225,6 +229,7 @@ internal object SpawnPopulation {
             if (reason != null) { record(limit.region, reason); event.cancel() }
             else {
                 accepted[entity] = limit.region
+                WildBoss.prepare(entity, true, limit.boss)
                 val eventRule = limit.outbreak ?: return@subscribe
                 val mon = entity.pokemon
                 if (eventRule.endAt(Outbreak.now()) == null || mon.species.resourceIdentifier.path != eventRule.species) return@subscribe

@@ -96,6 +96,7 @@ object WagyumonClient : ClientModInitializer {
         com.wagyumon.client.moves.MoveEditorScreen.register()
         com.wagyumon.client.spawn.SpawnEditorScreen.register()
         com.wagyumon.client.spawn.OutbreakClient.register()
+        com.wagyumon.client.spawn.CapScreen.register()
         com.wagyumon.client.badges.BadgeCaseScreen.register()
         com.wagyumon.client.tower.TowerScreen.register()
         com.wagyumon.client.evpoints.EvPointsClient.register()

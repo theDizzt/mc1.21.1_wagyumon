@@ -3,6 +3,20 @@ package com.wagyumon.feature.signboard
 import net.minecraft.nbt.CompoundTag
 import java.util.UUID
 
+/** Out-of-range or missing rows inherit the sign defaults. No text is stored in a style. */
+data class SignLineStyle(
+    val size: Int = 100, val font: String = "", val color: String = "",
+    val align: String = "center", val bold: Boolean = false, val italic: Boolean = false,
+    val underline: Boolean = false,
+) {
+    fun validate() {
+        require(size in 25..300) { "글자 크기는 25~300%입니다." }
+        require(align in listOf("left", "center", "right")) { "줄 정렬을 확인하세요." }
+        require(color.isEmpty() || color.matches(Regex("#[a-fA-F0-9]{6}"))) { "색상은 #RRGGBB 형식입니다." }
+        require(font.length <= 256) { "폰트 이름이 너무 깁니다." }
+    }
+}
+
 /** Each placed sign owns its text separately from its style and the shared catalog. */
 object SignBoardData {
     fun style(s: SignBoardLibrary.Spec) = CompoundTag().apply {
@@ -17,6 +31,17 @@ object SignBoardData {
         putFloat("Width", s.width)
         putFloat("Height", s.height)
         putFloat("Depth", s.depth)
+        if (s.lineStyles.isNotEmpty()) putString("LineStyles", encode(s.lineStyles))
+    }
+
+    private val gson = com.google.gson.Gson()
+    fun encode(lines: List<SignLineStyle>) = gson.toJson(lines.dropLastWhile { it == SignLineStyle() })
+    fun decode(raw: String): List<SignLineStyle> {
+        if (raw.isBlank()) return emptyList()
+        val rows = gson.fromJson(raw, Array<SignLineStyle>::class.java).toList()
+        require(rows.size <= 32) { "서식은 최대 32줄입니다." }
+        rows.forEach { it.validate() }
+        return rows.dropLastWhile { it == SignLineStyle() }
     }
 
     fun read(id: String, text: String, style: CompoundTag) = SignBoardLibrary.Spec(
@@ -25,7 +50,8 @@ object SignBoardData {
         keyColor = style.getString("KeyColor").take(7), boardColor = style.getString("BoardColor").take(7),
         board = style.getBoolean("Board"), vertical = style.getBoolean("Vertical"),
         emissive = style.getBoolean("Emissive"), width = style.getFloat("Width"),
-        height = style.getFloat("Height"), depth = style.getFloat("Depth"))
+        height = style.getFloat("Height"), depth = style.getFloat("Depth"),
+        lineStyles = runCatching { decode(style.getString("LineStyles")) }.getOrDefault(emptyList()))
 
     fun template(s: SignBoardLibrary.Spec) = style(s).apply { putString("Text", s.text) }
 

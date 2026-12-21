@@ -34,6 +34,7 @@ object Wagyumon : ModInitializer {
 
     override fun onInitialize() {
         HerbCrops.register()
+        com.wagyumon.feature.spawn.BottleCaps.register()
         ConfigManager.load()
         com.wagyumon.feature.polesign.PoleSigns.register()
         com.wagyumon.feature.gatedisplay.GateDisplays.register()

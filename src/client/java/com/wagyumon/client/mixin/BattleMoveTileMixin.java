@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wagyumon.client.battle.BattleTheme;
+import com.wagyumon.client.battle.BattleEffectiveness;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,6 +26,7 @@ public abstract class BattleMoveTileMixin {
         boolean hover = v != null && (mask & (1 << 7)) == 0 && v.floatValue() > 0f;
         int accent = channel(red, mask, 11) << 16 | channel(green, mask, 12) << 8 | channel(blue, mask, 13);
         BattleTheme.INSTANCE.panel(graphics, x.intValue(), y.intValue(), width.intValue(), height.intValue(), accent, a, hover, true);
+        BattleEffectiveness.draw(graphics, (BattleMoveSelection.MoveTile) (Object) this, x.floatValue(), y.floatValue(), a);
     }
 
     @WrapOperation(method = "render", remap = false, at = @At(value = "INVOKE", ordinal = 1, remap = false, target = BLITK))

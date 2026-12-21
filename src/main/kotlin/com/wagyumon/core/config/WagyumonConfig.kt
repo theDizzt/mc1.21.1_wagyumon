@@ -21,6 +21,15 @@ data class WagyumonConfig(
     var network: NetworkConfig = NetworkConfig(),
     var announcer: AnnouncerConfig = AnnouncerConfig(),
     var genderless: GenderlessConfig = GenderlessConfig(),
+    var wildBoss: WildBossConfig = WildBossConfig(),
+)
+
+data class WildBossConfig(
+    /** Percent among ordinary regional spawns. Explicit boss entries remain bosses. */
+    var chancePercent: Double = 1.0,
+    var goldCapPercent: Double = 5.0,
+    var rewards: Boolean = true,
+    var scale: Float = 1.35f,
 )
 
 data class GenderlessConfig(

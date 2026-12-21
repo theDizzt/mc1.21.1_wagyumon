@@ -136,6 +136,14 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
             if (field.refresh && value != field.value) send("") else rebuildWidgets()
         }
         when (field.type) {
+            "signLines" -> {
+                listed(Button.builder(Component.literal("줄별 편집 · 미리보기")) {
+                    minecraft?.setScreen(SignLineScreen(this, form, values.toMap()) { words, styles ->
+                        values["text"] = words
+                        values[field.key] = styles
+                    })
+                }.bounds(x, 0, cellW, 18).build(), y)
+            }
             "toggle" -> {
                 val on = current == "true"
                 listed(Button.builder(Component.literal(if (on) "§a켜짐" else "꺼짐")) { changedTo((!on).toString()) }
@@ -338,6 +346,9 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
         private const val ROW = 38
         private const val HEADER_ROW = 23
         fun register() {
+            WagyumonClientNetwork.receive(com.wagyumon.feature.signboard.SignPreview.TYPE) { packet, client ->
+                (client.screen as? SignLineScreen)?.accept(packet)
+            }
             WagyumonClientNetwork.receive(BlockFormPayload.TYPE) { payload, client ->
                 if (client.player == null) return@receive
                 val form = BlockForms.gson.fromJson(payload.json, BlockForm::class.java) ?: return@receive
