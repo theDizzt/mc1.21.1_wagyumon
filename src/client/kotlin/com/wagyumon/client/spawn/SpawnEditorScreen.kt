@@ -31,6 +31,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
     private var bucket = "common"
     private var dirty = false
     private var waiting = false
+    private var receivedAt = net.minecraft.Util.getMillis()
     private var ticks = 0
     private var message = ""
     private val sidebar get() = (width * 2 / 5).coerceIn(120, 210)
@@ -89,6 +90,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             if (next["reuseCatalog"]?.asBoolean != true) {
                 entries.clear(); results = emptyList(); catalog.reset()
             }
+            receivedAt = net.minecraft.Util.getMillis()
             state = next; reveal = true; load()
         }
         rebuildWidgets()
@@ -186,6 +188,12 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                 })
             }
         }
+        row("대량발생") { a, y, b ->
+            button(if (state.has("outbreak")) "일정 관리" else "일정 추가", a, y, b) {
+                if (dirty) message = "스폰 항목을 먼저 저장하거나 갱신하세요."
+                else minecraft!!.setScreen(OutbreakScreen())
+            }.active = slot < count || state.has("outbreak")
+        }
         row("레벨 범위") { a, y, b ->
             field("최소 레벨", min, a, y, b / 2 - 3, 3) { min = it }
             field("최대 레벨", max, a + b / 2 + 3, y, b / 2 - 3, 3) { max = it }
@@ -240,6 +248,78 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         button("갱신", x + (bw + 4) * 2, height - 26, bw) { navigate(region, slot) }
         button("닫기", x + (bw + 4) * 3, height - 26, bw) { onClose() }
     }
+    private inner class OutbreakScreen : Screen(Component.literal("대량발생 설정")) {
+        private val previous = state.getAsJsonObject("outbreak")
+        private val schedule = previous?.let { com.wagyumon.feature.spawn.Outbreak.read(it) }
+        private val keys = listOf("delay", "minutes", "repeatMinutes", "chance", "shinyDenominator", "perfectChance")
+        private val names = listOf("시작 대기 (분)", "지속 시간 (분)", "반복 주기 (분)", "대상 우선 추첨 (%)", "추가 이로치 (1/N)", "개체값 1개 최대 (%)")
+        private val defaults = listOf("0", "30", "0", "60", "0", "0")
+        private val values = keys.mapIndexed { i, key -> previous?.get(key)?.asString ?: defaults[i] }.toMutableList()
+        private val top get() = (height - 228) / 2
+        private val left get() = width / 2 - 146
+        private var errorText = ""
+
+        override fun init() {
+            names.forEachIndexed { i, name ->
+                addRenderableWidget(EditBox(font, left + 192, top + 48 + i * 21, 88, 17, Component.literal(name)).apply {
+                    setMaxLength(7)
+                    setFilter { text -> text.all { it in '0'..'9' } }
+                    value = values[i]
+                    setResponder { values[i] = it }
+                })
+            }
+            fun control(i: Int, label: String, action: () -> Unit) =
+                addRenderableWidget(com.wagyumon.client.pokedex.DexButton(left + 10 + 92 * i, top + 200, 88, 19,
+                    label, { if (i == 1) 0xFFC44754.toInt() else 0xFF286ABC.toInt() }, i == 2) { action() })
+            control(0, "뒤로") { onClose() }
+            control(1, "일정 삭제") {
+                confirm("이 지역의 대량발생과 반복 일정을 종료할까요?") { request("stopOutbreak") }
+            }.active = previous != null
+            control(2, if (previous == null) "시작 / 예약" else "일정 교체") {
+                val v = values.map { it.toIntOrNull() ?: -1 }
+                errorText = when {
+                    v[0] !in 0..10080 -> "시작 대기는 0~10080분입니다."
+                    v[1] !in 1..1440 -> "지속 시간은 1~1440분입니다."
+                    v[2] != 0 && v[2] !in (v[1] + 1)..10080 -> "반복 주기는 지속 시간보다 길게 설정하세요 (최대 10080분)."
+                    v[3] !in 1..100 || v[5] !in 0..100 -> "우선 추첨은 1~100%, 개체값은 0~100%입니다."
+                    v[4] !in 0..1000000 -> "이로치 분모는 0~1000000입니다."
+                    else -> ""
+                }
+                if (errorText.isEmpty()) {
+                    val extra = JsonObject().apply {
+                        addProperty("delay", v[0])
+                        add("outbreak", JsonObject().apply { for (i in 1..5) addProperty(keys[i], v[i]) })
+                    }
+                    confirm("${state["region"].asString} · $pokemon 대량발생을 ${v[0]}분 후부터 ${v[1]}분간 진행할까요? 기존 일정은 교체됩니다.") {
+                        request("outbreak", extra = extra)
+                    }
+                }
+            }.active = state["slot"].asInt < state["count"].asInt
+        }
+
+        override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+            super.renderBackground(g, mx, my, delta)
+            g.fill(left, top, left + 292, top + 228, 0xFFF4F8FF.toInt())
+            g.fill(left, top, left + 292, top + 24, 0xFF243C61.toInt())
+            fun line(text: String, y: Int, color: Int = 0xFF273E5E.toInt()) {
+                g.drawString(font, font.plainSubstrByWidth(text, 274), left + 10, top + y, color, false)
+            }
+            line("대량발생 · ${state["region"].asString} · $pokemon", 8, -1)
+            val status = if (schedule == null) "등록된 일정 없음" else {
+                val now = state["outbreakTime"].asLong + (net.minecraft.Util.getMillis() - receivedAt) / 1000L
+                val phase = if (state["outbreakAvailable"].asBoolean) schedule.status(now) else "중지 · 스폰 설정 확인"
+                "$phase · ${schedule.pokemon}"
+            }
+            line(status, 31)
+            names.forEachIndexed { i, name -> line(name, 52 + i * 21) }
+            line("대기 0은 즉시 시작 · 반복 0은 일회성", 175)
+            line(errorText.ifEmpty { "이로치와 개체값 보너스는 0이면 꺼집니다." }, 187,
+                if (errorText.isEmpty()) 0xFF526789.toInt() else 0xFFC53543.toInt())
+        }
+        override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
+        override fun isPauseScreen() = false
+    }
+
     override fun onClose() {
         if (dirty) confirm("저장하지 않은 입력을 버리고 닫을까요?") { minecraft!!.setScreen(null) }
         else super.onClose()

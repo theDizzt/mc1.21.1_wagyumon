@@ -1,6 +1,7 @@
 package com.wagyumon.feature.spawn
 
 import com.cobblemon.mod.common.api.Priority
+import com.cobblemon.mod.common.api.pokemon.stats.Stats
 import com.cobblemon.mod.common.api.events.CobblemonEvents
 import com.cobblemon.mod.common.api.spawning.position.SpawnablePosition
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity
@@ -28,7 +29,7 @@ internal fun wildLimit(areaCap: Int, players: Int, configured: Int, area: Double
     minOf(areaCap, players * WideSpawn.perPlayer(area), if (configured < 0) 32 else configured.coerceAtMost(32))
 
 internal object SpawnPopulation {
-    private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution)
+    private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution, val outbreak: Outbreak?)
     private val loaded = mutableMapOf<UUID, PokemonEntity>()
     private val pending = WeakHashMap<SpawnablePosition, Limit>()
     private val accepted = WeakHashMap<PokemonEntity, String>()
@@ -62,9 +63,9 @@ internal object SpawnPopulation {
         return WideSpawn.sparse(all.size, all.count { it.distanceToSqr(player) <= 40.0 * 40.0 }, cap)
     }
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution()) {
+    fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution(), outbreak: Outbreak? = null) {
         pending.remove(position)
-        if (region != null) pending[position] = Limit(region, max, seconds, distribution)
+        if (region != null) pending[position] = Limit(region, max, seconds, distribution, outbreak)
     }
     fun note(region: String, reason: String) { reasons[region] = reason }
     private fun members(id: String): List<PokemonEntity> {
@@ -222,7 +223,17 @@ internal object SpawnPopulation {
                 else -> null
             }
             if (reason != null) { record(limit.region, reason); event.cancel() }
-            else accepted[entity] = limit.region
+            else {
+                accepted[entity] = limit.region
+                val eventRule = limit.outbreak ?: return@subscribe
+                val mon = entity.pokemon
+                if (eventRule.endAt(Outbreak.now()) == null || mon.species.resourceIdentifier.path != eventRule.species) return@subscribe
+                if (eventRule.shinyDenominator > 0 && kotlin.random.Random.nextInt(eventRule.shinyDenominator) == 0) mon.shiny = true
+                if (eventRule.perfectChance > 0 && kotlin.random.Random.nextInt(100) < eventRule.perfectChance) {
+                    val stats = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
+                    stats.filter { mon.ivs[it] != 31 }.randomOrNull()?.let { mon.setIV(it, 31) }
+                }
+            }
         }
     }
 }

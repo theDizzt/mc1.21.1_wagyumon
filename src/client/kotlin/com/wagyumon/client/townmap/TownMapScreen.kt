@@ -5,6 +5,8 @@ import com.wagyumon.client.editor.LightTheme
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.client.pokedex.DexButton
 import com.wagyumon.client.pokedex.DexDraw
+import com.wagyumon.client.pokedex.DexModels
+import com.wagyumon.client.spawn.OutbreakClient
 import com.wagyumon.feature.townmap.MapKind
 import com.wagyumon.feature.townmap.MapPlace
 import com.wagyumon.feature.townmap.TownFlyRequest
@@ -319,6 +321,18 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             if (hover == null && mouseX >= label.x && mouseX < label.x + label.w && mouseY >= label.y && mouseY < label.y + label.h)
                 hover = describe(place)
         }
+        if (!editing) places.forEach { place ->
+            val info = OutbreakClient.active(place.region) ?: return@forEach
+            val x = markerX(place)
+            val y = markerY(place) - 15
+            if (!onMap(x, y)) return@forEach
+            DexDraw.disc(g, x, y, 9, 0xFFFF8242.toInt())
+            DexDraw.disc(g, x, y, 8, -1)
+            val species = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.getByName(info.species)
+            if (species != null) DexModels.portrait(g, species, emptySet(), x.toFloat(), y - 8f, 16f, false, ticks.toFloat())
+            if (mouseX in x - 9..x + 9 && mouseY in y - 9..y + 9)
+                hover = Component.literal("대량발생 · ${nameOf(place)}\n${OutbreakClient.description(info)} 남음\n대상 우선 추첨 ${info.chance}%")
+        }
         // 내 위치: 흰 테두리 + 강조색 원 (깜박임)
         playerPoint()?.let { (x, y) ->
             DexDraw.disc(g, x, y, 5, -1)
@@ -393,13 +407,15 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             }
             val kind = kindOf(place)
             g.fill(panelX + 6, y + 5, panelX + 12, y + 11, if (visited(place)) colorOf(place) else 0xFFC4CAD1.toInt())
-            val chip = if (visited(place)) "방문" else "미방문"
+            val outbreak = OutbreakClient.active(place.region)
+            val chip = if (outbreak != null) "대량발생" else if (visited(place)) "방문" else "미방문"
             val chipW = font.width(DexDraw.bold(chip)) + 12
             val nameW = right - chipW - 6 - (panelX + 16)
             val name = DexDraw.bold(font.plainSubstrByWidth(nameOf(place), nameW))
             g.drawString(font, name, panelX + 16, y + 4, if (visited(place)) LightTheme.TEXT else LightTheme.TEXT_FAINT, false)
-            DexDraw.softChip(g, font, chip, right - chipW - 2, y + 2, if (visited(place)) accent else 0xFF9AA0A8.toInt())
-            if (over) hover = Component.literal("${nameOf(place)} · ${kind.label}")
+            DexDraw.softChip(g, font, chip, right - chipW - 2, y + 2, if (outbreak != null) 0xFFDA6525.toInt() else if (visited(place)) accent else 0xFF9AA0A8.toInt())
+            if (over) hover = Component.literal("${nameOf(place)} · ${kind.label}" +
+                (outbreak?.let { "\n대량발생 · ${OutbreakClient.description(it)} 남음" } ?: ""))
         }
         g.disableScissor()
         if (maxScroll > 0) {
@@ -420,7 +436,10 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             val kind = kindOf(place)
             g.fill(panelX, infoTop + 7, panelX + 2, infoTop + 17, colorOf(place))
             g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(nameOf(place), right - panelX - 6)), panelX + 6, infoTop + 8, LightTheme.TEXT, false)
-            g.drawString(font, "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}", panelX + 6, infoTop + 20, LightTheme.TEXT_DIM, false)
+            val event = OutbreakClient.active(place.region)
+            val status = event?.let { OutbreakClient.description(it) } ?: "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}"
+            g.drawString(font, font.plainSubstrByWidth(status, right - panelX - 6), panelX + 6, infoTop + 20,
+                if (event == null) LightTheme.TEXT_DIM else 0xFFBD531D.toInt(), false)
         }
         if (editing) {
             val c = data.config
@@ -583,6 +602,13 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             if (index in places.indices) { select(index); return true }
         }
         if (!overMap(mouseX, mouseY)) return false
+        if (!editing) places.forEachIndexed { index, place ->
+            if (OutbreakClient.active(place.region) != null &&
+                kotlin.math.abs(mouseX - markerX(place)) <= 9 && kotlin.math.abs(mouseY - markerY(place) + 15) <= 9) {
+                select(index)
+                return true
+            }
+        }
         // 지도 글자(도로 번호·이름), 그다음 마커. 빈 곳은 끌어서 지도를 옮긴다.
         labels.sortedBy { it.index == selected }.lastOrNull {
             mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h

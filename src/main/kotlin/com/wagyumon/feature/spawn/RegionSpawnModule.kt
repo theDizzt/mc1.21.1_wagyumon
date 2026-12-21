@@ -15,6 +15,8 @@ import com.wagyumon.Wagyumon
 import com.wagyumon.compat.cobblemon.SpawnPopulationAccess
 import net.minecraft.server.level.ServerPlayer
 import com.wagyumon.core.Messages
+import com.wagyumon.core.network.WagyumonNetwork
+import net.minecraft.network.chat.Component
 import com.wagyumon.core.command.Permissions
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.WagyumonModule
@@ -45,7 +47,12 @@ object RegionSpawnModule : WagyumonModule {
 
     private class Table(val regionId: String, val replaceDefault: Boolean, val details: List<SpawnDetail>, val weather: Map<SpawnDetail, Set<WeatherType>>, val air: Set<SpawnDetail>, val airHeights: IntRange, val bucketChances: Map<String, Double>?, val maxWild: Int, val interval: Int, val distribution: Distribution,
                         /** Cobblemon JSON of each detail (same order), for the admin view: level, timeRange. */
-                        val raw: List<JsonObject> = emptyList(), val target: Int = 0)
+                        val raw: List<JsonObject> = emptyList(), val target: Int = 0, val outbreak: Outbreak? = null) {
+        val targets = if (outbreak == null) emptyList() else details.filterIndexed { i, _ ->
+            raw[i]["pokemon"].asString == outbreak.pokemon
+        }
+        fun active(now: Long) = outbreak?.takeIf { maxWild != 0 && targets.isNotEmpty() && it.endAt(now) != null }
+    }
     private class Snapshot(val enabled: Boolean, val tables: Map<String, Table>, val ours: Set<SpawnDetail>, val blockDefaultSpawns: Boolean = true,
                            val excludedGround: GroundFilter = GroundFilter.DEFAULT)
 
@@ -109,10 +116,14 @@ object RegionSpawnModule : WagyumonModule {
     }
 
     override fun onInitialize() {
+        WagyumonNetwork.s2c(OutbreakPayload.TYPE, OutbreakPayload.CODEC)
         SpawnEditorGui.register()
         AirSpawns.register()
         SpawnPopulation.register()
         com.wagyumon.feature.region.RegionEvents.CHANGE.register { player, previous, current ->
+            for (region in current) if (previous.none { it.id == region.id }) {
+                live[region.id]?.let { notifyOutbreak(player, it) }
+            }
             val config = snapshot
             if (config.enabled && player.isAlive && !player.isSpectator && current.any { region ->
                     val table = config.tables[region.id]
@@ -199,7 +210,38 @@ object RegionSpawnModule : WagyumonModule {
         }
     }
 
+    private var live = emptyMap<String, OutbreakInfo>()
+
+    private fun notifyOutbreak(player: ServerPlayer, info: OutbreakInfo) {
+        val remaining = info.end - Outbreak.now()
+        if (remaining <= 0) return
+        val region = RegionModule.definitions().firstOrNull { it.id == info.region } ?: return
+        player.displayClientMessage(Component.literal("§6[대량발생] §f${region.name} · ")
+            .append(Component.translatable("cobblemon.species.${info.species}.name"))
+            .append(" §e${(remaining + 59) / 60}분 남음"), false)
+    }
+
+    private fun refreshOutbreaks(server: MinecraftServer) {
+        val now = Outbreak.now()
+        val config = snapshot
+        val next = if (!config.enabled) emptyMap() else RegionModule.definitions().mapNotNull { region ->
+            val event = config.tables[region.id]?.active(now) ?: return@mapNotNull null
+            region.id to OutbreakInfo(region.id, event.species, event.endAt(now)!!, event.chance)
+        }.toMap()
+        if (next == live) return
+        val old = live
+        live = next
+        WagyumonNetwork.broadcast(server, OutbreakPayload(now, next.values.toList()))
+        for (player in server.playerList.players) for (region in RegionModule.current(player)) {
+            val info = next[region.id]
+            if (info == old[region.id]) continue
+            if (info != null) notifyOutbreak(player, info)
+            else player.displayClientMessage(Component.literal("§6[대량발생] §f${region.name}에서 대량발생이 끝났습니다."), false)
+        }
+    }
+
     override fun onServerTick(server: MinecraftServer) {
+        if (server.tickCount % 20 == 0) refreshOutbreaks(server)
         val config = snapshot
         if (!config.enabled) return
         refill(server, config)
@@ -228,14 +270,19 @@ object RegionSpawnModule : WagyumonModule {
     override fun onPlayerLeave(player: net.minecraft.server.level.ServerPlayer) { anchors.remove(player.uuid) }
     override fun onServerStarted(server: MinecraftServer) { reload(server) }
     override fun onReload() { Wagyumon.server?.let { reload(it) } }
-    override fun onServerStopping(server: MinecraftServer) { anchors.clear(); attempted.clear(); snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
+    override fun onServerStopping(server: MinecraftServer) { live = emptyMap(); anchors.clear(); attempted.clear(); snapshot = Snapshot(false, emptyMap(), emptySet()); DexHabitats.clear() }
     override fun onDisabled() {
+        live = emptyMap()
+        Wagyumon.server?.let { WagyumonNetwork.broadcast(it, OutbreakPayload(Outbreak.now(), emptyList())) }
         anchors.clear()
         snapshot = Snapshot(false, emptyMap(), emptySet())
         Wagyumon.server?.let { DexHabitats.update(it, JsonObject(), false) } ?: DexHabitats.clear()
     }
     /** 도감 서식지 탭 데이터 */
-    override fun onPlayerJoin(player: net.minecraft.server.level.ServerPlayer) { DexHabitats.send(player) }
+    override fun onPlayerJoin(player: ServerPlayer) {
+        DexHabitats.send(player)
+        WagyumonNetwork.send(player, OutbreakPayload(Outbreak.now(), live.values.toList()))
+    }
 
     /** 파일 전체가 올바를 때만 바꾼다. 실패하면 기존 설정을 유지하고 이유를 돌려준다. */
     fun reload(server: MinecraftServer): String? {
@@ -247,6 +294,7 @@ object RegionSpawnModule : WagyumonModule {
             return e.message ?: e.javaClass.simpleName
         }
         snapshot = next
+        refreshOutbreaks(server)
         attempted.clear()
         spawnRegions = emptyList<RegionDefinition>() to RegionIndex.EMPTY
         overlaps().filter { it.tie }.forEach {
@@ -301,8 +349,10 @@ object RegionSpawnModule : WagyumonModule {
             details.forEachIndexed { index, detail -> raw.spawns[index].weather.takeIf { it.isNotEmpty() }?.let { weather[detail] = it } }
             val air = details.filterIndexed { index, _ -> raw.spawns[index].air }.toSet()
             raw.regionId to Table(raw.regionId, raw.replaceDefault, details, weather, air, raw.airMinHeight..raw.airMaxHeight, raw.bucketChances, raw.maxWild, raw.spawnIntervalSeconds, raw.distribution,
-                raw.spawns.map { it.json }, raw.targetWild)
+                raw.spawns.map { it.json }, raw.targetWild,
+                root.getAsJsonObject("regions").getAsJsonObject(raw.regionId).getAsJsonObject("outbreak")?.let { Outbreak.read(it) })
         }
+        require(tables.values.count { it.outbreak != null } <= 256) { "대량발생 설정은 최대 256개입니다." }
         return Snapshot(parsed.enabled && ModuleManager.isEnabled(this), tables, ours, parsed.blockDefaultSpawns,
             GroundFilter.of(parsed.excludedGround))
     }
@@ -402,7 +452,8 @@ object RegionSpawnModule : WagyumonModule {
             AirSpawns.clear(action.spawnablePosition)
             SpawnPopulation.prepare(action.spawnablePosition, null)
             val table = tableAt(action.spawnablePosition) ?: return
-            if (action.detail in table.details) SpawnPopulation.prepare(action.spawnablePosition, table.regionId, table.maxWild, table.interval, table.distribution)
+            if (action.detail in table.details) SpawnPopulation.prepare(action.spawnablePosition, table.regionId, table.maxWild, table.interval, table.distribution,
+                table.outbreak?.takeIf { action.detail in table.targets })
             if (action.detail in table.air) AirSpawns.prepare(action.spawnablePosition, table.regionId, table.airHeights)
         }
         override fun injectSpawns(bucket: String, spawnablePosition: SpawnablePosition): List<SpawnDetail> {
@@ -446,6 +497,15 @@ object RegionSpawnModule : WagyumonModule {
     // Native selection first chooses a position. Re-roll only our configured regional entries there,
     // so a player standing across a region boundary cannot lend their region's odds to this position.
     private val choosingRegional = ThreadLocal.withInitial { false }
+    // A failed bonus roll leaves the original bucket selection untouched.
+    @JvmStatic fun outbreakChoice(original: SpawnDetail, position: SpawnablePosition,
+        data: com.cobblemon.mod.common.api.spawning.selection.SpawnSelectionData): com.cobblemon.mod.common.api.spawning.detail.SpawnAction<*>? {
+        if (choosingRegional.get() || original !in snapshot.ours) return null
+        val table = tableAt(position) ?: return null
+        val event = table.active(Outbreak.now()) ?: return null
+        if (position.world.random.nextInt(100) >= event.chance) return null
+        return chooseEligible(table, position, data, null)
+    }
     @JvmStatic fun usesRegionalOdds(detail: SpawnDetail, position: SpawnablePosition): Boolean =
         !choosingRegional.get() && detail in snapshot.ours && tableAt(position)?.bucketChances != null
 
@@ -454,20 +514,41 @@ object RegionSpawnModule : WagyumonModule {
         val chances = table.bucketChances ?: return null
         var roll = position.world.random.nextDouble() * chances.values.sum()
         val bucket = chances.entries.firstOrNull { roll -= it.value; roll < 0.0 }?.key ?: return null
+        return chooseEligible(table, position, data, bucket)
+    }
+
+    private fun chooseEligible(table: Table, position: SpawnablePosition,
+        data: com.cobblemon.mod.common.api.spawning.selection.SpawnSelectionData, bucket: String?): com.cobblemon.mod.common.api.spawning.detail.SpawnAction<*>? {
         val weather = currentWeather(position)
-        val eligible = table.details.filter {
-            it.bucket == bucket && it.spawnablePositionType.clazz.isInstance(position) &&
+        val candidates = if (bucket == null) table.targets else table.details
+        val eligible = candidates.filter {
+            (bucket == null || it.bucket == bucket) && it.spawnablePositionType.clazz.isInstance(position) &&
                 (table.weather[it]?.contains(weather) ?: true) && groundOk(table, it, position) && it.isSatisfiedBy(position) &&
                 position.preFilter(it) && position.postFilter(it)
         }.map { it to position.getWeight(it).toDouble() }.filter { it.second.isFinite() && it.second > 0.0 }
-        if (eligible.isEmpty()) { SpawnPopulation.note(table.regionId, "$bucket 등급의 서식지·시간·날씨·가중치 후보 없음"); return null }
+        if (eligible.isEmpty()) {
+            if (bucket != null) SpawnPopulation.note(table.regionId, "$bucket 등급의 서식지·시간·날씨·가중치 후보 없음")
+            return null
+        }
         var pick = position.world.random.nextDouble() * eligible.sumOf { it.second }
         val selected = eligible.firstOrNull { pick -= it.second; pick < 0.0 }?.first ?: eligible.last().first
         choosingRegional.set(true)
-        return try { selected.choose(position, bucket, data) } finally { choosingRegional.remove() }
+        return try { selected.choose(position, bucket ?: selected.bucket, data) } finally { choosingRegional.remove() }
     }
 
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
+        root.then(Commands.literal("outbreak").executes { ctx ->
+            val now = Outbreak.now()
+            val active = live.values.filter { it.end > now }
+            if (active.isEmpty()) Messages.success(ctx.source, "진행 중인 대량발생이 없습니다.")
+            for (info in active) {
+                val region = RegionModule.definitions().firstOrNull { it.id == info.region }?.name ?: info.region
+                ctx.source.sendSuccess({ Component.literal("§6[대량발생] §f$region · ")
+                    .append(Component.translatable("cobblemon.species.${info.species}.name"))
+                    .append(" · ${(info.end - now + 59) / 60}분 남음 · 우선 추첨 ${info.chance}%") }, false)
+            }
+            1
+        })
         root.then(Commands.literal("spawn").requires(Permissions::isAdmin)
             .then(RegionSpawnEditor.commands())
             .then(Commands.literal("status").then(Commands.argument("region", com.mojang.brigadier.arguments.StringArgumentType.string()).executes { ctx ->

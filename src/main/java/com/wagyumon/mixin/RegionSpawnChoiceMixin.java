@@ -15,7 +15,10 @@ public abstract class RegionSpawnChoiceMixin {
     @Inject(method = "choose", at = @At("HEAD"), cancellable = true, remap = false)
     private void wagyumon$regionalOdds(SpawnablePosition position, String bucket, SpawnSelectionData data,
                                       CallbackInfoReturnable<SpawnAction<?>> cir) {
-        if (RegionSpawnModule.usesRegionalOdds((SpawnDetail) (Object) this, position)) {
+        SpawnAction<?> outbreak = RegionSpawnModule.outbreakChoice((SpawnDetail) (Object) this, position, data);
+        if (outbreak != null) {
+            cir.setReturnValue(outbreak);
+        } else if (RegionSpawnModule.usesRegionalOdds((SpawnDetail) (Object) this, position)) {
             cir.setReturnValue(RegionSpawnModule.chooseRegional(position, data));
         }
     }

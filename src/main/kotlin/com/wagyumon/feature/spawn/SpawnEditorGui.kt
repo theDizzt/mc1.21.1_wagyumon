@@ -70,7 +70,7 @@ object SpawnEditorGui {
                     open(player, region, slot, "야생 ${removed}마리 정리, 사용 중 ${skipped}마리 보호")
                 }
                 else {
-                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault", "airHeight", "odds", "conditions", "density"))
+                    require(action in setOf("save", "delete", "replace", "enabled", "blockDefault", "airHeight", "odds", "conditions", "density", "outbreak", "stopOutbreak"))
                     val result = RegionSpawnEditor.save(player.createCommandSourceStack()) { root ->
                         require(p["revision"].asString == revision(root)) { "다른 편집으로 파일이 변경되었습니다. 새로고침 후 다시 편집하세요." }
                         if (action == "enabled") root.addProperty("enabled", p["value"].asBoolean)
@@ -79,6 +79,17 @@ object SpawnEditorGui {
                             val table = RegionSpawnEditor.table(root, region)
                             val entries = RegionSpawnEditor.entries(table)
                             when (action) {
+                                "stopOutbreak" -> table.remove("outbreak")
+                                "outbreak" -> {
+                                    require(slot < entries.size()) { "먼저 포켓몬을 저장하세요." }
+                                    require(root["enabled"]?.asBoolean == true && table["maxWild"]?.asInt != 0) { "영역 스폰과 개체 수 설정을 확인하세요." }
+                                    val delay = p["delay"].asString.toInt()
+                                    require(delay in 0..10080) { "시작 대기는 0~10080분입니다." }
+                                    val rule = p.getAsJsonObject("outbreak").deepCopy()
+                                    rule.addProperty("pokemon", entries[slot].asJsonObject["pokemon"].asString)
+                                    rule.addProperty("start", Outbreak.now() + delay * 60L)
+                                    table.add("outbreak", Outbreak.read(rule).json())
+                                }
                                 "density" -> {
                                     val max = p["maxWild"].asString.toInt(); val seconds = p["interval"].asString.toInt()
                                     require(max in -1..32 && seconds in 0..86400) { "최대 개체 수 -1~32, 간격 0~86400초" }
@@ -191,6 +202,14 @@ object SpawnEditorGui {
         val permit = ClearPermit(region, java.util.UUID.randomUUID(), player.server.tickCount + 1200)
         clearPermits[player.uuid] = permit
         val view = JsonObject().apply {
+            table?.getAsJsonObject("outbreak")?.let {
+                val event = Outbreak.read(it)
+                add("outbreak", event.json())
+                addProperty("outbreakTime", Outbreak.now())
+                addProperty("outbreakAvailable", entries?.any { row ->
+                    row.asJsonObject["pokemon"].asString == event.pokemon
+                } == true && root["enabled"]?.asBoolean == true && table["maxWild"]?.asInt != 0)
+            }
             addProperty("clearToken", permit.token.toString())
             addProperty("maxWild", (table?.get("maxWild")?.asInt ?: 32).coerceAtMost(32))
             addProperty("interval", table?.get("spawnIntervalSeconds")?.asInt ?: 0)
