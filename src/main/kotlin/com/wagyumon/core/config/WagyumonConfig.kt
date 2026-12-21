@@ -11,6 +11,8 @@ data class WagyumonConfig(
     var debug: Boolean = false,
     /** 배틀과 포획으로 받는 트레이너 경험치 배율. */
     var trainerExperienceMultiplier: Double = 2.0,
+    /** 미지정 시 기존 기본값(2.0)은 포켓몬 배율을 따르고, 별도 지정한 값은 유지한다. */
+    var trainerExperienceFollowsPokemon: Boolean? = null,
     /** 채팅 메시지 접두사 (§ 색상 코드 사용 가능) */
     var messagePrefix: String = "§6[와규몬]§r ",
     /** 모듈 활성화 여부. 키는 모듈 id. 누락된 모듈은 모듈의 기본값으로 자동 추가된다. */

@@ -48,7 +48,7 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
 - **업데이트 번호**: `version.properties` 의 `update` 는 마지막으로 성공한 릴리스 번호입니다. 빌드는 `update + 1` 을 사용하고, **성공했을 때만** 번호가 저장됩니다 (`build`, `exportJar`. `runServer`/`runClient`/컴파일은 번호를 올리지 않습니다).
 - **버전 형식**: 모드 버전 `<업데이트>.<yyMMdd>` (예: `3.261204`), 파일 `wagyumon_1.21.1_u3_261204.jar` (날짜는 한국 시간 기준).
 - **번호 직접 지정**: `./gradlew exportJar -PreleaseUpdate=10` (마지막 번호보다 커야 함).
-- **자동 설치**: `export-paths.example.json` 을 `export-paths.json` 으로 복사하고 `serverMods` / `instanceMods` 에 mods 폴더의 절대 경로를 적습니다 (빈 값이면 건너뜀, 이 파일은 git 에 올라가지 않음). 기존 Wagyumon jar 만 교체하며, 이전 jar 는 `mods/.wagyumon-backups/` 에 보관됩니다.
+- **자동 설치** 시 `export-paths.example.json`을 `export-paths.json`으로 복사하고 `serverMods`와 `instanceMods`에 mods 폴더의 절대 경로를 적습니다. 빈 경로는 건너뛰며 설정 파일은 Git에 올라가지 않습니다. 기존 Wagyumon JAR을 성공적으로 교체하면 각 `mods/.wagyumon-backups/`에 직전 설치본 한 세트만 남깁니다.
 - **JDK 탐색 순서**: `JDK21_HOME` → `JAVA_HOME` → `C:\Program Files\Java\jdk-21*` 등.
 - 전체 Gradle 로그는 `build/export-jar.log`, 배너 아트는 `art.txt` 입니다.
 

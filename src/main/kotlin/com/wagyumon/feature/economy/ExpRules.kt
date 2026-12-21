@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
  * 트레이너 경험치 규칙과 바닐라 경험치 대체 비용 (Minecraft 타입 없음, 단위 테스트 대상).
  *
  * 트레이너 경험치는 포켓몬 경험치와 별개로 저장하지만, 양은 포켓몬 기준으로 정한다.
- * - 배틀(야생·트레이너): 포켓몬 경험치 합계의 기본 배율을 트레이너 배율로 교체한다.
+ * - 배틀(야생·트레이너): 기본적으로 배율 적용이 끝난 포켓몬 경험치 합계를 지급한다.
  * - 포획: 그 포켓몬을 쓰러뜨렸다면 얻었을 양 ([capture], Cobblemon 표준 공식).
  * - 퀘스트: 퀘스트마다 지정 (로드맵 5단계).
  */
@@ -19,10 +19,14 @@ object ExpRules {
     /** 모루: 표시 비용(레벨)당 포켓달러. */
     const val ANVIL_PRICE = 100L
 
+    fun trainerRate(pokemon: Double, configured: Double, follow: Boolean?): Double =
+        if (follow ?: (configured == 2.0)) pokemon else configured
+
     /** 학습장치 등 개별 보정은 유지하고 합계에서 한 번만 반올림한다. */
     fun battle(total: Long, pokemonMultiplier: Double, trainerMultiplier: Double): Long {
         if (total <= 0 || !pokemonMultiplier.isFinite() || pokemonMultiplier <= 0 ||
             !trainerMultiplier.isFinite() || trainerMultiplier <= 0) return 0L
+        if (pokemonMultiplier == trainerMultiplier) return total.coerceAtMost(MAX_GAIN)
         return (total / pokemonMultiplier * trainerMultiplier).roundToLong().coerceIn(0L, MAX_GAIN)
     }
 

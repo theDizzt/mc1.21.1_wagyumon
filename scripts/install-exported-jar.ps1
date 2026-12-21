@@ -25,6 +25,22 @@ function Test-WagyumonJar([string]$Path) {
     } finally { $zip.Dispose() }
 }
 
+function Remove-PreviousWagyumonBackups([string]$Root, [string]$Keep) {
+    Assert-RegularPath (Get-Item -LiteralPath $Root -Force)
+    foreach ($dir in Get-ChildItem -LiteralPath $Root -Directory -Force) {
+        if ($dir.Name -eq $Keep -or $dir.Name -notmatch '^[0-9a-f]{32}$' -or $dir.Parent.FullName -ne $Root) { continue }
+        Assert-RegularPath $dir
+        foreach ($file in Get-ChildItem -LiteralPath $dir.FullName -File -Force) {
+            if ($file.DirectoryName -ne $dir.FullName -or $file.Name -notmatch '^wagyumon[_-].*\.jar$') { continue }
+            Assert-RegularPath $file
+            if (Test-WagyumonJar $file.FullName) { Remove-Item -LiteralPath $file.FullName }
+        }
+        if (!(Get-ChildItem -LiteralPath $dir.FullName -Force)) {
+            [IO.Directory]::Delete($dir.FullName, $false)
+        }
+    }
+}
+
 function Get-Sha256([string]$Path) {
     # .NET instead of Get-FileHash: that cmdlet fails to autoload when Windows PowerShell is
     # started from a PowerShell 7 terminal (inherited PSModulePath).
@@ -108,7 +124,7 @@ try {
         try {
             Copy-Item -LiteralPath $source -Destination $stage
             if ((Get-Sha256 $stage) -ne $hash) { throw 'Staged JAR checksum mismatch.' }
-            New-Item -ItemType Directory -Path $backup -Force | Out-Null
+            if ($plan.Old.Count -gt 0) { New-Item -ItemType Directory -Path $backup -Force | Out-Null }
             foreach ($file in $plan.Old) { Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $backup $file.Name) }
             foreach ($file in $plan.Old) {
                 # Enumerated direct children only; never recursively remove a directory.
@@ -118,7 +134,7 @@ try {
             }
             Move-Item -LiteralPath $stage -Destination $plan.Destination
             $installed = $true
-            Write-Host "Installed. Previous JARs saved in $backup"
+            Write-Host "Installed."
         } catch {
             $failure = $_
             if ($installed) { Remove-Item -LiteralPath $plan.Destination }
@@ -126,6 +142,12 @@ try {
             throw $failure
         } finally {
             if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage }
+        }
+        # Prune only after a successful replacement, outside the rollback handler.
+        if ($installed -and $plan.Old.Count -gt 0) {
+            Write-Host "Keeping the previous installation in $backup"
+            try { Remove-PreviousWagyumonBackups $backupRoot $token }
+            catch { Write-Warning "Could not prune older Wagyumon backups: $_" }
         }
     }
 } catch {

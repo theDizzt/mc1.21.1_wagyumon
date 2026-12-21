@@ -1,7 +1,6 @@
 package com.wagyumon.feature.townmap
 
 import com.wagyumon.feature.region.RegionDefinition
-import java.awt.AlphaComposite
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Graphics2D
@@ -19,9 +18,9 @@ import kotlin.math.roundToInt
 /** Render region footprints on the server so the normal cached PNG transfer can be reused. */
 object TownMapArtwork {
     private const val OCEAN = 0x7CC6E6
-    private const val COAST = 0x5DAE45
-    private const val GRASS = 0x8FD35C
-    private const val SHALLOW = 0x9BD6EE
+    private const val COAST = 0x68AC83
+    private const val GRASS = 0xACDB99
+    private const val SHALLOW = 0xB6E7ED
     private const val WAVE = 0xB8E4F5
     /** Final pixels per map cell: the map is drawn on a coarse grid and scaled up for the pixel-art look. */
     private const val CELL = 6
@@ -219,7 +218,7 @@ object TownMapArtwork {
     }
 
     /**
-     * Town-map style: sea with a tile grid, land grown around the regions with a coast ring, water zones
+     * Town-map style: open sea, land grown around the regions with a coast ring, water zones
      * cut out of it, islands set apart by a strait, then terrain and yellow roads.
      */
     private fun pixelMap(map: TownMapConfig, regions: List<RegionDefinition>): BufferedImage {
@@ -302,11 +301,6 @@ object TownMapArtwork {
                 waterArea.transform(java.awt.geom.AffineTransform.getScaleInstance(CELL.toDouble(), CELL.toDouble()))
                 piers(out, waterArea, region)
             }
-            // Faint tile grid, like the reference town maps.
-            out.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.12f)
-            out.color = Color.WHITE
-            for (x in 0 until cols) out.fillRect(x * CELL, 0, 1, canvas.height)
-            for (y in 0 until rows) out.fillRect(0, y * CELL, canvas.width, 1)
         } finally { out.dispose(); low.flush() }
         return canvas
     }
@@ -386,9 +380,9 @@ object TownMapArtwork {
     /** Yellow roads along the links, kept on land and inside the regions (and gate) each one joins. */
     private fun roads(g: Graphics2D, links: List<Link>, land: Area) {
         val saved = g.clip
-        for ((width, color) in listOf(5f to 0xC9952E, 3f to MapKind.ROUTE.color)) {
+        for ((width, color) in listOf(3f to 0xD9B56C, 2f to 0xFFE19A)) {
             g.color = Color(color)
-            g.stroke = BasicStroke(width, BasicStroke.CAP_SQUARE, BasicStroke.JOIN_MITER)
+            g.stroke = BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
             links.forEach { link ->
                 g.clip = Area(link.clip).apply { intersect(land) }
                 g.draw(link.path)
@@ -434,7 +428,13 @@ object TownMapArtwork {
         } finally { g.dispose() }
     }
 
-    private fun terrain(g: Graphics2D, kind: MapKind, p: Area, town: Int = 0xEDE3BF) {
+    private fun terrain(g: Graphics2D, kind: MapKind, footprint: Area, town: Int = 0xEDE3BF) {
+        // Round broad rectangular interiors without removing narrow paths or changing the coast.
+        val p = if (footprint.isRectangular && kind != MapKind.HARBOR) {
+            val b = footprint.bounds2D
+            val arc = minOf(10.0, b.width * .65, b.height * .65)
+            Area(java.awt.geom.RoundRectangle2D.Double(b.x, b.y, b.width, b.height, arc, arc))
+        } else footprint
         if (p.isEmpty) return
         fun rimmed(rim: Int, fill: Int, width: Float = 1f) {
             g.color = Color(rim); g.stroke = BasicStroke(width); g.fill(p); g.draw(p)
@@ -442,15 +442,24 @@ object TownMapArtwork {
         }
         when (kind) {
             // Wild zones are tall grass; the yellow roads run through them.
-            MapKind.ROUTE -> { rimmed(0x66B044, 0x7CC653); dots(g, p, 0x6BB548, 2) }
+            MapKind.ROUTE -> { g.color = Color(0x90CC8B); g.fill(p) }
             MapKind.BEACH -> { rimmed(0xDCC690, 0xF6EBC4); dots(g, p, 0xE5D29C, 3) }
             // Island grass is the land itself (its coast stays visible); only a light texture marks it.
-            MapKind.ISLAND -> dots(g, p, 0x7EC551, 3)
-            MapKind.MOUNTAIN -> rimmed(0x7A4A26, kind.color, 2f)
-            MapKind.FOREST -> rimmed(0x2F7A30, kind.color, 2f)
+            MapKind.ISLAND -> dots(g, p, 0x99CF90, 5)
+            MapKind.MOUNTAIN -> {
+                rimmed(0xAB886C, 0xDBBA96)
+                val ridge = Area(p)
+                for (shade in listOf(0xBD947B, 0x99796F, 0xF3D9B6)) {
+                    if (ridge.isEmpty) break
+                    ridge.subtract(Area(BasicStroke(5f).createStrokedShape(ridge)))
+                    g.color = Color(shade)
+                    g.fill(ridge)
+                }
+            }
+            MapKind.FOREST -> rimmed(0x599873, 0x76BC8B)
             // 마을은 분위기 색 (townColor)
             MapKind.TOWN -> rimmed(rimOf(town), town)
-            MapKind.LANDMARK -> rimmed(0x78C24A, 0xA6DD72)
+            MapKind.LANDMARK -> rimmed(0x85BC89, 0xB9E1A8)
             MapKind.HARBOR -> rimmed(0x99714D, 0xF1D49A)
             MapKind.SEA -> Unit
         }

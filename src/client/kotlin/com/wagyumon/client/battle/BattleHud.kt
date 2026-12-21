@@ -157,27 +157,27 @@ object BattleHud {
         // 실제 화면 픽셀 크기에 맞춘 숫자와 외곽선을 한 번에 그린다.
         val gui = Minecraft.getInstance().window.guiScale.toFloat()
         val main = ceil(if (flatHealth) health else ratio * 100f).toInt().coerceAtLeast(0).toString()
-        val suffix = if (flatHealth) "/$maxHealth" else "%"
-        val h = ((if (compact) 4.5f else 6f) * gui).roundToInt().coerceIn(1, 48)
-        val small = (h * .72f).roundToInt().coerceAtLeast(1)
-        fun advance(size: Int) = (size * .71f).roundToInt()
+        val label = if (flatHealth) "$main/$maxHealth" else "$main%"
+        val h = ((if (compact) 4f else 5.25f) * gui).roundToInt().coerceIn(1, 48)
+        fun advance(c: Char) = (h * when (c) {
+            '1' -> .58f
+            '/' -> .66f
+            '%' -> 1.08f
+            else -> .84f
+        }).roundToInt()
         val baseline = ((barY + barH / 2f) * gui + h / 2f).roundToInt()
         var x = if (flatHealth) ((barX + 3) * gui).roundToInt()
-            else ((barX + barW - 3) * gui).roundToInt() - main.length * advance(h) - small
-        fun drawDigits(value: String, size: Int) {
-            for (c in value) {
-                val column = "0123456789/%".indexOf(c)
-                g.blit(healthDigits, x - 8, baseline - size - 8, column * 64f, (size - 1) * 64f,
-                    size + 16, size + 16, 768, 3072)
-                x += advance(size)
-            }
-        }
+            else ((barX + barW - 3) * gui).roundToInt() - label.sumOf { advance(it) }
         g.pose().pushPose()
         g.pose().scale(1f / gui, 1f / gui, 1f)
         RenderSystem.enableBlend()
         RenderSystem.setShaderColor(1f, 1f, 1f, opacity.coerceIn(0f, 1f))
-        drawDigits(main, h)
-        drawDigits(suffix, small)
+        for (c in label) {
+            val column = "0123456789/%".indexOf(c)
+            g.blit(healthDigits, x - 8, baseline - h - 8, column * 64f, (h - 1) * 64f,
+                h + 16, h + 16, 768, 3072)
+            x += advance(c)
+        }
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
         g.pose().popPose()
         // 능력치 랭크: 체력바 바로 아래 작은 칩 (올라감 파랑 +, 내려감 빨강 -). 아군은 왼쪽부터, 상대는 오른쪽부터.

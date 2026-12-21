@@ -4,6 +4,17 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class ExpRulesTest {
+    @Test fun `legacy default follows adjusted battle and capture rates`() {
+        val rate = 0.8f.toDouble()
+        val effective = ExpRules.trainerRate(rate, 2.0, null)
+        assertEquals(720L, ExpRules.battle(720L, rate, effective))
+        assertEquals(538L, ExpRules.capture(112, 30, 30, effective))
+        assertEquals(0.0, ExpRules.trainerRate(rate, 0.0, null))
+        assertEquals(1.5, ExpRules.trainerRate(rate, 1.5, null))
+        assertEquals(2.0, ExpRules.trainerRate(rate, 2.0, false))
+        assertEquals(rate, ExpRules.trainerRate(rate, 1.5, true))
+    }
+
     @Test fun `trainer multiplier replaces the pokemon base rate`() {
         assertEquals(1800L, ExpRules.battle(720L, 0.8f.toDouble(), 2.0))
         assertEquals(1800L, ExpRules.battle(1800L, 2.0, 2.0))
