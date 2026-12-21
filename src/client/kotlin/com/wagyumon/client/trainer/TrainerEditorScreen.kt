@@ -30,6 +30,9 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private var left = 0
     private var top = 0
     private var panelW = 0
+    private val editorScale = 0.90f
+    private fun localX(x: Double) = (x - width / 2.0) / editorScale + width / 2.0
+    private fun localY(y: Double) = (y - height / 2.0) / editorScale + height / 2.0
     private var panelH = 0
     private var sidebar = 0
     private var cx = 0
@@ -174,7 +177,8 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
 
     override fun init() {
         labels.clear()
-        panelW = (width - 8).coerceAtMost(760)
+        // Keep the full footer row inside the scaled viewport even at the minimum GUI width.
+        panelW = (width - 8).coerceIn(348, 760)
         panelH = height - 8
         left = (width - panelW) / 2; top = (height - panelH) / 2
         sidebar = (panelW * 0.22).toInt().coerceIn(78, 130)
@@ -410,7 +414,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             note("§c추첨 칸과 후보 수를 확인하세요. 중복 금지 시 칸마다 다른 후보가 필요합니다.")
         (1..party.size()).chunked(3).forEach { group ->
             buttons(*group.map { n ->
-                Btn("$n번 " + if (n in draw.fixed) "고정" else "추첨", "고정은 번호에 적용됩니다. 순서를 바꾸면 해당 칸의 새 포켓몬이 고정됩니다.") {
+                Btn("${n}번 " + if (n in draw.fixed) "고정" else "추첨", "고정은 번호에 적용됩니다. 순서를 바꾸면 해당 칸의 새 포켓몬이 고정됩니다.") {
                     val next = if (n in draw.fixed) draw.fixed - n else draw.fixed + n
                     options.add("fixed", gson.toJsonTree(next.sorted())); rebuildWidgets()
                 }
@@ -1269,7 +1273,17 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     override fun onClose() { if (!waiting) discard { minecraft?.setScreen(null) } }
     override fun isPauseScreen() = false
 
-    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+    override fun mouseMoved(x: Double, y: Double) = super.mouseMoved(localX(x), localY(y))
+    override fun mouseClicked(x: Double, y: Double, button: Int) =
+        super.mouseClicked(localX(x), localY(y), button)
+    override fun mouseReleased(x: Double, y: Double, button: Int) =
+        super.mouseReleased(localX(x), localY(y), button)
+    override fun mouseDragged(x: Double, y: Double, button: Int, dx: Double, dy: Double) =
+        super.mouseDragged(localX(x), localY(y), button, dx / editorScale, dy / editorScale)
+
+    override fun mouseScrolled(x: Double, y: Double, scrollX: Double, scrollY: Double): Boolean {
+        val mouseX = localX(x)
+        val mouseY = localY(y)
         val target = when {
             content.contains(mouseX, mouseY) -> content
             list.contains(mouseX, mouseY) -> list
@@ -1282,12 +1296,25 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     // ------------------------------------------------------------------ drawing
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.renderBackground(g, mouseX, mouseY, partialTick)
         EditorTheme.frame(g, left, top, left + panelW, top + panelH)
         val bodyTop = top + EditorTheme.HEADER_HEIGHT + 5
         EditorTheme.inset(g, left + 3, bodyTop, left + sidebar + 9, top + panelH - 30)
     }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.renderBackground(g, mouseX, mouseY, partialTick)
+        val pose = g.pose()
+        pose.pushPose()
+        try {
+            pose.translate(width * (1f - editorScale) / 2f, height * (1f - editorScale) / 2f, 0f)
+            pose.scale(editorScale, editorScale, 1f)
+            renderEditor(g, kotlin.math.floor(localX(mouseX.toDouble())).toInt(),
+                kotlin.math.floor(localY(mouseY.toDouble())).toInt(), partialTick)
+        } finally {
+            pose.popPose()
+        }
+    }
+
+    private fun renderEditor(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
         val changed = if (draft.toString() != baseline) " §6● 저장 안 됨" else ""
         g.drawString(font, font.plainSubstrByWidth("트레이너 편집 · ${view.originalId.ifEmpty { "새 트레이너" }}", panelW - 120) + changed, left + 10, top + 6, 0xFFFFFF, false)
