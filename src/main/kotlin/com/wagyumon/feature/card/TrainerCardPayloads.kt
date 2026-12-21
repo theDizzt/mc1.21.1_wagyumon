@@ -55,17 +55,19 @@ object CardStyle {
         listOf("숲", "바다", "구름 하늘", "노을", "설원", "사막", "별밤", "동굴", "벚꽃").map { "자연" to it } +
         listOf("그린", "블루", "마젠타").map { "크로마키" to it } +
         listOf("흰색", "검정").map { "단색" to it } +
-        TYPES.map { "타입" to it }
+        TYPES.map { "타입" to it } +
+        listOf("황금 들판", "달빛 항구", "오로라 호수", "프리즘 야경").map { "회화 여행" to it }
     val DESIGNS: List<String> get() = DESIGN_LIST.map { it.second }
     val DESIGN_GROUPS: List<String> get() = DESIGN_LIST.map { it.first }.distinct()
     /** 타입 배경 순서 (클라이언트 색 목록과 같은 순서). */
     val TYPES get() = listOf("노말", "불꽃", "물", "풀", "전기", "얼음", "격투", "독", "땅", "비행", "에스퍼", "벌레", "바위", "고스트", "드래곤", "악", "강철", "페어리")
 
-    val FRAMES = listOf("없음", "골드", "실버", "홀로그램", "네온", "별 장식", "몬스터볼", "클래식 블랙")
+    val FRAMES = listOf("없음", "골드", "실버", "홀로그램", "네온", "별 장식", "몬스터볼", "클래식 블랙", "로즈 골드", "비취", "필름", "별빛 유리")
     val SIGN_POSITIONS = listOf("오른쪽 가운데", "오른쪽 위", "왼쪽 위", "왼쪽 가운데", "가운데", "가운데 위")
     /** 서명 잉크 (이름, RGB) */
     val SIGN_COLORS = listOf("짙은 보라" to 0x2A0B3D, "검정" to 0x141414, "흰색" to 0xFFFFFF, "금색" to 0xE8B83A,
-        "빨강" to 0xD23A3A, "파랑" to 0x2D5BD8, "은색" to 0xC9CED6, "분홍" to 0xF06AA8)
+        "빨강" to 0xD23A3A, "파랑" to 0x2D5BD8, "은색" to 0xC9CED6, "분홍" to 0xF06AA8,
+        "민트" to 0x52EDBE, "라벤더" to 0xC4A2FF, "살구" to 0xFFAB73, "청록" to 0x008C99)
     const val FRAME_KEY = "card.frame"
     const val SIGN_POS_KEY = "card.sign_pos"
     const val SIGN_COLOR_KEY = "card.sign_color"

@@ -21,6 +21,21 @@ object CardFrames {
             5 -> starry(g, ticks)
             6 -> pokeBall(g)
             7 -> classic(g)
+            8 -> metal(g, c(0xFFFFE7DF), c(0xFFEE988C), c(0xFF863F51))
+            9 -> metal(g, c(0xFFBEFFE0), c(0xFF2CB28D), c(0xFF09463D))
+            10 -> {
+                border(g, 0, 5, c(0xFF151822))
+                for (x in listOf(1, W - 4)) for (y in 6 until H - 5 step 8)
+                    g.fill(x, y, x + 3, y + 4, c(0xFFFFF4D8))
+            }
+            11 -> {
+                border(g, 0, 3, c(0x99374699))
+                border(g, 3, 1, c(0xFFC2ECFF))
+                for (x in listOf(4, W - 5)) for (y in listOf(8, H / 2, H - 9)) {
+                    g.fill(x - 3, y, x + 4, y + 1, -1)
+                    g.fill(x, y - 5, x + 1, y + 6, -1)
+                }
+            }
             else -> {}
         }
     }

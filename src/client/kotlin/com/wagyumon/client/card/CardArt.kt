@@ -132,12 +132,19 @@ object CardArt {
         intArrayOf(lighten(base, 0.2f), accent, darken(base, 0.25f), accent), accent, darken(base, 0.45f), darken(base, 0.75f), -28f)
 
     /** 디자인 번호의 색 묶음 (아래 띠, 뒷면 머리띠, 카드첩). */
+    private val travelStart get() = TYPE_START + TYPE_COLORS.size
+    private val travel = listOf(
+        sceneTheme(c(0xFFA96522), c(0xFFFFDF74)), sceneTheme(c(0xFF225483), c(0xFFFFDB9B)),
+        sceneTheme(c(0xFF246775), c(0xFF86FFDC)), sceneTheme(c(0xFF593B98), c(0xFFFFACDE))
+    )
+
     fun theme(design: Int): CardTheme = when {
         design in PATTERNS.indices -> PATTERNS[design]
         design - SCENE_START in SCENES.indices -> SCENES[design - SCENE_START].let { (b, a) ->
             if (b == c(0xFFFFFFFF)) CardTheme(b, intArrayOf(b, a, c(0xFFE9EEF3), a), a, c(0xFF6B7380), c(0xFF353A44), -28f) else sceneTheme(b, a)
         }
         design - TYPE_START in TYPE_COLORS.indices -> sceneTheme(TYPE_COLORS[design - TYPE_START], c(0xFFFFFFFF))
+        design - travelStart in travel.indices -> travel[design - travelStart]
         else -> PATTERNS[0]
     }
 
@@ -174,6 +181,7 @@ object CardArt {
             design in PATTERNS.indices -> stripes(g, PATTERNS[design])
             design - SCENE_START in SCENES.indices -> CardScenes.draw(g, design - SCENE_START, ticks)
             design - TYPE_START in TYPE_COLORS.indices -> CardScenes.type(g, TYPE_COLORS[design - TYPE_START], design - TYPE_START)
+            design - travelStart in travel.indices -> CardScenes.travel(g, design - travelStart, ticks)
             else -> stripes(g, PATTERNS[0])
         }
     }

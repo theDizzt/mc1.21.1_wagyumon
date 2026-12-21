@@ -15,6 +15,59 @@ object CardScenes {
     private const val H = CardArt.H
     private fun c(v: Long) = v.toInt()
 
+    fun travel(g: GuiGraphics, index: Int, ticks: Float) {
+        val r = Rand(172 + index)
+        if (index == 0) {
+            g.fillGradient(0, 0, W, H, c(0xFF5DB9DB), c(0xFFFFE69C))
+            CardArt.disc(g, 36, 45, 18, c(0xFFFFF2AC))
+            cloud(g, 96, 27, 9, -1)
+            cloud(g, 52, 64, 6, -1)
+            hills(g, 89, 12f, 24f, 1f, c(0xFF678C60))
+            hills(g, 106, 9f, 30f, 0f, c(0xFFD08A30))
+            for (i in 0..110) {
+                val x = r.int(W - 4)
+                val y = 116 + r.int(73)
+                g.fill(x, y, x + 1, y + 12, c(0xFF9F6022))
+                for (j in 0..3) {
+                    val u = x + j % 2 * 2
+                    g.fill(u, y - j * 2, u + 2, y - j * 2 + 3, c(0xFFFFDD75))
+                }
+            }
+            return
+        }
+        g.fillGradient(0, 0, W, 116, c(0xFF101739), if (index == 3) c(0xFFFF81AB) else c(0xFF398497))
+        stars(g, 82, 54, 80, ticks)
+        if (index == 2) {
+            for (x in 0 until W step 2) {
+                val y = 36 + (14 * sin(x / 23f + ticks / 50f)).toInt()
+                g.fillGradient(x, y - 30, x + 2, y + 8, 0x004CFFE1, c(0xCC58FFD3))
+                g.fillGradient(x, y + 8, x + 2, y + 24, c(0xCC58FFD3), 0x007DDCFF)
+            }
+            for (x in 0..W step 32) peak(g, x, 69 + r.int(24), 116, 39, c(0xFF1B3250))
+        } else if (index == 1) {
+            CardArt.disc(g, 124, 33, 16, c(0xFFFFEDC3))
+            g.fill(24, 59, 38, 116, -1)
+            for (y in 65..105 step 20) g.fill(24, y, 38, y + 9, c(0xFFD94852))
+            g.fill(21, 48, 41, 60, c(0xFF223046))
+            g.fill(24, 50, 38, 57, c(0xFFFFDC78))
+            peak(g, 31, 39, 48, 12, c(0xFFDC4859))
+            hills(g, 106, 7f, 23f, 0f, c(0xFF172C42))
+        } else {
+            for (x in 0 until W step 10) {
+                val y = 42 + r.int(54)
+                g.fill(x, y, x + 10, 116, c(0xFF282251))
+                for (v in y + 4..111 step 6) for (u in x + 2..x + 6 step 4)
+                    if (r.int(3) == 0) g.fill(u, v, u + 2, v + 3, c(0xFFFFCE82))
+            }
+        }
+        g.fillGradient(0, 116, W, H, c(0xFF315B82), c(0xFF101737))
+        for (i in 0..65) {
+            val x = r.int(W - 10)
+            val y = 117 + r.int(81)
+            g.fill(x, y, x + 3 + r.int(8), y + 1, if (index == 3) 0x77FF9BCD else 0x7793FFE7)
+        }
+    }
+
     fun draw(g: GuiGraphics, index: Int, ticks: Float) {
         when (index) {
             0 -> pokemonCenter(g)

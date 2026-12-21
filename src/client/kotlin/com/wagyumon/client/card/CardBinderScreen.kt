@@ -6,7 +6,9 @@ import com.wagyumon.feature.card.CardFriendActionPayload
 import com.wagyumon.feature.card.CardFriendListPayload
 import com.wagyumon.feature.card.CardRelation
 import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.Button
+import com.wagyumon.client.pokedex.DexButton
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import java.util.UUID
@@ -25,35 +27,79 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
     private var gridTop = 0
     private var cols = 1
     private var rows = 1
+    private var requests = false
+    private var query = ""
+    private var sort = 0
+    private var matches = data.friends
     private val perPage get() = cols * rows
-    private val pages get() = maxOf(1, (data.friends.size + perPage - 1) / perPage)
+    private val pages get() = maxOf(1, ((if (requests) data.incoming.size else matches.size) + perPage - 1) / perPage)
+
+    private fun filterCards() {
+        val term = query.trim()
+        val found = data.friends.filter {
+            it.name.contains(term, ignoreCase = true) || (it.jersey >= 0 && it.jersey.toString().contains(term))
+        }
+        matches = when (sort) {
+            1 -> found.sortedBy { it.name.lowercase() }
+            2 -> found.sortedBy { if (it.jersey < 0) Int.MAX_VALUE else it.jersey }
+            else -> found.sortedByDescending { it.online }
+        }
+    }
+
+    private fun turn(dir: Int) {
+        page = Math.floorMod(page + dir, pages)
+        if (requests) rebuildWidgets()
+    }
 
     override fun init() {
-        panelW = minOf(420, width - 16)
-        panelH = minOf(300, height - 16)
+        panelW = minOf(474, width - 12)
+        panelH = minOf(388, height - 12)
         left = (width - panelW) / 2
         top = (height - panelH) / 2
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(left + panelW - 44, top + 5, 38, 16).build())
-        addRenderableWidget(Button.builder(Component.literal(if (removing) "삭제 끝내기" else "카드 빼기")) { removing = !removing; rebuildWidgets() }
-            .bounds(left + panelW - 120, top + 5, 72, 16).build())
-
-        var y = top + 28
-        data.incoming.take(3).forEach { request ->
-            addRenderableWidget(Button.builder(Component.literal("수락")) { send(CardFriendActionPayload.ACCEPT, request.uuid) }
-                .bounds(left + panelW - 96, y, 42, 16).build())
-            addRenderableWidget(Button.builder(Component.literal("거절")) { send(CardFriendActionPayload.DECLINE, request.uuid) }
-                .bounds(left + panelW - 50, y, 42, 16).build())
-            y += 19
-        }
-        if (data.incoming.isNotEmpty()) y += 4
-        gridTop = y + 4
-        cols = maxOf(1, (panelW - 16) / CELL_W)
-        rows = maxOf(1, (top + panelH - 26 - gridTop) / CELL_H)
+        val right = left + panelW
+        filterCards()
+        cols = if (requests) 1 else maxOf(1, (panelW - 12) / CELL_W)
+        val cellH = if (requests) 24 else CELL_H
+        rows = maxOf(1, (panelH - 76) / cellH)
+        gridTop = top + 52 + (panelH - 76 - rows * cellH) / 2
         page = page.coerceIn(0, pages - 1)
-        if (pages > 1) {
-            addRenderableWidget(Button.builder(Component.literal("◀")) { page = (page - 1 + pages) % pages }.bounds(left + panelW / 2 - 50, top + panelH - 22, 20, 16).build())
-            addRenderableWidget(Button.builder(Component.literal("▶")) { page = (page + 1) % pages }.bounds(left + panelW / 2 + 30, top + panelH - 22, 20, 16).build())
+        fun button(x: Int, y: Int, w: Int, title: String, selected: Boolean = false, red: Boolean = false, action: () -> Unit) {
+            val color = if (red) 0xFFC34057.toInt() else 0xFF2969BE.toInt()
+            addRenderableWidget(DexButton(x, y, w, 18, title, { color }, selected) { action() })
         }
+        button(right - 44, top + 4, 38, "닫기") { onClose() }
+        button(left + 6, top + 28, 47, "카드", !requests) { requests = false; page = 0; rebuildWidgets() }
+        button(left + 56, top + 28, 65, "신청 ${data.incoming.size}", requests) {
+            requests = true
+            removing = false
+            page = 0
+            rebuildWidgets()
+        }
+        if (requests) {
+            data.incoming.drop(page * rows).take(rows).forEachIndexed { i, request ->
+                val y = gridTop + i * 24
+                button(right - 98, y, 42, "수락", true) { send(CardFriendActionPayload.ACCEPT, request.uuid) }
+                button(right - 52, y, 42, "거절", red = true) { send(CardFriendActionPayload.DECLINE, request.uuid) }
+            }
+        } else {
+            button(right - 112, top + 4, 64, if (removing) "완료" else "카드 빼기", removing, true) {
+                removing = !removing
+                rebuildWidgets()
+            }
+            val box = EditBox(font, left + 126, top + 28, panelW - 198, 18, Component.literal("카드 검색"))
+            box.setHint(Component.literal("이름·등번호 검색"))
+            box.value = query
+            box.setResponder { query = it; page = 0; filterCards() }
+            addRenderableWidget(box)
+            button(right - 67, top + 28, 61, listOf("접속순", "이름순", "등번호순")[sort]) {
+                sort = (sort + 1) % 3
+                page = 0
+                rebuildWidgets()
+            }
+        }
+        val mid = left + panelW / 2
+        button(mid - 55, top + panelH - 21, 21, "◀") { turn(-1) }
+        button(mid + 34, top + panelH - 21, 21, "▶") { turn(1) }
     }
 
     override fun isPauseScreen() = false
@@ -64,9 +110,10 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         }
     }
 
-    private fun gridX() = left + (panelW - cols * CELL_W) / 2
+    private fun gridX() = left + (panelW - cols * CELL_W) / 2 + 4
 
     private fun cellAt(mouseX: Double, mouseY: Double): CardFriend? {
+        if (requests) return null
         val gx = gridX()
         if (mouseX < gx || mouseY < gridTop) return null
         val c = ((mouseX - gx) / CELL_W).toInt()
@@ -75,55 +122,70 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         val inX = (mouseX - gx) - c * CELL_W
         val inY = (mouseY - gridTop) - r * CELL_H
         if (inX >= MINI_W || inY >= MINI_H) return null
-        return data.friends.getOrNull(page * perPage + r * cols + c)
+        return matches.getOrNull(page * perPage + r * cols + c)
     }
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (super.mouseClicked(mouseX, mouseY, button)) return true
         val friend = cellAt(mouseX, mouseY) ?: return false
-        if (button == 0) send(if (removing) CardFriendActionPayload.REMOVE else CardFriendActionPayload.VIEW, friend.uuid)
+        if (button != 0) return false
+        if (removing) {
+            minecraft?.setScreen(ConfirmScreen({ accepted ->
+                minecraft?.setScreen(this)
+                if (accepted) send(CardFriendActionPayload.REMOVE, friend.uuid)
+            }, Component.literal("${friend.name} 님의 카드를 뺄까요?"), Component.literal("상대방의 카드첩에서도 내 카드가 사라집니다.")))
+        } else send(CardFriendActionPayload.VIEW, friend.uuid)
         return true
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        if (pages > 1 && scrollY != 0.0) { page = Math.floorMod(page + if (scrollY < 0) 1 else -1, pages); return true }
+        if (pages > 1 && scrollY != 0.0) { turn(if (scrollY < 0) 1 else -1); return true }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
     }
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.renderBackground(g, mouseX, mouseY, partialTick)
-        g.fill(left, top, left + panelW, top + panelH, 0xEE1E2130.toInt())
-        g.fill(left, top, left + panelW, top + 26, 0xFF2F86CF.toInt())
-        g.fill(left, top + 26, left + panelW, top + 28, 0xFFE9628E.toInt())
+        val right = left + panelW
+        val bottom = top + panelH
+        g.fill(left, top, right, bottom, 0xFFF1F6FF.toInt())
+        g.fillGradient(left, top, right, top + 25, 0xFF233B65.toInt(), 0xFF182E51.toInt())
+        g.fill(left, top + 49, right, bottom - 24, 0xFFDAE7F8.toInt())
+        g.drawString(font, CardArt.bold("카드첩"), left + 9, top + 9, -1, false)
+        g.drawString(font, "${data.friends.size} / ${CardRelation.MAX_FRIENDS}", left + 50, top + 9, 0xFFBEDFFF.toInt(), false)
+        val ink = 0xFF23436A.toInt()
+        val count = "${page + 1} / $pages"
+        g.drawString(font, count, left + (panelW - font.width(count)) / 2, bottom - 16, ink, false)
+        if (requests) {
+            data.incoming.drop(page * rows).take(rows).forEachIndexed { i, request ->
+                val y = gridTop + i * 24
+                g.fill(left + 6, y - 1, right - 6, y + 19, -1)
+                g.drawString(font, font.plainSubstrByWidth(request.name + " 님의 교환 신청", panelW - 120), left + 12, y + 5, ink, false)
+            }
+        } else {
+            val status = if (removing) "삭제할 카드 선택" else "검색 결과 ${matches.size}장"
+            g.drawString(font, status, left + 9, bottom - 16, if (removing) 0xFFB52E49.toInt() else ink, false)
+        }
+        val empty = when {
+            requests && data.incoming.isEmpty() -> "받은 교환 신청이 없습니다"
+            requests -> null
+            data.friends.isEmpty() -> "빈손으로 웅크리고 상대를 우클릭해 카드를 교환하세요"
+            matches.isEmpty() -> "이름이나 등번호를 다시 확인하세요"
+            else -> null
+        }
+        if (empty != null) g.drawString(font, empty, left + (panelW - font.width(empty)) / 2, top + panelH / 2, ink, false)
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawString(font, CardArt.bold("카드첩"), left + 10, top + 9, -1, true)
-        g.drawString(font, "${data.friends.size} / ${CardRelation.MAX_FRIENDS}", left + 50, top + 9, 0xFFDDEBFF.toInt(), false)
-
-        var y = top + 32
-        data.incoming.take(3).forEach { request ->
-            g.drawString(font, font.plainSubstrByWidth("${request.name} 님의 카드 교환 신청", panelW - 120), left + 10, y + 4, 0xFFFFE27A.toInt(), false)
-            y += 19
-        }
-        if (data.incoming.size > 3) g.drawString(font, "외 ${data.incoming.size - 3}건", left + 10, y, 0xFFB8B8C4.toInt(), false)
-
-        if (data.friends.isEmpty()) {
-            g.drawCenteredString(font, "아직 교환한 카드가 없습니다.", left + panelW / 2, gridTop + 30, 0xFFB8B8C4.toInt())
-            g.drawCenteredString(font, "다른 플레이어를 웅크린 채 빈손으로 우클릭하거나", left + panelW / 2, gridTop + 46, 0xFF8E8E9A.toInt())
-            g.drawCenteredString(font, "/wm card exchange <플레이어> 로 카드 교환을 신청하세요.", left + panelW / 2, gridTop + 58, 0xFF8E8E9A.toInt())
-            return
-        }
-        val gx = gridX()
+        if (requests) return
         val hovered = cellAt(mouseX.toDouble(), mouseY.toDouble())
-        data.friends.drop(page * perPage).take(perPage).forEachIndexed { i, friend ->
-            val x = gx + (i % cols) * CELL_W
-            val cy = gridTop + (i / cols) * CELL_H
-            mini(g, friend, x, cy, friend == hovered)
+        matches.drop(page * perPage).take(perPage).forEachIndexed { i, friend ->
+            mini(g, friend, gridX() + i % cols * CELL_W, gridTop + i / cols * CELL_H, friend == hovered)
         }
-        if (pages > 1) g.drawCenteredString(font, "${page + 1} / $pages", left + panelW / 2, top + panelH - 18, -1)
-        if (removing) g.drawString(font, "빼낼 카드를 누르세요 (상대 카드첩에서도 빠집니다)", left + 10, top + panelH - 16, 0xFFFF8080.toInt(), false)
+        if (hovered != null) {
+            val state = if (removing) "카드 빼기" else if (hovered.online) "접속 중" else "오프라인"
+            g.renderTooltip(font, Component.literal("${hovered.name} · $state"), mouseX, mouseY)
+        }
     }
 
     /** 작은 카드: 디자인 배경 + 플레이어 스킨 + 저지 넘버 + 이름. */
@@ -152,11 +214,9 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         g.drawString(font, name, x + (MINI_W - font.width(name)) / 2, y + MINI_H - 12, -1, true)
         g.fill(x + MINI_W - 7, y + 3, x + MINI_W - 3, y + 7, if (f.online) 0xFF5BE37D.toInt() else 0xFF6B6B78.toInt())
         if (hover) {
-            val color = if (removing) 0xFFFF6060.toInt() else -1
+            val color = if (removing) 0xFFFF6060.toInt() else 0xFF276BDC.toInt()
             g.fill(x - 1, y - 1, x + MINI_W + 1, y, color); g.fill(x - 1, y + MINI_H, x + MINI_W + 1, y + MINI_H + 1, color)
             g.fill(x - 1, y, x, y + MINI_H, color); g.fill(x + MINI_W, y, x + MINI_W + 1, y + MINI_H, color)
-            if (!removing) g.renderTooltip(font, Component.literal(if (f.online) "접속 중 · 눌러서 카드 보기" else "오프라인 · 눌러서 카드 보기"),
-                x + MINI_W / 2, y + MINI_H + 14)
         }
     }
 
@@ -164,6 +224,6 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
         private const val MINI_W = 56
         private const val MINI_H = 70
         private const val CELL_W = 64
-        private const val CELL_H = 80
+        private const val CELL_H = 76
     }
 }
