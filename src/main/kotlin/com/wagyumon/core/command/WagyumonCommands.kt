@@ -36,6 +36,13 @@ object WagyumonCommands {
 
     private fun registerAll(dispatcher: CommandDispatcher<CommandSourceStack>) {
         val root = Commands.literal("wagyumon")
+            .then(Commands.literal("dashboard").requires(Permissions::isAdmin).executes { ctx ->
+                if (com.wagyumon.feature.editor.DashboardPayload.open(ctx.source.playerOrException)) 1
+                else {
+                    Messages.error(ctx.source, "대시보드를 지원하는 클라이언트로 업데이트하세요.")
+                    0
+                }
+            })
             .then(Commands.literal("bag").executes { com.wagyumon.Bag.open(it.source.playerOrException) })
             .then(Commands.literal("info").executes { ctx ->
                 val version = { id: String ->

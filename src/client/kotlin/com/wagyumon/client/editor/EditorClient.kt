@@ -11,6 +11,9 @@ object EditorClient {
     private var screen: PokemonEditorScreen? = null
 
     fun register() {
+        WagyumonClientNetwork.receive(com.wagyumon.feature.editor.DashboardPayload.TYPE) { data, client ->
+            client.setScreen(DashboardScreen(data))
+        }
         WagyumonClientNetwork.receive(EditorOpenPayload.TYPE) { payload, client ->
             val existing = screen
             val showing = client.screen

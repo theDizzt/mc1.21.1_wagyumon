@@ -108,6 +108,7 @@ object RegionSpawnModule : WagyumonModule {
     val path get() = ConfigManager.configDir.resolve("region_spawns.json")
     internal fun managedRegionIds(): Set<String> = if (snapshot.enabled)
         snapshot.tables.keys.intersect(RegionModule.definitions().map { it.id }.toSet()) else emptySet()
+    internal fun outbreakCount() = live.size
     internal fun populationStatus(id: String): String {
         val table = snapshot.tables[id]
         val active = snapshot.enabled && RegionModule.definitions().any { it.id == id }

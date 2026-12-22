@@ -79,6 +79,8 @@ object TrainerModule : WagyumonModule {
     fun sampleUsers(id: String): List<String> = definitions.values
         .filter { t -> t.partySources().any { TrainerParty.sampleId(it) == id } }.map { it.id }
     private val npcs = mutableMapOf<UUID, NPCEntity>()
+    internal fun registeredCount() = definitions.size
+    internal fun loadedCount() = npcs.values.count { !it.isRemoved }
     private val appliedSkins = mutableMapOf<UUID, String>()
     private val dialogues = mutableMapOf<UUID, Dialogue>()
     private val lastOpen = mutableMapOf<UUID, Int>()

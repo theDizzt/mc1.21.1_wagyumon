@@ -75,6 +75,7 @@ object Wagyumon : ModInitializer {
         Bag.register()
         CobblemonHooks.register()
         com.wagyumon.feature.editor.PokemonEditor.register()
+        com.wagyumon.feature.editor.DashboardPayload.register()
         com.wagyumon.feature.samples.PokemonSamples.register()
         com.wagyumon.feature.species.SpeciesEditor.register()
         com.wagyumon.feature.moves.MoveEditor.register()
