@@ -177,7 +177,13 @@ object TownMapModule : WagyumonModule {
             val region = regions[place.region]
             val kind = region?.let { TownMapArtwork.kind(it) } ?: MapKind.guess(place.name)
             val color = if (kind == MapKind.TOWN && region != null) "%06X".format(TownMapArtwork.townColor(region)) else ""
-            place.copy(kind = kind.id, color = color)
+            val pin = region?.fly?.takeIf { it.enabled && region.dimension == map.dimension &&
+                it.x in map.minX..map.maxX && it.z in map.minZ..map.maxZ }?.let {
+                FlightPin((it.x - map.minX) / (map.maxX - map.minX), (it.z - map.minZ) / (map.maxZ - map.minZ))
+            }
+            val facilities = region?.properties?.get("mapFacilities")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString.orEmpty().trim().take(96)
+            place.copy(kind = kind.id, color = color, flightPin = pin, facilities = facilities)
         })
     }
 

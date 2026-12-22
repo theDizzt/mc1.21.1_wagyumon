@@ -24,6 +24,7 @@ object DexHabitats {
     data class Entry(
         val species: String, val form: String, val region: String, val habitat: String,
         val level: String, val bucket: String, val time: String, val weather: String,
+        val regionId: String = region,
     )
 
     data class Payload(val entries: List<Entry>) : CustomPacketPayload {
@@ -31,13 +32,13 @@ object DexHabitats {
 
         companion object {
             const val MAX = 8192
-            val TYPE: CustomPacketPayload.Type<Payload> = WagyumonNetwork.type("dex_habitats")
+            val TYPE: CustomPacketPayload.Type<Payload> = WagyumonNetwork.type("dex_habitats_v2")
             val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, Payload> {
                 override fun decode(buf: RegistryFriendlyByteBuf): Payload {
                     val n = buf.readVarInt().coerceIn(0, MAX)
                     return Payload(List(n) {
                         Entry(buf.readUtf(128), buf.readUtf(128), buf.readUtf(128), buf.readUtf(32),
-                            buf.readUtf(32), buf.readUtf(32), buf.readUtf(64), buf.readUtf(128))
+                            buf.readUtf(32), buf.readUtf(32), buf.readUtf(64), buf.readUtf(128), buf.readUtf(128))
                     })
                 }
 
@@ -49,6 +50,7 @@ object DexHabitats {
                         buf.writeUtf(it.region.take(128), 128); buf.writeUtf(it.habitat.take(32), 32)
                         buf.writeUtf(it.level.take(32), 32); buf.writeUtf(it.bucket.take(32), 32)
                         buf.writeUtf(it.time.take(64), 64); buf.writeUtf(it.weather.take(128), 128)
+                        buf.writeUtf(it.regionId.take(128), 128)
                     }
                 }
             }

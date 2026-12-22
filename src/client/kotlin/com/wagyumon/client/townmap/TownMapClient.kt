@@ -30,7 +30,10 @@ object TownMapClient {
                 texture?.let(client.textureManager::release); texture = null; cachedHash = ""
             }
             data = if (texture == null && payload.imageSize > 0) ByteArray(payload.imageSize) else byteArrayOf()
-            if (client.player != null && client.level != null) client.setScreen(TownMapScreen(payload))
+            if (client.player != null && client.level != null) {
+                val dex = client.screen as? com.wagyumon.client.pokedex.DexDetailScreen
+                client.setScreen(TownMapScreen(payload, dex?.takeIf { it.mapTarget != null }))
+            }
         }
         WagyumonClientNetwork.receive(TownMapChunk.TYPE, ::receive)
         ClientPlayConnectionEvents.DISCONNECT.register { _, client ->

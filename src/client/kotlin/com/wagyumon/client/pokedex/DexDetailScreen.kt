@@ -33,6 +33,8 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private var initialForm: String? = null) :
     Screen(Component.literal("도감")) {
 
+    internal var mapTarget: Pair<String, String>? = null
+        private set
     private var tab = 0
     private var scroll = 0
     private var contentH = 0
@@ -109,6 +111,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     // ---------- 조작 ----------
 
     override fun init() {
+        mapTarget = null
         clickable.clear()
         val right = width - leftW()
         val cx = leftW() + right / 2
@@ -665,12 +668,18 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val entries = DexHabitatClient.of(row.species.resourceIdentifier.path)
         if (entries.isEmpty()) return note(g, x, y0, "야생에서 만날 수 있는 곳이 없습니다.")
         var y = y0
-        entries.groupBy { it.region }.forEach { (region, list) ->
+        entries.groupBy { it.regionId }.forEach { (regionId, list) ->
+            val region = list.first().region
             // 영역 제목: 강조 막대 + 굵은 이름 + 구분선
             g.fill(x, y + 1, x + 2, y + 10, accent)
-            val title = DexDraw.bold(region)
+            val title = DexDraw.bold(font.plainSubstrByWidth(region, (w - 65).coerceAtLeast(1)))
             g.drawString(font, title, x + 6, y + 2, 0xFF30343B.toInt(), false)
-            g.fill(x + 10 + font.width(title), y + 6, x + w, y + 7, 0xFFE3E6EA.toInt())
+            g.fill(x + w - 49, y - 1, x + w, y + 12, 0xFFE6F2FF.toInt())
+            g.drawString(font, "지도 보기", x + w - 44, y + 2, 0xFF245D99.toInt(), false)
+            clickable += intArrayOf(x, y - 1, x + w, y + 13) to {
+                mapTarget = row.species.resourceIdentifier.path to regionId
+                minecraft?.connection?.sendCommand("wagyumon townmap")
+            }
             y += 16
             list.forEachIndexed { i, e ->
                 if (i % 2 == 1) g.fill(x, y - 2, x + w, y + 12, 0xFFF6F7F9.toInt())
