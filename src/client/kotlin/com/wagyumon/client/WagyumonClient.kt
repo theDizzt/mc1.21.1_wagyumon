@@ -46,6 +46,7 @@ object WagyumonClient : ClientModInitializer {
             com.wagyumon.feature.station.StationSigns.ENTITY,
             { context -> com.wagyumon.client.station.StationSignRenderer(context) }
         )
+        com.wagyumon.client.water.PuddleColors.register()
         com.wagyumon.client.water.WaterEffectParticles.register()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
             com.wagyumon.feature.polesign.PoleSigns.ENTITY,

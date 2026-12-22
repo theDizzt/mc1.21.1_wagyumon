@@ -25,6 +25,8 @@
   "block.wagyumon.station_entrance_sign": "역 입구 역명판",
   "block.wagyumon.station_sign": "역명판",
   "block.wagyumon.turnstile": "개찰구",
+  "block.wagyumon.soft_mud": "푹신한 진흙",
+  "block.wagyumon.shallow_puddle": "얕은 물웅덩이",
   "block.wagyumon.fountain_nozzle": "분수대 노즐",
   "block.wagyumon.waterfall_mist": "폭포 물보라 효과 블록",
   "key.categories.wagyumon": "와규몬",

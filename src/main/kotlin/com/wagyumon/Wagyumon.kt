@@ -40,6 +40,7 @@ object Wagyumon : ModInitializer {
         com.wagyumon.feature.gatedisplay.GateDisplays.register()
         com.wagyumon.feature.station.StationSigns.register()
         com.wagyumon.feature.turnstile.Turnstiles.register()
+        com.wagyumon.feature.water.TerrainBlocks.register()
         com.wagyumon.feature.water.WaterEffects.register()
         com.wagyumon.feature.statue.Statues.register()
         com.wagyumon.feature.editor.EditorTools.register()
