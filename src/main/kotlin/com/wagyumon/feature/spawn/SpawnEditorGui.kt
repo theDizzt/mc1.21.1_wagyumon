@@ -127,7 +127,7 @@ object SpawnEditorGui {
                                     }
                                     if (p.has("weather")) {
                                         val weather = p["weather"].asString.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                                        require(weather.size <= 6 && weather.all { com.wagyumon.feature.weather.WeatherType.byId(it) != null }) { "날씨: clear,rain,thunder,snow,sandstorm,fog" }
+                                        require(weather.size <= com.wagyumon.feature.weather.WeatherType.entries.size && weather.all { com.wagyumon.feature.weather.WeatherType.byId(it) != null }) { "날씨: ${com.wagyumon.feature.weather.WeatherType.IDS}" }
                                         if (weather.isEmpty()) entry.remove("weather")
                                         else entry.add("weather", com.google.gson.JsonArray().also { a -> weather.forEach(a::add) })
                                     }

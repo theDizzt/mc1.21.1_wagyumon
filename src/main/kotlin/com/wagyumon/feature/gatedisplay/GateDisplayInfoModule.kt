@@ -99,6 +99,8 @@ object GateDisplayInfoModule : WagyumonModule {
         WeatherType.THUNDER -> " · 낙뢰 주의, 외출 자제"
         WeatherType.SNOW -> " · 눈길 미끄럼 주의"
         WeatherType.SANDSTORM -> " · 모래바람, 시야 확보 주의"
+        WeatherType.HEAT -> " · 열기, 물·얼음 기술 위력 감소"
+        WeatherType.ASH -> " · 화산재, 매 턴 피해 주의"
         WeatherType.FOG -> " · 안개, 저속 운행"
     }
 }

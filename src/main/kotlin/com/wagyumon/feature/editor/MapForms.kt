@@ -124,7 +124,8 @@ object MapForms {
         val map = RegionConfigFile.read().townMap
         val background = TownMapModule.hasBackground()
         val fields = listOf(
-            FormField("", if (background) "배경 그림: townmap/map.png 사용 (이 범위에 맞춰 영역을 위에 그림)"
+            FormField("", if (TownMapModule.satelliteEnabled()) "위성 지도 사용 중 · 등록 영역 밖은 숲과 바다로 표시"
+                else if (background) "배경 그림: townmap/map.png 사용 (이 범위에 맞춰 영역을 위에 그림)"
                 else "배경 그림 없음: 영역 모양으로 자동으로 그림 (보이는 범위는 영역에 맞춰 자동으로 줄어듦)", "header", ""),
             FormField("title", "지도 제목", "text", map.title, maxLength = 80),
             FormField("dimension", "차원", "text", map.dimension, maxLength = 128),

@@ -13,12 +13,16 @@ enum class WeatherType(val id: String, val label: String, val raining: Boolean, 
     THUNDER("thunder", "뇌우", true, true),
     SNOW("snow", "눈", true, false),
     SANDSTORM("sandstorm", "모래바람", false, false),
+    HEAT("heat", "열기", false, false),
+    ASH("ash", "화산재", false, false),
     FOG("fog", "안개", false, false);
 
     fun battleWeather(): String? = when (this) {
         RAIN, THUNDER -> "raindance"
         SNOW -> "snow"
         SANDSTORM -> "sandstorm"
+        HEAT -> "wagyuheat"
+        ASH -> "wagyuash"
         CLEAR, FOG -> null
     }
 

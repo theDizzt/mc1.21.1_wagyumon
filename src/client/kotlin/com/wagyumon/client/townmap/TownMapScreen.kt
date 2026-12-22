@@ -27,7 +27,7 @@ private val ANY_NUMBER = Regex("\\d+")
 
 /**
  * 타운맵 (도감과 같은 밝은 디자인, docs/UI_DESIGN.md).
- * 왼쪽: 제목·지도(마커, 와일드 존 번호, 내 위치)·범례·내 위치 줄. 오른쪽: 장소 목록(휠 또는 스크롤바로 이동)과 고른 장소 정보·공중날기.
+ * 지도 위에 제목·범례와 장소 목록·공중날기 패널을 겹쳐 표시한다.
  */
 class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal(data.config.title)) {
     private val accent = LightTheme.ACCENT
@@ -50,8 +50,15 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private var panX = 0f; private var panY = 0f
     private var dragging = false
     private var zoomButtons: List<DexButton> = emptyList()
-    private val contentW get() = mapWidth * zoom
-    private val contentH get() = mapHeight * zoom
+    private var baseW = 0f
+    private var baseH = 0f
+    private val contentW get() = baseW * zoom
+    private val contentH get() = baseH * zoom
+    private var panels = true
+    private var mapHover: Component? = null
+    private val controlsRight get() = if (panels) panelX - 14 else width - 145
+    private val titleWidth get() = minOf(182, panelX - 24)
+    private val controlsTop get() = if (panels && controlsRight - 80 < titleWidth + 14) 54 else 12
     /** 관리자 편집: 마커를 끌어 옮긴 위치(아직 저장 전)까지 반영한 장소 목록. */
     private var places = data.config.places
     private var editing = data.editing
@@ -77,15 +84,18 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         val margin = 14
         val panelW = (width * 0.3f).toInt().coerceIn(130, 190)
         panelX = width - margin - panelW
-        // 지도: 제목 아래 ~ 범례·위치 줄 위, 이미지 비율 유지
-        val areaX = margin; val areaY = 50
-        val areaW = (panelX - 12 - areaX).coerceAtLeast(1)
-        val areaH = (height - 42 - areaY).coerceAtLeast(1)
+        // Preserve the world point at the centre across GUI scale changes and widget rebuilds.
+        val cx = if (baseW > 0f) (panX + mapWidth / 2f) / contentW else 0.5f
+        val cy = if (baseH > 0f) (panY + mapHeight / 2f) / contentH else 0.5f
+        left = 5
+        top = 5
+        mapWidth = (width - 10).coerceAtLeast(1)
+        mapHeight = (height - 10).coerceAtLeast(1)
         val aspect = if (data.imageSize > 0 && data.imageHeight > 0) data.imageWidth.toDouble() / data.imageHeight else 4.0 / 3
-        mapWidth = areaW; mapHeight = (mapWidth / aspect).roundToInt().coerceAtLeast(1)
-        if (mapHeight > areaH) { mapHeight = areaH; mapWidth = (mapHeight * aspect).roundToInt().coerceIn(1, areaW) }
-        left = areaX + (areaW - mapWidth) / 2
-        top = areaY + (areaH - mapHeight) / 2
+        baseW = maxOf(mapWidth.toDouble(), mapHeight * aspect).toFloat()
+        baseH = maxOf(mapHeight.toDouble(), mapWidth / aspect).toFloat()
+        panX = cx * contentW - mapWidth / 2f
+        panY = cy * contentH - mapHeight / 2f
         clampPan()
         labels = mapLabels()
 
@@ -97,16 +107,21 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         thumbGrab = -1.0
 
         addRenderableWidget(DexButton(width - margin - 58, 10, 58, 14, "✕ 나가기", { accent }) { onClose() })
-        if (admin) adminButtons(panelW)
+        addRenderableWidget(DexButton(width - margin - 120, 10, 58, 14, if (panels) "지도만" else "패널 보기", { accent }) {
+            panels = !panels
+            rebuildWidgets()
+        })
+        if (admin && panels) adminButtons(panelW)
         // 줌: 지도 오른쪽 위 + / − (휠·드래그로도 조작)
         // (지도 위에 그려야 해서 addWidget 으로 등록하고 render 에서 지도 다음에 그린다)
         zoomButtons = listOf(
-            DexButton(left + mapWidth - 40, top + 4, 16, 14, "+", { accent }) { zoomAt(ZOOM_STEP, left + mapWidth / 2.0, top + mapHeight / 2.0) }
+            DexButton(controlsRight - 36, controlsTop, 16, 14, "+", { accent }) { zoomAt(ZOOM_STEP, viewCenter, top + mapHeight / 2.0) }
                 .also { it.active = zoom < MAX_ZOOM },
-            DexButton(left + mapWidth - 20, top + 4, 16, 14, "−", { accent }) { zoomAt(1 / ZOOM_STEP, left + mapWidth / 2.0, top + mapHeight / 2.0) }
+            DexButton(controlsRight - 16, controlsTop, 16, 14, "−", { accent }) { zoomAt(1 / ZOOM_STEP, viewCenter, top + mapHeight / 2.0) }
                 .also { it.active = zoom > 1f },
         )
         zoomButtons.forEach { addWidget(it) }
+        if (!panels) return
 
         val place = places.getOrNull(selected)
         if (editing) {
@@ -229,34 +244,42 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     // ---------- 그리기 ----------
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        g.fill(0, 0, width, height, -1)
-        // 오른쪽 아래 옅은 몬스터볼 문양 (목록 판 뒤)
-        val r = (height * 0.5f).toInt()
-        val cx = width - r / 4; val cy = height - r / 5
-        DexDraw.disc(g, cx, cy, r, LightTheme.ACCENT_PALE)
-        DexDraw.disc(g, cx, cy, (r * 0.86f).toInt(), -1, clipTop = cy + (r * 0.04f).toInt())
-        DexDraw.disc(g, cx, cy, (r * 0.36f).toInt(), LightTheme.ACCENT_PALE)
-        DexDraw.disc(g, cx, cy, (r * 0.22f).toInt(), -1)
+        g.fill(0, 0, width, height, 0xFF142A42.toInt())
+        g.renderOutline(2, 2, width - 4, height - 4, 0xFF74B7D2.toInt())
+        val interactive = overMap(mouseX.toDouble(), mouseY.toDouble())
+        mapHover = renderMap(g, if (interactive) mouseX else -999, if (interactive) mouseY else -999)
+        fun glass(x: Int, y: Int, w: Int, h: Int) {
+            DexDraw.roundRect(g, x, y + 2, w, h, 0x38132842, 6f)
+            DexDraw.roundRect(g, x, y, w, h, 0xAEFFFFFF.toInt(), 6f)
+            DexDraw.roundRect(g, x + 1, y + 1, w - 2, h - 2, 0x72F2F8FF, 5f)
+        }
+        if (panels) {
+            glass(9, 8, titleWidth, 41)
+            glass(panelX - 6, 7, width - panelX - 2, height - 15)
+            glass(9, height - 43, panelX - 21, 35)
+        }
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        var hover: Component? = null
+        var hover = mapHover
+
+        zoomButtons.forEach { it.render(g, mouseX, mouseY, partialTick) }
+        val zoomText = "×%.1f".format(zoom)
+        val zx = controlsRight - 48 - font.width(zoomText)
+        DexDraw.roundRect(g, zx, controlsTop, font.width(zoomText) + 8, 14, 0xE6FFFFFF.toInt(), 3f)
+        g.drawString(font, zoomText, zx + 4, controlsTop + 3, LightTheme.TEXT_DIM, false)
+        if (!panels) {
+            hover?.let { g.renderTooltip(font, font.split(it, minOf(300, width - 20)), mouseX, mouseY) }
+            return
+        }
 
         // 제목: 위에 "타운맵 · 방문 n/m", 강조 막대 + 큰 이름
         val visitedCount = places.count(::visited)
         val heading = if (editing) "타운맵 편집 · 변경 ${moved.size}개" else "타운맵 · 방문 $visitedCount/${places.size}"
-        g.drawString(font, DexDraw.bold(heading), 24, 12, LightTheme.TEXT_FAINT, false)
+        g.drawString(font, DexDraw.bold(heading), 24, 12, LightTheme.TEXT_DIM, false)
         g.fill(14, 24, 18, 44, accent)
-        DexDraw.scaled(g, font, DexDraw.big(font.plainSubstrByWidth(title.string, ((panelX - 40) / 2.2f).toInt())), 24f, 25f, 2.2f, 0xFF111111.toInt())
-
-        hover = renderMap(g, mouseX, mouseY) ?: hover
-        // 줌 버튼과 배율 (지도 위)
-        zoomButtons.forEach { it.render(g, mouseX, mouseY, partialTick) }
-        val zoomText = "×%.1f".format(zoom)
-        val zx = left + mapWidth - 46 - font.width(zoomText) - 6
-        DexDraw.roundRect(g, zx, top + 4, font.width(zoomText) + 8, 14, 0xE6FFFFFF.toInt(), 3f)
-        g.drawString(font, zoomText, zx + 4, top + 7, LightTheme.TEXT_DIM, false)
+        DexDraw.scaled(g, font, DexDraw.big(font.plainSubstrByWidth(title.string, ((titleWidth - 20) / 2.2f).toInt())), 24f, 25f, 2.2f, 0xFF122B43.toInt())
         if (editing) {
             val label = places.getOrNull(selected)?.let { kindOf(it).label } ?: "장소 선택"
             g.drawString(font, font.plainSubstrByWidth(label, panelX - 115), 105, height - 35, LightTheme.TEXT, false)
@@ -273,7 +296,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     private fun renderMap(g: GuiGraphics, mouseX: Int, mouseY: Int): Component? {
         var hover: Component? = null
         g.renderOutline(left - 1, top - 1, mapWidth + 2, mapHeight + 2, LightTheme.DIVIDER)
-        g.fill(left, top, left + mapWidth, top + mapHeight, LightTheme.ACCENT_SOFT)
+        g.fill(left, top, left + mapWidth, top + mapHeight, 0xFF407FBA.toInt())
         val texture = TownMapClient.texture(data)
         if (texture != null) {
             RenderSystem.enableBlend()
@@ -291,7 +314,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
                 data.imageSize > 0 -> "지도를 불러오는 중…"
                 else -> "지역 안내 지도"
             }
-            g.drawString(font, DexDraw.bold(hint), left + 6, top + 6, LightTheme.TEXT_DIM, false)
+            g.drawCenteredString(font, DexDraw.bold(hint), viewCenter.toInt(), height / 2, -1)
         }
 
         fun describe(place: MapPlace) = Component.literal("${nameOf(place)} · ${if (visited(place)) "방문함" else "미방문"}")
@@ -312,7 +335,9 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
                 visited(place) -> -1
                 else -> 0xFFD5DAE0.toInt()
             }
-            if (label.route) {
+            if (label.route && WILD_NUMBER.containsMatchIn(place.name)) {
+                wildBadge(g, label, visited(place), label.index == selected)
+            } else if (label.route) {
                 val chosen = label.index == selected
                 val bg = if (chosen) accent else if (visited(place)) 0xFF31596B.toInt() else 0xFF697D88.toInt()
                 DexDraw.roundRect(g, label.x, label.y, label.w, label.h, bg, 3f)
@@ -402,8 +427,8 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
                     g.fill(panelX, y, right, y + ROW_H - 2, LightTheme.ACCENT_SOFT)
                     g.fill(panelX, y, panelX + 2, y + ROW_H - 2, accent)
                 }
-                over -> g.fill(panelX, y, right, y + ROW_H - 2, LightTheme.ACCENT_PALE)
-                index % 2 == 1 -> g.fill(panelX, y, right, y + ROW_H - 2, 0xFFF6F7F9.toInt())
+                over -> g.fill(panelX, y, right, y + ROW_H - 2, 0xA6D4ECFF.toInt())
+                index % 2 == 1 -> g.fill(panelX, y, right, y + ROW_H - 2, 0x50FFFFFF)
             }
             val kind = kindOf(place)
             g.fill(panelX + 6, y + 5, panelX + 12, y + 11, if (visited(place)) colorOf(place) else 0xFFC4CAD1.toInt())
@@ -483,10 +508,47 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
      * 와일드 존은 지형으로 종류를 정하므로 바다가 많으면 바다로 분류된다: 이름이 "와일드 존 N"이면 종류와 관계없이 번호.
      */
     private fun routeNumber(place: MapPlace): String? {
-        WILD_NUMBER.find(place.name)?.let { return it.groupValues[1] }
+        WILD_NUMBER.find(place.name)?.let { return it.groupValues[1].padStart(2, '0') }
         val kind = kindOf(place)
         if (kind != MapKind.ROUTE && kind != MapKind.SEA) return null
         return ANY_NUMBER.find(place.name)?.value
+    }
+
+    /** Chamfered enamel badge. All layers stay inside the label's click and collision bounds. */
+    private fun wildBadge(g: GuiGraphics, label: MapLabel, known: Boolean, chosen: Boolean) {
+        val x = label.x
+        val y = label.y
+        val w = label.w
+        val h = label.h
+        val rim = when {
+            chosen -> 0xFFFFD369.toInt()
+            known -> 0xFF71E4DD.toInt()
+            else -> 0xFFCBD4DD.toInt()
+        }
+        val face = when {
+            chosen -> 0xFF2056AD.toInt()
+            known -> 0xFF14354C.toInt()
+            else -> 0xFF414F61.toInt()
+        }
+        fun plate(pad: Int, cut: Int, color: Int) {
+            val l = x + pad
+            val r = x + w - pad
+            val t = y + pad
+            val b = y + h - pad
+            g.fill(l, t + cut, r, b - cut, color)
+            for (i in 0 until cut) {
+                g.fill(l + cut - i, t + i, r - cut + i, t + i + 1, color)
+                g.fill(l + cut - i, b - i - 1, r - cut + i, b - i, color)
+            }
+        }
+        plate(0, 3, 0xFF102236.toInt())
+        plate(1, 2, rim)
+        plate(2, 1, face)
+        g.fill(x + 3, y + 2, x + w - 3, y + 3, 0x28FFFFFF)
+        val text = DexDraw.bold(label.text)
+        val sx = x + (w - font.width(text) * label.scale) / 2f
+        val sy = y + (h - font.lineHeight * label.scale) / 2f + 0.4f
+        DexDraw.scaled(g, font, text, sx, sy, label.scale, -1)
     }
 
     /** 이 축척에서 이름을 보일 종류: 마을·섬은 조금만 확대해도, 나머지는 크게 확대했을 때. */
@@ -514,8 +576,9 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             val number = routeNumber(place) ?: return@forEachIndexed
             val x = markerX(place); val y = markerY(place)
             if (!onMap(x, y)) return@forEachIndexed
-            val w = (font.width(DexDraw.bold(number)) * routeScale).roundToInt() + 4
-            val rh = (font.lineHeight * routeScale).roundToInt() + 2
+            val wild = WILD_NUMBER.containsMatchIn(place.name)
+            val w = (font.width(DexDraw.bold(number)) * routeScale).roundToInt() + (if (wild) 7 else 4)
+            val rh = (font.lineHeight * routeScale).roundToInt() + (if (wild) 5 else 2)
             val route = MapLabel(index, number, (x - w / 2).coerceIn(left, maxOf(left, left + mapWidth - w)),
                 (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, routeScale, route = true)
             if (index == selected) labels.removeAll { route.overlap(it) > 0 }
@@ -564,12 +627,24 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         rebuildWidgets()
     }
 
+    private val viewCenter get() = if (panels) (panelX - 6) / 2.0 else width / 2.0
+
     private fun clampPan() {
-        panX = panX.coerceIn(0f, (contentW - mapWidth).coerceAtLeast(0f))
-        panY = panY.coerceIn(0f, (contentH - mapHeight).coerceAtLeast(0f))
+        // Allow the last marker to clear the panels even at the minimum zoom.
+        val extra = if (panels) width - panelX + 10f else 0f
+        val vertical = if (panels) 54f else 0f
+        panX = panX.coerceIn(0f, (contentW - mapWidth + extra).coerceAtLeast(0f))
+        panY = panY.coerceIn(-vertical, (contentH - mapHeight).coerceAtLeast(0f) + vertical)
     }
 
-    private fun overMap(mx: Double, my: Double) = mx >= left && mx < left + mapWidth && my >= top && my < top + mapHeight
+    private fun overMap(mx: Double, my: Double): Boolean {
+        if (mx < left || mx >= left + mapWidth || my < top || my >= top + mapHeight) return false
+        if (mx >= controlsRight - 80 && mx < controlsRight && my >= controlsTop && my < controlsTop + 14) return false
+        if (!panels) return !(mx >= width - 134 && my < 25)
+        if (mx >= panelX - 6) return false
+        if (mx >= 9 && mx < 9 + titleWidth && my < 49) return false
+        return !(mx >= 9 && mx < panelX - 12 && my >= height - 43)
+    }
 
     /** 마커: 흰 테두리 원 + 종류 색 (미방문은 회색). 마을·섬은 크게, 고른 마커는 강조색 고리가 깜박인다. */
     private fun marker(g: GuiGraphics, place: MapPlace, selectedNow: Boolean) {
@@ -592,14 +667,21 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
         }
         if (button != 0) return false
         // 목록 줄
-        if (mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listBottom) {
+        if (panels && mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listBottom) {
             if (maxScroll > 0 && mouseX >= width - 22) {
                 thumbGrab = if (mouseY >= thumbTop && mouseY < thumbTop + thumbHeight) mouseY - thumbTop else thumbHeight / 2.0
                 dragList(mouseY)
                 return true
             }
             val index = ((mouseY - listTop + scroll) / ROW_H).toInt()
-            if (index in places.indices) { select(index); return true }
+            if (index in places.indices) {
+                val place = places[index]
+                panX = (place.x * (contentW - 1) + left - viewCenter).toFloat()
+                panY = (place.y * (contentH - 1) + top - height / 2.0).toFloat()
+                clampPan()
+                select(index)
+                return true
+            }
         }
         if (!overMap(mouseX, mouseY)) return false
         if (!editing) places.forEachIndexed { index, place ->
@@ -620,7 +702,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
                 select(index); if (editing) draggingMarker = index; return true
             }
         }
-        dragging = zoom > 1f
+        dragging = true
         return dragging
     }
 
@@ -679,6 +761,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
     override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
         if (thumbGrab >= 0 && button == 0) { dragList(mouseY); return true }
         if (draggingMarker in places.indices && button == 0) {
+            if (!overMap(mouseX, mouseY)) return true
             val place = places[draggingMarker]
             if (dragStart == null) dragStart = place
             places = places.toMutableList().also { it[draggingMarker] = position(place, mouseX, mouseY) }
@@ -711,7 +794,7 @@ class TownMapScreen(private val data: TownMapPayload) : Screen(Component.literal
             zoomAt(if (verticalAmount > 0) ZOOM_STEP else 1 / ZOOM_STEP, mouseX, mouseY)
             return true
         }
-        if (mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listBottom && verticalAmount != 0.0) {
+        if (panels && mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listBottom && verticalAmount != 0.0) {
             scroll = (scroll - verticalAmount * ROW_H).roundToInt().coerceIn(0, maxScroll)
             return true
         }

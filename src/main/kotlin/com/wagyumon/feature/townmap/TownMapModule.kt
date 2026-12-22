@@ -38,7 +38,14 @@ object TownMapModule : WagyumonModule {
     private var imageWidth = 0
     private var imageHeight = 0
     private var hash = ""
-    private data class Transfer(val token: UUID, var offset: Int = 0)
+    private var satellite: TownMapSatellite? = null
+    private var rendering = false
+    private var nextScan = 0
+    internal fun satelliteEnabled() = satellite != null
+    private fun modeFile(server: MinecraftServer) =
+        server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+            .resolve(Wagyumon.MOD_ID).resolve("townmap-mode.txt")
+    private data class Transfer(val token: UUID, val bytes: ByteArray, var offset: Int = 0)
     private val pending = linkedMapOf<UUID, Transfer>()
     private val opened = mutableMapOf<UUID, Int>()
 
@@ -68,6 +75,8 @@ object TownMapModule : WagyumonModule {
     override fun onServerStarted(server: MinecraftServer) { reload() }
     override fun onReload() { reload() }
     override fun onDisabled() {
+        satellite = null
+        rendering = false
         TownMapFlight.clear()
         pending.clear(); opened.clear(); image = byteArrayOf(); config = TownMapConfig()
         imageWidth = 0; imageHeight = 0; hash = ""
@@ -75,7 +84,7 @@ object TownMapModule : WagyumonModule {
     override fun onServerStopping(server: MinecraftServer) { onDisabled(); image = byteArrayOf(); config = TownMapConfig() }
     override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid); opened.remove(player.uuid); TownMapFlight.leave(player) }
 
-    private fun reload(): Boolean = try {
+    private fun reload(mode: Boolean? = null): Boolean = try {
         val directory = ConfigManager.configDir.resolve("townmap")
         Files.createDirectories(directory)
         val written = RegionModule.townMapConfig().also { it.validate() }
@@ -99,10 +108,25 @@ object TownMapModule : WagyumonModule {
         // map.png is aligned to the written bounds; without one the drawing is framed around the regions.
         val framed = if (bytes.isEmpty()) TownMapArtwork.fit(written, RegionModule.allRegions()) else written
         val next = withKinds(withRegionPlaces(framed)).also { it.validate() }
-        bytes = TownMapArtwork.render(next, RegionModule.allRegions(), bytes)
+        val server = Wagyumon.server
+        val scan = server?.let {
+            val file = modeFile(it)
+            val enabled = mode ?: if (Files.isRegularFile(file)) Files.readString(file).trim() == "satellite"
+                else bytes.isEmpty()
+            if (enabled) TownMapSatellite(next, RegionModule.allRegions(), it) else null
+        }
+        bytes = scan?.render() ?: TownMapArtwork.render(next, RegionModule.allRegions(), bytes)
         val renderedHeader = ByteBuffer.wrap(bytes)
         width = renderedHeader.getInt(16); height = renderedHeader.getInt(20)
         val nextHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        if (mode != null && server != null) {
+            val file = modeFile(server)
+            Files.createDirectories(file.parent)
+            Files.writeString(file, if (mode) "satellite" else "normal")
+        }
+        satellite = scan
+        rendering = false
+        nextScan = 0
         source = written; config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
         regionRevision = RegionModule.revision
         pending.clear()
@@ -212,23 +236,69 @@ object TownMapModule : WagyumonModule {
         if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player), TownMapFlight.badgeLocks(player, config), editing))) {
             Messages.error(player.createCommandSourceStack(), "타운맵을 표시하려면 클라이언트도 업데이트하세요."); return 0
         }
-        if (image.isNotEmpty()) pending[player.uuid] = Transfer(token)
+        if (image.isNotEmpty()) pending[player.uuid] = Transfer(token, image)
         return 1
     }
+    private fun updateSatellite(server: MinecraftServer) {
+        val scan = satellite ?: return
+        if (rendering || server.tickCount < nextScan || (scan.idle && server.playerList.playerCount == 0)) return
+        if (regionRevision != RegionModule.revision) return
+        val level = server.allLevels.firstOrNull { it.dimension().location().toString() == config.dimension } ?: return
+        if (!scan.step(level)) {
+            if (scan.sweepComplete && scan.idle) nextScan = server.tickCount + 100
+            return
+        }
+        rendering = true
+        java.util.concurrent.CompletableFuture.supplyAsync {
+            val png = scan.render()
+            val temp = runCatching { scan.stageCache() }
+                .onFailure { Wagyumon.LOGGER.warn("위성 지도 캐시 저장 실패", it) }.getOrNull()
+            png to temp
+        }.whenComplete { result, error ->
+            server.execute {
+                val temp = result?.second
+                if (temp != null) runCatching {
+                    if (satellite === scan) scan.commitCache(temp)
+                }.also { runCatching { Files.deleteIfExists(temp) } }
+                    .onFailure { Wagyumon.LOGGER.warn("위성 지도 캐시 교체 실패", it) }
+                if (satellite !== scan) return@execute
+                rendering = false
+                nextScan = server.tickCount + if (scan.idle) 100 else 1
+                if (error != null) {
+                    Wagyumon.LOGGER.warn("위성 지도 합성 실패", error)
+                    return@execute
+                }
+                // Existing transfers keep their own snapshot until the last packet.
+                image = result.first
+                hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image))
+            }
+        }
+    }
+
     override fun onServerTick(server: MinecraftServer) {
+        updateSatellite(server)
         // At most four 16 KiB chunks per tick, rotating recipients to avoid starving later players.
         pending.keys.take(4).forEach { uuid ->
             val transfer = pending.remove(uuid) ?: return@forEach
             val player = server.playerList.getPlayer(uuid) ?: return@forEach
-            val end = minOf(transfer.offset + MAP_CHUNK, image.size)
+            val bytes = transfer.bytes
+            val end = minOf(transfer.offset + MAP_CHUNK, bytes.size)
             if (end <= transfer.offset) return@forEach
-            if (WagyumonNetwork.send(player, TownMapChunk(transfer.token, transfer.offset, image.copyOfRange(transfer.offset, end))) && end < image.size) {
+            if (WagyumonNetwork.send(player, TownMapChunk(transfer.token, transfer.offset, bytes.copyOfRange(transfer.offset, end))) && end < bytes.size) {
                 transfer.offset = end; pending[uuid] = transfer
             }
         }
     }
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
+        fun mode(name: String, enabled: Boolean) = Commands.literal(name).requires { it.hasPermission(2) }.executes {
+            if (reload(enabled)) {
+                Messages.success(it.source, if (enabled) "위성 지도 사용 중. 지형 수집 후 지도를 다시 열어 주세요." else "일반 지도로 전환했습니다.")
+                1
+            } else { Messages.error(it.source, "지도 전환 실패. 서버 로그를 확인하세요."); 0 }
+        }
         root.then(Commands.literal("townmap").executes { open(it.source.playerOrException) }
+            .then(mode("satellite", true))
+            .then(mode("normal", false))
             .then(Commands.literal("edit").requires { it.hasPermission(2) }.executes {
                 open(it.source.playerOrException, force = true, editing = true)
             })

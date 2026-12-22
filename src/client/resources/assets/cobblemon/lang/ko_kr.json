@@ -1,4 +1,10 @@
 {
+  "cobblemon.battle.weather.wagyuheat.start": "뜨거운 열기가 퍼졌다! 물·얼음 타입 기술의 위력이 절반으로 줄었다!",
+  "cobblemon.battle.weather.wagyuheat.end": "열기가 가라앉았다!",
+  "cobblemon.battle.weather.wagyuash.start": "화산재가 날리기 시작했다!",
+  "cobblemon.battle.weather.wagyuash.upkeep": "화산재가 계속해서 날린다!",
+  "cobblemon.battle.weather.wagyuash.end": "화산재가 걷혔다!",
+  "cobblemon.battle.damage.wagyuash": "%1$s이(가) 화산재로 피해를 입었다!",
   "cobblemon.move.blazingtorque": "번액셀",
   "cobblemon.move.combattorque": "파이트액셀",
   "cobblemon.move.hiddenpowerbug": "잠재파워 (벌레)",

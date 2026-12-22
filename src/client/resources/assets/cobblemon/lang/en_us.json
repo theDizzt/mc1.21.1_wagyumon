@@ -1,4 +1,10 @@
 {
+  "cobblemon.battle.weather.wagyuheat.start": "Volcanic heat halved the power of Water- and Ice-type moves!",
+  "cobblemon.battle.weather.wagyuheat.end": "The heat subsided.",
+  "cobblemon.battle.weather.wagyuash.start": "Volcanic ash began to fall!",
+  "cobblemon.battle.weather.wagyuash.upkeep": "Ash continues to fall.",
+  "cobblemon.battle.weather.wagyuash.end": "The ash cleared.",
+  "cobblemon.battle.damage.wagyuash": "%1$s was hurt by volcanic ash!",
   "cobblemon.move.blazingtorque": "Blazing Torque",
   "cobblemon.move.combattorque": "Combat Torque",
   "cobblemon.move.hiddenpowerbug": "Hidden Power Bug",

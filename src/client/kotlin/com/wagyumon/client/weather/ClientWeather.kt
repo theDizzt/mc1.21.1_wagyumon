@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.core.particles.DustParticleOptions
+import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.util.Mth
 import net.minecraft.world.level.biome.Biome
 import net.minecraft.world.level.levelgen.Heightmap
@@ -33,6 +34,7 @@ object ClientWeather {
     private var oBlend = 0f
 
     fun register() {
+        BattleWeatherHud.register()
         WagyumonClientNetwork.receive(RegionWeatherPayload.TYPE) { payload, _ -> target = WeatherType.byId(payload.weather) }
         ClientTickEvents.END_CLIENT_TICK.register(::tick)
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> target = null; shown = null; blend = 0f; oBlend = 0f }
@@ -47,7 +49,12 @@ object ClientWeather {
         } else if (shown != null) {
             blend = min(1f, blend + STEP)
         }
-        if (shown == WeatherType.SANDSTORM && blend > 0.05f) sandParticles(client)
+        if (blend > 0.05f) when (shown) {
+            WeatherType.SANDSTORM -> sandParticles(client)
+            WeatherType.HEAT -> volcanicParticles(client, false)
+            WeatherType.ASH -> volcanicParticles(client, true)
+            else -> Unit
+        }
     }
 
     private fun amount(partialTick: Float) = if (shown == null) 0f else Mth.lerp(partialTick, oBlend, blend)
@@ -81,15 +88,48 @@ object ClientWeather {
 
     /** 안개/모래바람 세기 0..1. */
     @JvmStatic
-    fun fogStrength(partialTick: Float): Float =
-        if (shown == WeatherType.FOG || shown == WeatherType.SANDSTORM) amount(partialTick) else 0f
+    fun fogStrength(partialTick: Float): Float = when (shown) {
+        WeatherType.FOG, WeatherType.SANDSTORM, WeatherType.ASH -> amount(partialTick)
+        WeatherType.HEAT -> amount(partialTick) * 0.55f
+        else -> 0f
+    }
 
     /** 시야 끝 거리 (블록). */
     @JvmStatic
-    fun fogEnd(): Float = if (shown == WeatherType.SANDSTORM) 14f else 22f
+    fun fogEnd(): Float = when (shown) {
+        WeatherType.SANDSTORM -> 14f
+        WeatherType.ASH -> 36f
+        WeatherType.HEAT -> 58f
+        else -> 22f
+    }
 
     @JvmStatic
-    fun fogColor(): FloatArray = if (shown == WeatherType.SANDSTORM) floatArrayOf(0.80f, 0.66f, 0.44f) else floatArrayOf(0.74f, 0.76f, 0.80f)
+    fun fogColor(): FloatArray = when (shown) {
+        WeatherType.SANDSTORM -> floatArrayOf(0.80f, 0.66f, 0.44f)
+        WeatherType.HEAT -> floatArrayOf(1.0f, 0.47f, 0.18f)
+        WeatherType.ASH -> floatArrayOf(0.42f, 0.39f, 0.40f)
+        else -> floatArrayOf(0.74f, 0.76f, 0.80f)
+    }
+
+    private fun volcanicParticles(client: Minecraft, ash: Boolean) {
+        val player = client.player ?: return
+        val level = client.level ?: return
+        val random = level.random
+        repeat(((if (ash) 14 else 4) * blend).toInt()) {
+            val x = player.x + (random.nextDouble() - 0.5) * 22
+            val z = player.z + (random.nextDouble() - 0.5) * 22
+            if (ash) {
+                val y = player.eyeY + random.nextDouble() * 7 - 1
+                if (level.getHeight(Heightmap.Types.MOTION_BLOCKING, floor(x).toInt(), floor(z).toInt()) > y) return@repeat
+                val flake = if (random.nextInt(4) == 0) ParticleTypes.WHITE_ASH else ParticleTypes.ASH
+                level.addParticle(flake, x, y, z, 0.06, -0.045, 0.015)
+            } else {
+                val y = player.y + random.nextDouble() * 3 - 0.5
+                val ember = if (random.nextInt(4) == 0) ParticleTypes.SMALL_FLAME else ParticleTypes.SMOKE
+                level.addParticle(ember, x, y, z, 0.004, 0.045 + random.nextDouble() * 0.04, 0.0)
+            }
+        }
+    }
 
     private fun sandParticles(client: Minecraft) {
         val player = client.player ?: return

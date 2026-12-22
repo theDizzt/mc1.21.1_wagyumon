@@ -15,6 +15,11 @@ import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
+import net.minecraft.world.entity.EntityType
+import net.minecraft.world.entity.LightningBolt
+import net.minecraft.world.level.levelgen.Heightmap
 import java.nio.file.Files
 import java.util.UUID
 import kotlin.random.Random
@@ -39,6 +44,7 @@ object RegionWeatherModule : WagyumonModule {
     @Volatile private var current: Map<String, WeatherType> = emptyMap()
     private val nextChange = mutableMapOf<String, Int>()
     private val sent = mutableMapOf<UUID, String>()
+    private val nextFlash = mutableMapOf<String, Int>()
 
     val path get() = ConfigManager.configDir.resolve("region_weather.json")
 
@@ -59,6 +65,7 @@ object RegionWeatherModule : WagyumonModule {
             openingWeather[event.battle] = weather
         }
         WagyumonNetwork.s2c(RegionWeatherPayload.TYPE, RegionWeatherPayload.CODEC)
+        WagyumonNetwork.s2c(BattleWeatherPayload.TYPE, BattleWeatherPayload.CODEC)
     }
 
     override fun onServerStarted(server: MinecraftServer) { reload(server) }
@@ -76,6 +83,8 @@ object RegionWeatherModule : WagyumonModule {
         snapshot = Snapshot(false, emptyMap())
         current = emptyMap()
         openingWeather.clear()
+        nextFlash.clear()
+        BattleWeatherSync.clear()
         nextChange.clear()
         sent.clear()
     }
@@ -98,6 +107,7 @@ object RegionWeatherModule : WagyumonModule {
         }
         val rules = parsed.rules.associateBy { it.regionId }
         snapshot = Snapshot(parsed.enabled, rules)
+        nextFlash.clear()
         nextChange.clear()
         current = rules.mapValues { (_, rule) -> roll(rule, server.tickCount) }
         val unknown = rules.keys - RegionModule.definitions().map { it.id }.toSet()
@@ -125,7 +135,47 @@ object RegionWeatherModule : WagyumonModule {
                 current = next
             }
         }
-        if (now % 10 == 0) server.playerList.players.forEach(::sync)
+        if (now % 10 == 0) {
+            server.playerList.players.forEach(::sync)
+            if (snapshot.enabled && WeatherType.THUNDER in current.values) thunderstorms(server, now)
+        }
+        BattleWeatherSync.flush(server)
+    }
+
+    /** One strike per occupied storm region. Only the clients simulate the bolt:
+     * no fire, entity damage, lightning-rod updates or chunk generation. */
+    private fun thunderstorms(server: MinecraftServer, now: Int) {
+        val storms = server.playerList.players.groupBy { player ->
+            RegionModule.current(player).firstOrNull { it.id in current }?.id
+        }
+        nextFlash.keys.removeAll { it !in storms || current[it] != WeatherType.THUNDER }
+        for ((id, players) in storms) {
+            if (id == null || current[id] != WeatherType.THUNDER) continue
+            if (now < nextFlash.getOrPut(id) { now + Random.nextInt(60, 141) }) continue
+            val center = players.random()
+            val level = center.serverLevel()
+            nextFlash[id] = now + 40
+            for (attempt in 1..16) {
+                val dx = Random.nextInt(-48, 49)
+                val dz = Random.nextInt(-48, 49)
+                if (dx * dx + dz * dz !in 144..2304) continue
+                val x = center.blockX + dx
+                val z = center.blockZ + dz
+                val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: continue
+                val y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x and 15, z and 15) + 1
+                if (y <= level.minBuildHeight) continue
+                val hit = RegionModule.firstAt(level.dimension().location().toString(), x.toDouble(), y.toDouble(), z.toDouble()) {
+                    it.id.takeIf { key -> key in current }
+                }
+                if (hit != id) continue
+                val bolt = LightningBolt(EntityType.LIGHTNING_BOLT, level)
+                val packet = ClientboundAddEntityPacket(bolt, 0, BlockPos(x, y, z))
+                players.filter { it.serverLevel() === level && it.distanceToSqr(x.toDouble(), y.toDouble(), z.toDouble()) <= 128.0 * 128 }
+                    .forEach { it.connection.send(packet) }
+                nextFlash[id] = now + Random.nextInt(240, 501)
+                break
+            }
+        }
     }
 
     /** 플레이어가 있는 영역의 날씨 (설정이 있는 영역 중 우선순위가 가장 높은 것). */

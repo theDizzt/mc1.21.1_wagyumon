@@ -512,7 +512,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                 button(labels[timeChoice], 65) { timeChoice = (timeChoice + 1) % labels.size; rebuildWidgets() }
                 addRenderableWidget(EditBox(font, left, 112, 260, 18, Component.literal("날씨 ID, 쉼표 구분 / 빈칸은 제한 없음")).apply {
                     setMaxLength(128); value = weatherText; setResponder { weatherText = it }
-                    setTooltip(Tooltip.create(Component.literal("clear,rain,thunder,snow,sandstorm,fog · 빈칸: 제한 없음")))
+                    setTooltip(Tooltip.create(Component.literal("clear,rain,thunder,snow,sandstorm,fog,heat,ash · 빈칸: 제한 없음")))
                 })
             }
             addRenderableWidget(Button.builder(Component.literal("저장")) {
@@ -548,7 +548,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             } else {
                 g.drawString(font, font.plainSubstrByWidth("기존 시간대: ${state["time"].asString}", 260), left, 42, LightTheme.TEXT, false)
                 g.drawString(font, "날씨 ID (쉼표 구분 / 빈칸: 제한 없음)", left, 96, LightTheme.TEXT, false)
-                g.drawString(font, "clear,rain,thunder,snow,sandstorm,fog", left, 140, LightTheme.TEXT_DIM, false)
+                g.drawString(font, "clear,rain,thunder,snow,sandstorm,fog,heat,ash", left, 140, LightTheme.TEXT_DIM, false)
                 g.drawString(font, "다른 조건·제외 조건은 그대로 유지됩니다.", left, 161, LightTheme.TEXT_DIM, false)
             }
             g.drawString(font, font.plainSubstrByWidth(error, 260), left, height - 42, LightTheme.BAD, false)

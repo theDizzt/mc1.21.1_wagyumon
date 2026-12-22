@@ -12,5 +12,9 @@ class WeatherBattleTest {
         assertEquals("raindance", WeatherType.THUNDER.battleWeather())
         assertEquals("sandstorm", WeatherType.SANDSTORM.battleWeather())
         assertEquals("snow", WeatherType.SNOW.battleWeather())
+        assertEquals("wagyuheat", WeatherType.byId("heat")?.battleWeather())
+        assertEquals("wagyuash", WeatherType.byId("ash")?.battleWeather())
+        assertFalse(WeatherType.HEAT.raining)
+        assertFalse(WeatherType.ASH.raining)
     }
 }

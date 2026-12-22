@@ -2,5 +2,10 @@
   "schemaVersion": 1,
   "enabled": true,
   "cycleMinutes": 20,
-  "regions": {}
+  "regions": {
+    "zone35": { "fixed": "thunder" },
+    "zone37": { "fixed": "ash" },
+    "zone38": { "fixed": "heat" },
+    "zone49": { "fixed": "heat" }
+  }
 }

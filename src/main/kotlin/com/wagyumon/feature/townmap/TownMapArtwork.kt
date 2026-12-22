@@ -134,6 +134,25 @@ object TownMapArtwork {
         closePath()
     }
 
+    /** Zero outside registered footprints, one on land, two on water. No antialiasing at boundaries. */
+    internal fun coverage(map: TownMapConfig, regions: List<RegionDefinition>, w: Int, h: Int): IntArray {
+        val mask = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+        val g = mask.createGraphics()
+        try {
+            drawn(map, regions).sortedBy { it.priority }.forEach { region ->
+                val water = when (kind(region)) {
+                    MapKind.SEA, MapKind.HARBOR, MapKind.BEACH, MapKind.ISLAND -> true
+                    else -> false
+                }
+                g.color = Color(if (water) 2 else 1)
+                region.shapes.forEach { g.fill(path(map, corners(it), w.toDouble(), h.toDouble())) }
+            }
+        } finally { g.dispose() }
+        val pixels = (mask.raster.dataBuffer as java.awt.image.DataBufferInt).data
+        for (i in pixels.indices) pixels[i] = pixels[i] and 0xFF
+        return pixels
+    }
+
     /** map.png given: the admin's art is the land, only region outlines are drawn on top. */
     private fun overlay(map: TownMapConfig, regions: List<RegionDefinition>, background: ByteArray): BufferedImage {
         val canvas = ImageIO.read(ByteArrayInputStream(background)) ?: error("지도 PNG를 읽을 수 없습니다.")
