@@ -57,6 +57,15 @@ data class RegionDefinition(
         abs(twiceArea) / 2
     }
 
+    fun isCenter() = properties.get("facility")?.takeIf { it.isJsonPrimitive }?.asString == "pokemon_center"
+
+    /** A center may land just outside the building without extending its music or visit zone. */
+    fun acceptsLanding(x: Double, y: Double, z: Double, bounds: AABB): Boolean =
+        contains(dimension, x, y, z, bounds) || (isCenter() && shapes.any { shape ->
+            shape.type == "cuboid" && y in (shape.min[1] - 4)..(shape.max[1] + 4) &&
+                x in (shape.min[0] - 12)..(shape.max[0] + 12) && z in (shape.min[2] - 12)..(shape.max[2] + 12)
+        })
+
     fun contains(dimension: String, x: Double, y: Double, z: Double, bounds: AABB): Boolean =
         this.dimension == dimension && shapes.any { it.contains(x, y, z, bounds) }
 }
@@ -64,7 +73,7 @@ data class RegionDefinition(
 /** Coordinates are the player's feet, in this region's dimension. Omission disables flight. */
 data class FlyDestination(val enabled: Boolean = false, val x: Double = 0.0, val y: Double = 64.0,
     val z: Double = 0.0, val yaw: Float = 0f, val pitch: Float = 0f,
-    val requiredBadges: List<String> = emptyList(), val name: String = "") {
+    val requiredBadges: List<String> = emptyList(), val name: String = "", val floorOnly: Boolean = false) {
     fun validate() {
         require(listOf(x, y, z).all { it.isFinite() } && x in -29999984.0..29999984.0 && z in -29999984.0..29999984.0) { "공중날기 좌표가 올바르지 않습니다." }
         require(y in -2048.0..2048.0 && yaw.isFinite() && pitch.isFinite() && pitch in -90f..90f) { "공중날기 높이 또는 방향이 올바르지 않습니다." }

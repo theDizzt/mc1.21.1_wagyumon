@@ -92,7 +92,12 @@ object TownMapFlight {
             val pos = BlockPos.containing(destination.x, destination.y, destination.z)
             val box = player.boundingBox.move(destination.x - player.x, destination.y - player.y, destination.z - player.z)
             require(!level.isOutsideBuildHeight(pos) && !level.isOutsideBuildHeight(pos.above()) && level.worldBorder.isWithinBounds(box)) { "도착 위치가 월드 범위를 벗어났습니다." }
-            require(region.contains(region.dimension, destination.x, destination.y, destination.z, box)) { "도착 위치가 영역 밖입니다." }
+            if (region.isCenter() || region.properties.has("flightPad")) {
+                for (at in RegionModule.regionsAt(region.dimension, destination.x, destination.y, destination.z)) {
+                    com.wagyumon.feature.quest.QuestModule.regionLock(player, at.id)?.let { throw IllegalArgumentException(it) }
+                }
+            }
+            require(region.acceptsLanding(destination.x, destination.y, destination.z, box)) { "도착 위치가 영역 밖입니다." }
             level.getChunk(pos.x shr 4, pos.z shr 4)
             require(level.noCollision(player, box) && level.getFluidState(pos).isEmpty && level.getFluidState(pos.above()).isEmpty &&
                 level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP)) { "도착 위치에 안전하게 설 공간이 없습니다. 관리자에게 문의하세요." }

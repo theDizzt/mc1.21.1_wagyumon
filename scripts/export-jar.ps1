@@ -267,6 +267,16 @@ Write-Host ''
 
 # ---------------------------------------------------------------- 3. install
 Write-Phase 3 'Installing into mods folders'
+. (Join-Path $PSScriptRoot 'resolve-export-paths.ps1')
+try {
+    if (!(Resolve-ExportDestinations -ConfigPath $ConfigPath -ProjectRoot $root)) {
+        Write-Host "       $OK 빌드 성공 · 설치 생략 · dist\$jarName" -ForegroundColor Green
+        exit 0
+    }
+} catch {
+    Write-Host "       Installation configuration error: $_" -ForegroundColor Red
+    exit 2
+}
 $ErrorActionPreference = 'Continue'   # PS 5.1: child stderr via 2>&1 must not abort this script
 # Output is rendered as it arrives, so the "waiting for Minecraft/server to close" notice shows live.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-exported-jar.ps1') -ConfigPath $ConfigPath -WaitForUnlock 2>&1 | ForEach-Object {
@@ -287,6 +297,7 @@ $ErrorActionPreference = 'Continue'   # PS 5.1: child stderr via 2>&1 must not a
 $installCode = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($installCode -ne 0) { exit 2 }
+Write-Host "       Restart the server and client to load the new version."
 
 Write-Host ''
 Write-Host ('=' * 68) -ForegroundColor DarkYellow

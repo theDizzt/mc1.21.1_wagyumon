@@ -198,6 +198,10 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
         if (waiting) return
         val request = BlockFormSubmit(form.kind, form.dimension, form.x, form.y, form.z, LinkedHashMap(values), action)
         if (WagyumonClientNetwork.send(BlockFormSubmitPayload(BlockForms.gson.toJson(request)))) {
+            if (form.kind == "center" && action == "preview") {
+                minecraft?.setScreen(null)
+                return
+            }
             waiting = true; waitTicks = 0; rebuildWidgets()
         }
     }

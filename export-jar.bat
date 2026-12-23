@@ -21,7 +21,6 @@ if errorlevel 1 goto :buildFailed
 
 set "RESULT=0"
 echo   Java 21: "%JAVA_HOME%"
-echo   Restart the server and client to load the new version.
 goto :finish
 
 :noJava

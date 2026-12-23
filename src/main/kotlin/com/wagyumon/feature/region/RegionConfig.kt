@@ -51,7 +51,7 @@ data class RegionConfig(
             region.shapes.forEach(RegionShape::validate)
             region.fly?.let { fly ->
                 fly.validate()
-                if (fly.enabled) require(region.contains(region.dimension, fly.x, fly.y, fly.z,
+                if (fly.enabled) require(region.acceptsLanding(fly.x, fly.y, fly.z,
                     AABB(fly.x, fly.y, fly.z, fly.x, fly.y, fly.z))) { "공중날기 좌표가 영역 밖입니다: ${region.id}" }
             }
         }

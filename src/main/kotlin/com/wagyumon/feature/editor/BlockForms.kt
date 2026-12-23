@@ -308,6 +308,8 @@ object BlockForms {
     private fun submit(player: ServerPlayer, json: String) {
         if (!admin(player)) return
         val request = runCatching { gson.fromJson(json, BlockFormSubmit::class.java) }.getOrNull() ?: return
+        if (request.kind == "flightPad") { com.wagyumon.feature.townmap.FlightSpotBlocks.submit(player, request); return }
+        if (request.kind == "center") { com.wagyumon.feature.region.CenterRegistration.submit(player, request); return }
         if (request.kind == "region" || request.kind == "townmap") { MapForms.submit(player, request); return }
         val level = player.serverLevel()
         if (request.dimension != level.dimension().location().toString()) return

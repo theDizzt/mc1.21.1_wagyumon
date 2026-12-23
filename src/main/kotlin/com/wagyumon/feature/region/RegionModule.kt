@@ -53,10 +53,11 @@ object RegionModule : WagyumonModule {
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
-    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); lookupActive = false; revision++ }
+    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); CenterRegistration.clear(); lookupActive = false; revision++ }
 
     /** Also called after the module is disabled so existing client music is released. */
     override fun onDisabled() {
+        CenterRegistration.clear()
         RegionEditor.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
             ServerAudioLibrary.catalog(player, emptyList(), "reset")
@@ -102,6 +103,7 @@ object RegionModule : WagyumonModule {
     }
 
     override fun onServerTick(server: MinecraftServer) {
+        CenterRegistration.tick(server)
         if (server.tickCount % config.checkIntervalTicks == 0) server.playerList.players.forEach { update(it) }
     }
 
@@ -109,7 +111,7 @@ object RegionModule : WagyumonModule {
         update(player, force = true)
         syncBattleMusic(player)
     }
-    override fun onPlayerLeave(player: ServerPlayer) { leave(player); RegionEditor.leave(player.uuid) }
+    override fun onPlayerLeave(player: ServerPlayer) { leave(player); RegionEditor.leave(player.uuid); CenterRegistration.leave(player.uuid) }
 
     private fun sendCatalog(player: ServerPlayer, action: String) {
         val options = ServerAudioLibrary.preload
@@ -227,6 +229,9 @@ object RegionModule : WagyumonModule {
     }
 
     override fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {
+        root.then(Commands.literal("center").requires(Permissions::isAdmin)
+            .executes { CenterRegistration.open(it.source.playerOrException, false) }
+            .then(Commands.literal("create").executes { CenterRegistration.open(it.source.playerOrException, true) }))
         root.then(Commands.literal("region")
             .then(RegionEditor.commands())
             .then(Commands.literal("gui").requires(Permissions::isAdmin)

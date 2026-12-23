@@ -9,11 +9,11 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import java.util.UUID
 
-data class FlightMonument(val x: Double, val y: Double, val z: Double, val name: String)
+data class FlightMonument(val x: Double, val y: Double, val z: Double, val name: String, val floorOnly: Boolean)
 data class FlightMarkers(val dimension: String, val spots: List<FlightMonument>) : CustomPacketPayload {
     override fun type() = TYPE
     companion object {
-        val TYPE = WagyumonNetwork.type<FlightMarkers>("flight_monuments")
+        val TYPE = WagyumonNetwork.type<FlightMarkers>("flight_monuments_v2")
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, FlightMarkers> {
             override fun encode(buf: RegistryFriendlyByteBuf, value: FlightMarkers) {
                 buf.writeUtf(value.dimension)
@@ -21,6 +21,7 @@ data class FlightMarkers(val dimension: String, val spots: List<FlightMonument>)
                 for (spot in value.spots) {
                     buf.writeDouble(spot.x).writeDouble(spot.y).writeDouble(spot.z)
                     buf.writeUtf(spot.name, 256)
+                    buf.writeBoolean(spot.floorOnly)
                 }
             }
             override fun decode(buf: RegistryFriendlyByteBuf): FlightMarkers {
@@ -28,7 +29,7 @@ data class FlightMarkers(val dimension: String, val spots: List<FlightMonument>)
                 val count = buf.readVarInt()
                 require(count in 0..256)
                 return FlightMarkers(dimension, List(count) {
-                    FlightMonument(buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readUtf(256))
+                    FlightMonument(buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readUtf(256), buf.readBoolean())
                 })
             }
         }
@@ -59,7 +60,7 @@ internal object FlightMonuments {
             revision = RegionModule.revision
             spots = RegionModule.definitions().filter { it.fly?.enabled == true }.groupBy({ it.dimension }) { region ->
                 val fly = requireNotNull(region.fly)
-                FlightMonument(fly.x, fly.y, fly.z, fly.name.trim().ifBlank { region.name.ifBlank { region.id } }.take(256))
+                FlightMonument(fly.x, fly.y, fly.z, fly.name.trim().ifBlank { region.name.ifBlank { region.id } }.take(256), fly.floorOnly)
             }
         }
         for (player in server.playerList.players) {

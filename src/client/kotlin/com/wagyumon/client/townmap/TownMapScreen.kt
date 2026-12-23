@@ -533,6 +533,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 val (x, y) = pinPoint(place)
                 if (!onMap(x, y)) continue
                 drawPin(g, x, y, flyReason(place).isEmpty(), index == selected)
+                if (place.center) {
+                    DexDraw.disc(g, x, y - 10, 4, 0xFFC13959.toInt())
+                    g.fill(x - 3, y - 11, x + 4, y - 9, -1)
+                    g.fill(x - 1, y - 13, x + 1, y - 6, -1)
+                }
                 if (hitPin(x, y, mouseX.toDouble(), mouseY.toDouble())) hover = describe(place)
             }
         }

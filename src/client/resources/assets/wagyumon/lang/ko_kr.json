@@ -25,6 +25,8 @@
   "block.wagyumon.station_entrance_sign": "역 입구 역명판",
   "block.wagyumon.station_sign": "역명판",
   "block.wagyumon.turnstile": "개찰구",
+  "block.wagyumon.flight_marker": "공중날기 스팟 (조형물)",
+  "block.wagyumon.flight_floor": "공중날기 스팟 (바닥)",
   "block.wagyumon.soft_mud": "푹신한 진흙",
   "block.wagyumon.shallow_puddle": "얕은 물웅덩이",
   "block.wagyumon.fountain_nozzle": "분수대 노즐",

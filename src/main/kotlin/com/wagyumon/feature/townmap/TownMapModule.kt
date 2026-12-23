@@ -158,12 +158,13 @@ object TownMapModule : WagyumonModule {
     private fun withRegionPlaces(map: TownMapConfig): TownMapConfig {
         val listed = map.places.map { it.region }.toSet()
         val candidates = RegionModule.allRegions().filter { region ->
-            region.id !in listed && region.dimension == map.dimension && region.announce &&
+            region.id !in listed && region.dimension == map.dimension &&
+                (region.announce || region.fly?.let { it.enabled && it.name.isNotBlank() } == true) &&
                 region.properties.get("placeholder")?.takeIf { it.isJsonPrimitive }?.asBoolean != true &&
                 region.id.matches(Regex("[a-z0-9_./-]{1,64}")) && region.shapes.isNotEmpty()
         }
         val nameCount = candidates.groupingBy { it.name }.eachCount()
-        val added = candidates.mapNotNull { region ->
+        val added = candidates.sortedByDescending { it.fly?.let { f -> f.enabled && f.name.isNotBlank() } == true }.mapNotNull { region ->
             var minX = Double.MAX_VALUE; var maxX = -Double.MAX_VALUE; var minZ = Double.MAX_VALUE; var maxZ = -Double.MAX_VALUE
             region.shapes.forEach { shape ->
                 val xs = if (shape.type == "cuboid") listOf(shape.min[0], shape.max[0]) else shape.points.map { it[0] }
@@ -176,7 +177,8 @@ object TownMapModule : WagyumonModule {
             val label = region.name.ifBlank { region.id }.let { name ->
                 if ((nameCount[region.name] ?: 0) > 1 && region.description.isNotBlank()) "$name · ${region.description}" else name
             }.take(80)
-            MapPlace(region.id, label, x, y)
+            val spot = region.fly?.takeIf { it.enabled && it.name.isNotBlank() }
+            MapPlace(region.id, spot?.name?.trim() ?: label, x, y)
         }
         return map.copy(places = (map.places + added).take(256))
     }
@@ -195,7 +197,7 @@ object TownMapModule : WagyumonModule {
             val facilities = region?.properties?.get("mapFacilities")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?.asString.orEmpty().trim().take(96)
             place.copy(kind = kind.id, color = color, flightPin = pin, facilities = facilities,
-                flightName = region?.fly?.name.orEmpty().trim())
+                flightName = region?.fly?.name.orEmpty().trim(), center = region?.isCenter() == true)
         })
     }
 
@@ -296,6 +298,7 @@ object TownMapModule : WagyumonModule {
 
     override fun onServerTick(server: MinecraftServer) {
         FlightMonuments.tick(server)
+        if (server.tickCount % 20 == 0 && regionRevision != RegionModule.revision) reload()
         updateSatellite(server)
         // At most four 16 KiB chunks per tick, rotating recipients to avoid starving later players.
         pending.keys.take(4).forEach { uuid ->

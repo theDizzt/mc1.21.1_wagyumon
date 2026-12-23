@@ -53,6 +53,10 @@ internal object FlightMonumentRenderer {
                     0f, .05f, .73f, if (i % 2 == 0) .20f else .47f, .025f, .09f)
                 pose.popPose()
             }
+            if (spot.floorOnly) {
+                pose.popPose()
+                continue
+            }
             // Winged crystal above head height. Keep the wings facing the viewer.
             pose.translate(0f, 2.65f, 0f)
             pose.mulPose(Axis.YP.rotationDegrees(-camera.yRot))
