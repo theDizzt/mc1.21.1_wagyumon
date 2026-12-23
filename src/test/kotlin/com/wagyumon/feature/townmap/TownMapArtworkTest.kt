@@ -10,6 +10,40 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 
 class TownMapArtworkTest {
+    @Test
+    fun facilityCoordinatesAreOptionalAndBounded() {
+        assertTrue(MapFacility.parse(" 상점 ") == MapFacility("상점"))
+        assertTrue(MapFacility.parse("포켓몬센터@120:-350") == MapFacility("포켓몬센터", 120, -350))
+        assertTrue(MapFacility.parse("상점@0:0") == MapFacility("상점", 0, 0))
+        for (raw in listOf("상점@동쪽", "항구@1:", "항구@30000001:0", "역@0:999999999999")) {
+            assertTrue(MapFacility.parse(raw) == MapFacility(raw))
+        }
+    }
+
+    @Test fun weatherUsesUpperFloorThenExplicitPriority() {
+        val map = TownMapConfig(minX = 0.0, minZ = 0.0, maxX = 256.0, maxZ = 192.0)
+        val lower = RegionDefinition(id = "cave", shapes = listOf(
+            RegionShape(min = listOf(20.0, 0.0, 20.0), max = listOf(120.0, 64.0, 120.0))))
+        val upper = RegionDefinition(id = "surface", shapes = listOf(
+            RegionShape(min = listOf(50.0, 64.0, 50.0), max = listOf(120.0, 210.0, 120.0))))
+        val rules = mapOf("cave" to 6, "surface" to 7)
+        fun draw(priority: Int) = TownMapArtwork.weatherMask(map, listOf(upper, lower.copy(priority = priority)), rules)
+        val pixels = draw(0)
+        assertTrue(pixels[0].toInt() == 0)
+        assertTrue(pixels[30 * 256 + 30].toInt() == 6)
+        assertTrue(pixels[80 * 256 + 80].toInt() == 7)
+        assertTrue(draw(1)[80 * 256 + 80].toInt() == 6)
+        assertTrue(TownMapArtwork.weatherMask(map, listOf(upper), emptyMap()).all { it.toInt() == 0 })
+    }
+
+    @Test fun palettePreservesDepthAndLandContrast() {
+        fun color(sample: Int) = SatelliteArtwork.terrainColor(sample)
+        assertTrue(color(0x24040FF) > color(0x22E2EBA))
+        assertTrue(color(0x1000000) < color(0x1FFFFFF))
+        assertTrue(color(0x1000000) != 0)
+        assertTrue(color(0x100FF00) != 0x00FF00)
+    }
+
     @Test fun onlyWaterTouchingTheBoundaryExtendsIntoTheForest() {
         val w = 96
         val mask = IntArray(w * w)
@@ -25,14 +59,18 @@ class TownMapArtworkTest {
         for (x in 48..70) assertTrue(lake.getRGB(x, 48) == land.getRGB(x, 48))
         for (y in 28..67) surface[y * w + 47] = 0x2123456
         val bay = render()
-        assertTrue((bay.getRGB(47, 48) and 0xFFFFFF) == 0x123456)
-        for (x in 48..57) assertTrue((bay.getRGB(x, 48) and 0xFFFFFF) == 0x407FBA)
+        assertTrue((bay.getRGB(47, 48) and 0xFFFFFF) == SatelliteArtwork.terrainColor(0x2123456))
+        assertTrue(bay.getRGB(47, 48) == bay.getRGB(48, 48))
+        for (x in 48..57) {
+            val rgb = bay.getRGB(x, 48)
+            assertTrue((rgb and 255) > (rgb ushr 8 and 255))
+        }
         for (y in 28..67) {
             mask[y * w + 47] = 2
             surface[y * w + 47] = 0x1AABBCC
         }
         val port = render()
-        assertTrue((port.getRGB(47, 48) and 0xFFFFFF) == 0xAABBCC)
+        assertTrue((port.getRGB(47, 48) and 0xFFFFFF) == SatelliteArtwork.terrainColor(0x1AABBCC))
         assertTrue((port.getRGB(48, 48) and 0xFFFFFF) == 0x407FBA)
     }
 
@@ -41,7 +79,7 @@ class TownMapArtworkTest {
         val surface = intArrayOf(0, 0, 0x1AABBCC, 0x2123456)
         val image = ImageIO.read(SatelliteArtwork.compose(4, 1, mask, surface).inputStream())
         val colors = (0..3).map { image.getRGB(it, 0) and 0xFFFFFF }
-        org.junit.jupiter.api.Assertions.assertEquals(listOf(0xCBD3D9, 0xCBD3D9, 0xAABBCC, 0x123456), colors)
+        org.junit.jupiter.api.Assertions.assertEquals(surface.map { SatelliteArtwork.terrainColor(it) }, colors)
     }
 
     @Test fun satelliteHidesCachedTerrainOutsideRegisteredShapes() {
@@ -58,10 +96,11 @@ class TownMapArtworkTest {
         val png = SatelliteArtwork.compose(256, 256, mask, surface)
         val result = ImageIO.read(png.inputStream())
         fun rgb(x: Int, y: Int) = result.getRGB(x, y) and 0xFFFFFF
-        assertTrue(rgb(100, 100) == 0xFF00FF)
-        assertTrue(rgb(160, 160) != 0xFF00FF)
+        val visible = SatelliteArtwork.terrainColor(0x1FF00FF)
+        assertTrue(rgb(100, 100) == visible)
+        assertTrue(rgb(160, 160) != visible)
         assertTrue(rgb(20, 20) == 0x407FBA)
-        assertTrue(rgb(78, 100) != 0x407FBA && rgb(78, 100) != 0xFF00FF)
+        assertTrue(rgb(78, 100) != 0x407FBA && rgb(78, 100) != visible)
         surface.indices.filter { mask[it] == 0 }.forEach { surface[it] = 0x20000FF }
         assertTrue(png.contentEquals(SatelliteArtwork.compose(256, 256, mask, surface)))
     }

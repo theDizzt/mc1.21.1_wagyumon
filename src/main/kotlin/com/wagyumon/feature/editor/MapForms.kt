@@ -76,7 +76,7 @@ object MapForms {
             fields += FormField("name", "이름", "text", region.name, maxLength = 256)
             fields += FormField("description", "설명", "text", region.description, maxLength = 512)
             fields += FormField("mapFacilities", "타운맵 주요 시설 (쉼표로 구분)", "text", prop("mapFacilities"),
-                hint = "예: 포켓몬센터, 상점, 체육관", maxLength = 96)
+                hint = "예: 포켓몬센터@120:-350, 상점, 체육관", maxLength = 96)
             fields += FormField("priority", "우선순위 (겹치면 큰 쪽 적용)", "number", region.priority.toString())
             fields += FormField("titleColor", "진입 연출 색 (마을 칸 색에도 쓰임)", "text", region.titleColor, hint = "#RRGGBB, 비우면 기본", maxLength = 7)
             fields += FormField("announce", "진입 연출 표시", "toggle", region.announce.toString())
@@ -208,7 +208,11 @@ object MapForms {
                     fun setProp(key: String, value: String?) { if (value.isNullOrEmpty()) p.remove(key) else p.addProperty(key, value) }
                     v["mapFacilities"]?.let { raw ->
                         if (raw.length > 96 || raw.any { it.isISOControl() }) throw Invalid("주요 시설은 한 줄로 96자까지 입력하세요.")
-                        setProp("mapFacilities", raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
+                        val items = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                        val previous = p.get("mapFacilities")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().split(',').map { it.trim() }
+                        if (items.any { '@' in it && it !in previous && com.wagyumon.feature.townmap.MapFacility.parse(it).x == null })
+                            throw Invalid("시설 좌표를 이름@X:Z 형식으로 입력하세요. 예: 상점@120:-350")
+                        setProp("mapFacilities", items.joinToString(","))
                     }
                     setProp("mapType", text("mapType").takeIf { t -> MAP_TYPES.any { it[0] == t } } ?: throw Invalid("지도 종류를 확인하세요."))
                     setProp("mapWaterHalf", text("mapWaterHalf").takeIf { t -> WATER_HALF.any { it[0] == t } } ?: throw Invalid("바다 부분을 확인하세요."))

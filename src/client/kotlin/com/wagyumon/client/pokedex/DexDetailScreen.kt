@@ -810,19 +810,19 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     companion object {
         private val TABS = listOf("정보", "능력치", "기술", "진화", "특성", "서식지")
         /** 서식지 이름·칩 색 */
-        private val HABITAT = mapOf(
+        internal val HABITAT = mapOf(
             "land" to ("땅" to 0xFF7FB069.toInt()), "water" to ("물속" to 0xFF4F8FD8.toInt()),
             "surface" to ("수면" to 0xFF5FB6D9.toInt()), "seafloor" to ("해저" to 0xFF3D6FA8.toInt()),
             "lava" to ("용암" to 0xFFE0673A.toInt()), "air" to ("하늘" to 0xFF8FB8EA.toInt()),
         )
         /** 희귀도 이름·칩 색 */
-        private val RARITY = mapOf(
+        internal val RARITY = mapOf(
             "common" to ("흔함" to 0xFF8A9099.toInt()), "uncommon" to ("가끔" to 0xFF4CAF7A.toInt()),
             "rare" to ("드묾" to 0xFF4F7FD8.toInt()), "ultra-rare" to ("매우 드묾" to 0xFF9B5FD6.toInt()),
             "boss" to ("보스" to 0xFFD9573B.toInt()),
         )
         /** Cobblemon timeRange 이름 */
-        private val TIME = mapOf(
+        internal val TIME = mapOf(
             "day" to "낮", "night" to "밤", "morning" to "아침", "noon" to "한낮", "afternoon" to "오후",
             "evening" to "저녁", "dusk" to "해질녘", "dawn" to "새벽", "midnight" to "한밤", "twilight" to "황혼",
         )

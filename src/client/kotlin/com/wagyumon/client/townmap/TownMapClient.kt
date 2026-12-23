@@ -23,6 +23,10 @@ object TownMapClient {
     fun failed(payload: TownMapPayload) = info?.token == payload.token && error
 
     fun register() {
+        TownNavigation.register()
+        WagyumonClientNetwork.receive(TownWeatherPayload.TYPE) { packet, client ->
+            (client.screen as? TownMapScreen)?.weather?.receive(packet)
+        }
         WagyumonClientNetwork.receive(TownFlyResult.TYPE) { result, client -> (client.screen as? TownMapScreen)?.flightResult(result) }
         WagyumonClientNetwork.receive(TownMapPayload.TYPE) { payload, client ->
             info = payload; offset = 0; error = false

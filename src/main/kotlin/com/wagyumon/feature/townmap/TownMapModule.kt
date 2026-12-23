@@ -51,6 +51,7 @@ object TownMapModule : WagyumonModule {
 
     override fun onInitialize() {
         TownMapFlight.register()
+        TownWeatherLayer.register()
         Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("town_map"), object : Item(Item.Properties().stacksTo(1)) {
             override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
                 if (player is ServerPlayer) open(player)
@@ -75,6 +76,7 @@ object TownMapModule : WagyumonModule {
     override fun onServerStarted(server: MinecraftServer) { reload() }
     override fun onReload() { reload() }
     override fun onDisabled() {
+        TownWeatherLayer.clear()
         satellite = null
         rendering = false
         TownMapFlight.clear()
@@ -82,7 +84,12 @@ object TownMapModule : WagyumonModule {
         imageWidth = 0; imageHeight = 0; hash = ""
     }
     override fun onServerStopping(server: MinecraftServer) { onDisabled(); image = byteArrayOf(); config = TownMapConfig() }
-    override fun onPlayerLeave(player: ServerPlayer) { pending.remove(player.uuid); opened.remove(player.uuid); TownMapFlight.leave(player) }
+    override fun onPlayerLeave(player: ServerPlayer) {
+        pending.remove(player.uuid)
+        opened.remove(player.uuid)
+        TownMapFlight.leave(player)
+        TownWeatherLayer.leave(player.uuid)
+    }
 
     private fun reload(mode: Boolean? = null): Boolean = try {
         val directory = ConfigManager.configDir.resolve("townmap")
@@ -129,6 +136,7 @@ object TownMapModule : WagyumonModule {
         nextScan = 0
         source = written; config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
         regionRevision = RegionModule.revision
+        TownWeatherLayer.invalidate()
         pending.clear()
         TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
@@ -242,6 +250,7 @@ object TownMapModule : WagyumonModule {
         if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player), TownMapFlight.badgeLocks(player, config), editing))) {
             Messages.error(player.createCommandSourceStack(), "타운맵을 표시하려면 클라이언트도 업데이트하세요."); return 0
         }
+        TownWeatherLayer.open(player.uuid, token, config)
         if (image.isNotEmpty()) pending[player.uuid] = Transfer(token, image)
         return 1
     }

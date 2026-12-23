@@ -178,6 +178,9 @@ object RegionWeatherModule : WagyumonModule {
         }
     }
 
+    internal fun mapWeather(): Map<String, WeatherType> =
+        if (snapshot.enabled) current else emptyMap()
+
     /** 플레이어가 있는 영역의 날씨 (설정이 있는 영역 중 우선순위가 가장 높은 것). */
     fun weatherFor(player: ServerPlayer): Pair<String, WeatherType>? {
         if (!snapshot.enabled) return null

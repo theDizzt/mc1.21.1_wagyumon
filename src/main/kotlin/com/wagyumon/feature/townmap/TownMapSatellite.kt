@@ -233,23 +233,81 @@ private class SavedTerrain(val xs: IntArray, val zs: IntArray, val mask: IntArra
 }
 
 internal object SatelliteArtwork {
+    private const val OCEAN = 0x407FBA
+
+    private fun mix(a: Int, b: Int, ratio: Double): Int {
+        val t = ratio.coerceIn(0.0, 1.0)
+        fun channel(shift: Int): Int {
+            val from = a ushr shift and 255
+            val to = b ushr shift and 255
+            return (from + (to - from) * t).roundToInt() shl shift
+        }
+        return channel(16) or channel(8) or channel(0)
+    }
+
+    // The cache holds ungraded block colours. Apply the palette once at composition time.
+    internal fun terrainColor(sample: Int): Int {
+        if (sample == 0) return 0xCBD3D9
+        val r = sample ushr 16 and 255
+        val g = sample ushr 8 and 255
+        val b = sample and 255
+        if ((sample ushr 24) == 2) {
+            // Vanilla water's blue channel retains the depth shading from the sampler.
+            return mix(0x326AA8, 0x559DBF, (b - 171) / 84.0)
+        }
+        val light = (r * 54 + g * 183 + b * 19) shr 8
+        val toned = mix(sample, light * 0x010101, 0.14)
+        val balanced = mix(toned, 0xC4D9EB, 0.07 + 0.09 * (1.0 - light / 255.0))
+        return if (g > r && g > b) mix(balanced, 0x529967, 0.24) else balanced
+    }
+
+    private fun hash(x: Int, y: Int): Int {
+        val seed = x * 73856093 xor (y * 19349663)
+        val value = (seed xor (seed ushr 13)) * 1274126177
+        return value xor (value ushr 16)
+    }
+
+    // Stagger the treetops and vary their size and light without changing them on each redraw.
+    private fun forest(x: Int, y: Int): Int {
+        var color = 0x396E54
+        for (row in y / 6 - 1..y / 6 + 1) for (col in x / 6 - 1..x / 6 + 1) {
+            val seed = hash(col, row)
+            val dx = x - (col * 6 + 1 + (seed and 3))
+            val dy = y - (row * 6 + 1 + (seed ushr 2 and 3))
+            val radius = 3 + (seed ushr 4 and 1)
+            if (dx * dx + dy * dy > radius * radius) continue
+            val shade = when {
+                dx + dy < -2 -> 0x73AB69
+                dx + dy > 2 -> 0x407D58
+                else -> 0x56915F
+            }
+            color = shade + (seed ushr 5 and 15) * 0x010101
+        }
+        return color
+    }
+
     // Distances are in thirds of a pixel. Only propagate through unassigned space,
     // so an inland lake cannot create a strip of ocean across a land boundary.
-    private fun distances(w: Int, mask: IntArray, seed: (Int) -> Boolean): IntArray {
+    private fun distances(w: Int, mask: IntArray, nearest: IntArray, seed: (Int) -> Boolean): IntArray {
         val distance = IntArray(mask.size) { i -> if (mask[i] != 0 && seed(i)) 0 else 999 }
+        fun relax(i: Int, from: Int, cost: Int) {
+            val d = distance[from] + cost
+            if (d < distance[i]) {
+                distance[i] = d
+                nearest[i] = nearest[from]
+            }
+        }
         for (dir in intArrayOf(1, -1)) {
             for (i in if (dir == 1) mask.indices else mask.indices.reversed()) {
                 if (mask[i] != 0) continue
                 val x = i % w
                 val prev = i - dir * w
-                var d = distance[i]
-                if (x - dir in 0 until w) d = min(d, distance[i - dir] + 3)
+                if (x - dir in 0 until w) relax(i, i - dir, 3)
                 if (prev in mask.indices) {
-                    d = min(d, distance[prev] + 3)
-                    if (x > 0) d = min(d, distance[prev - 1] + 4)
-                    if (x + 1 < w) d = min(d, distance[prev + 1] + 4)
+                    relax(i, prev, 3)
+                    if (x > 0) relax(i, prev - 1, 4)
+                    if (x + 1 < w) relax(i, prev + 1, 4)
                 }
-                distance[i] = d
             }
         }
         return distance
@@ -259,38 +317,39 @@ internal object SatelliteArtwork {
         val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         val pixels = (image.raster.dataBuffer as java.awt.image.DataBufferInt).data
         fun wet(i: Int) = mask[i] == 2 || (surface[i] ushr 24) == 2
-        val land = distances(w, mask) { !wet(it) }
-        val water = distances(w, mask) { wet(it) }
+        val nearLand = IntArray(mask.size) { it }
+        val nearWater = IntArray(mask.size) { it }
+        val land = distances(w, mask, nearLand) { !wet(it) }
+        val water = distances(w, mask, nearWater) { wet(it) }
         for (i in pixels.indices) {
             if (mask[i] != 0) {
                 // No invented trees or water inside a registered region, even during the initial scan.
-                pixels[i] = if (surface[i] != 0) surface[i] and 0xFFFFFF else 0xCBD3D9
+                pixels[i] = terrainColor(surface[i])
                 continue
             }
             val x = i % w
             val y = i / w
-            val forestEdge = land[i] - (54 + 12 * sin(x * .08) + 9 * cos(y * .11) + 6 * sin((x + y) * .19))
+            val ripple = 4 * sin(x * .53 + y * .31) + 3 * cos(y * .73 - x * .24)
+            val forestEdge = land[i] - (54 + 12 * sin(x * .08) + 9 * cos(y * .11) + 6 * sin((x + y) * .19)) + ripple
             // Continue the sea past the sampled edge, including narrow gaps between two regions.
-            val inlet = if (water[i] < 999) 27.0 + land[i] - water[i] else -999.0
+            val inlet = if (water[i] < 999) 27.0 + land[i] - water[i] + ripple else -999.0
             val shore = max(forestEdge, inlet)
-            pixels[i] = when {
-                water[i] <= 4 -> 0x407FBA
-                shore < 0 -> {
-                    val u = (x + y / 6 * 3) % 6
-                    val v = y % 6
-                    val tree = ((x - u) * 31 + (y - v) * 73) and 15
-                    when {
-                        (u - 3) * (u - 3) + (v - 3) * (v - 3) > 9 -> 0x285C47
-                        u + v < 5 -> 0x619859 + tree * 0x010100
-                        v > 4 -> 0x306947
-                        else -> 0x407D4C + tree * 0x010100
-                    }
-                }
-                shore < 5 -> 0xA7C88D
-                shore < 15 -> 0x65B5BD
-                shore < 38 -> 0x509DC0
+            val base = when {
+                water[i] <= 4 -> OCEAN
+                shore < 0 -> mix(forest(x, y), 0x90B876, (shore + 9) / 12)
+                shore < 4 -> 0xE0D198
+                shore < 7 -> 0xA6DFD7
+                shore < 42 -> mix(0x69C1C2, OCEAN, (shore - 7) / 35)
                 (x + y * 17) % 67 < 6 && y % 13 == 0 -> 0x5996C0
-                else -> 0x407FBA
+                else -> OCEAN
+            }
+            // Fade outward from the sampled edge. Never sample hidden terrain or blur a building.
+            pixels[i] = when {
+                water[i] <= 36 && (surface[nearWater[i]] ushr 24) == 2 ->
+                    mix(terrainColor(surface[nearWater[i]]), base, (water[i] - 3) / 33.0)
+                shore < 0 && land[i] < 24 && surface[nearLand[i]] != 0 ->
+                    mix(base, terrainColor(surface[nearLand[i]]), (24 - land[i]) / 27.0 + ripple / 65)
+                else -> base
             }
         }
         return ByteArrayOutputStream().use { out ->

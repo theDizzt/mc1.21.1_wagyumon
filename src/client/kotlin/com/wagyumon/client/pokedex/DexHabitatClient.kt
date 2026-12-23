@@ -9,11 +9,23 @@ object DexHabitatClient {
     @Volatile var bySpecies: Map<String, List<DexHabitats.Entry>> = emptyMap()
         private set
 
+    @Volatile var byRegion: Map<String, List<DexHabitats.Entry>> = emptyMap()
+        private set
+    @Volatile var bossRegions: Set<String> = emptySet()
+        private set
+
     fun register() {
         WagyumonClientNetwork.receive(DexHabitats.Payload.TYPE) { payload, _ ->
             bySpecies = payload.entries.groupBy { it.species }
+            byRegion = payload.entries.groupBy { it.regionId }
+            bossRegions = payload.entries.asSequence().filter { it.bucket.substringBefore(':') == "boss" }
+                .map { it.regionId }.toSet()
         }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> bySpecies = emptyMap() }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+            bySpecies = emptyMap()
+            byRegion = emptyMap()
+            bossRegions = emptySet()
+        }
     }
 
     fun of(speciesPath: String): List<DexHabitats.Entry> = bySpecies[speciesPath].orEmpty()

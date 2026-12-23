@@ -62,12 +62,37 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private val contentW get() = baseW * zoom
     private val contentH get() = baseH * zoom
     private var panels = true
+    internal val weather = TownWeatherOverlay(data.token)
+    private val showWeather get() = weather.enabled && !editing
     private var mapHover: Component? = null
     private val controlsRight get() = if (panels) panelX - 14 else width - 145
     private val titleWidth get() = minOf(182, panelX - 24)
     private val controlsTop get() = if (panels && controlsRight - 80 < titleWidth + 14) 54 else 12
     /** 관리자 편집: 마커를 끌어 옮긴 위치(아직 저장 전)까지 반영한 장소 목록. */
     private var places = data.config.places
+    private var pins = emptyList<TownNavigation.Pin>()
+
+    private fun navigationMenu() {
+        val destinations = buildList {
+            for (i in places.indices.sortedBy { it != selected }) {
+                val p = places[i]
+                add(TownNavigation.point(data.config, nameOf(p), p.x, p.y))
+                pins.filter { it.index == i }.forEach { add(it.target) }
+            }
+        }
+        val options = buildList {
+            if (TownNavigation.target != null) add(Option("stop", "안내 해제"))
+            add(Option("icons", if (TownNavigation.showFacilities) "시설 아이콘 숨기기" else "시설 아이콘 표시"))
+            destinations.forEachIndexed { i, dest -> add(Option(i.toString(), dest.label())) }
+        }
+        minecraft?.setScreen(OptionPickerScreen(this, Component.literal("길 안내 · 목적지 선택"), options, "") { id ->
+            when (id) {
+                "stop" -> TownNavigation.target = null
+                "icons" -> TownNavigation.showFacilities = !TownNavigation.showFacilities
+                else -> id.toIntOrNull()?.let { TownNavigation.target = destinations.getOrNull(it) }
+            }
+        })
+    }
     private var species = dex?.mapTarget?.first.orEmpty()
     private var focusRegion = dex?.mapTarget?.second
     private var habitats = emptySet<String>()
@@ -91,7 +116,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     private fun focus(place: MapPlace) {
-        val pin = place.flightPin?.takeIf { !editing && place.region in data.flyTargets && species.isEmpty() }
+        val pin = place.flightPin?.takeIf { !editing && !showWeather && place.region in data.flyTargets && species.isEmpty() }
         panX = ((pin?.x ?: place.x) * (contentW - 1) + left - viewCenter).toFloat()
         panY = ((pin?.y ?: place.y) * (contentH - 1) + top - height / 2.0).toFloat()
         clampPan()
@@ -159,6 +184,19 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             rebuildWidgets()
         })
         if (admin && panels) adminButtons(panelW)
+        if (!editing) {
+            addRenderableWidget(DexButton(11, compassY + 28, 44, 15, "날씨", { accent }, filled = showWeather) {
+                val turningOn = !weather.enabled
+                weather.toggle()
+                if (turningOn && !weather.enabled) flightMessage = "날씨를 불러올 수 없습니다."
+                rebuildWidgets()
+            }).setTooltip(Tooltip.create(Component.literal("실시간 날씨 표시 / 숨기기")))
+            pins = TownNavigation.pins(data.config, places)
+            val dest = TownNavigation.target
+            addRenderableWidget(DexButton(11, compassY + 62, 52, 15, if (dest == null) "길 안내" else "안내 중",
+                { accent }, filled = dest != null) { navigationMenu() }).setTooltip(Tooltip.create(Component.literal(
+                (dest?.label()?.plus("\n") ?: "") + "목적지 선택 · 안내 해제 · 시설 표시\n지도 우클릭으로 직접 지정")))
+        }
         // 줌: 지도 오른쪽 위 + / − (휠·드래그로도 조작)
         // (지도 위에 그려야 해서 addWidget 으로 등록하고 render 에서 지도 다음에 그린다)
         zoomButtons = listOf(
@@ -206,7 +244,15 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             it.setTooltip(Tooltip.create(Component.literal("$caption · 발견한 포켓몬의 서식지 검색 / 해제")))
         }
         val reason = flyReason(place)
-        addRenderableWidget(DexButton(panelX, height - 30, panelW, 18, if (flying) "이동 중…" else "공중날기", { accent }, filled = true) {
+        val half = (panelW - 4) / 2
+        addRenderableWidget(DexButton(panelX, height - 30, half, 18, "출현 목록", { habitatColor }) {
+            val target = place ?: return@DexButton
+            minecraft?.setScreen(HabitatListScreen(this, target, species) { id ->
+                species = id
+                focusRegion = target.region
+            })
+        }).also { it.active = place != null && !flying }
+        addRenderableWidget(DexButton(panelX + half + 4, height - 30, panelW - half - 4, 18, if (flying) "이동 중…" else "공중날기", { accent }, filled = true) {
             val target = place ?: return@DexButton
             minecraft?.setScreen(ConfirmScreen({ yes ->
                 minecraft?.setScreen(this)
@@ -276,10 +322,14 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         else -> data.flyReason
     }
 
-    private fun facilities(place: MapPlace) = place.facilities.split(',').map { it.trim() }
+    private fun facilities(place: MapPlace) = place.facilities.split(',').map { com.wagyumon.feature.townmap.MapFacility.parse(it).name }
         .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
 
     private fun guide(place: MapPlace): String = buildString {
+        if (showWeather) append("\n현재 날씨 · " + weather.label(place.region))
+        val entries = DexHabitatClient.byRegion[place.region].orEmpty()
+        if (entries.isNotEmpty()) append("\n출현 목록 · ${entries.distinctBy { it.species }.size}종")
+        if (place.region in DexHabitatClient.bossRegions) append("\n우두머리 출현 지역")
         if (place.region in data.flyTargets) append("\n공중날기 · " + flyReason(place).ifEmpty { "이용 가능" })
         if (place.facilities.isNotBlank()) append("\n주요 시설 · " + facilities(place))
     }
@@ -289,6 +339,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     override fun tick() {
         ticks++
+        if (showWeather) weather.tick()
         if (flying && ++flightTicks > 200) { flying = false; flightMessage = "응답이 늦습니다. 지도를 다시 열어 확인하세요."; rebuildWidgets() }
     }
 
@@ -302,6 +353,10 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     override fun onClose() {
         if (flying) return
         if (moved.isNotEmpty()) discardMoves { minecraft?.setScreen(dex) } else minecraft?.setScreen(dex)
+    }
+    override fun removed() {
+        weather.release()
+        super.removed()
     }
     override fun isPauseScreen() = false
 
@@ -328,6 +383,12 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         super.render(g, mouseX, mouseY, partialTick)
         var hover = mapHover
         compass(g)
+        if (showWeather) {
+            val summary = weather.world?.let { "월드 · ${it.label}" } ?: "확인 중…"
+            val sw = font.width(summary) + 10
+            DexDraw.roundRect(g, 11, compassY + 45, sw, 13, 0xDB142A42.toInt(), 4f)
+            g.drawString(font, summary, 16, compassY + 48, -1, false)
+        }
         if (overCompass(mouseX.toDouble(), mouseY.toDouble())) hover = Component.literal("빨간 바늘 · 바라보는 방향\n클릭 · 내 위치로 이동")
 
         zoomButtons.forEach { it.render(g, mouseX, mouseY, partialTick) }
@@ -374,6 +435,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             g.enableScissor(left, top, left + mapWidth, top + mapHeight)
             g.blit(texture, left - panX.roundToInt(), top - panY.roundToInt(), contentW.roundToInt(), contentH.roundToInt(),
                 0f, 0f, data.imageWidth, data.imageHeight, data.imageWidth, data.imageHeight)
+            if (showWeather) weather.tint(g, left - panX.roundToInt(), top - panY.roundToInt(), contentW.roundToInt(), contentH.roundToInt())
             g.disableScissor()
         } else {
             for (x in left until left + mapWidth step 8) g.fill(x, top, x + 1, top + mapHeight, 0xFFC9DDF5.toInt())
@@ -389,6 +451,18 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
         fun describe(place: MapPlace) = Component.literal("${nameOf(place)} · ${if (visited(place)) "방문함" else "미방문"}" + guide(place))
         g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+        val goal = if (editing) null else TownNavigation.target?.let { project(it) }
+        if (goal != null) playerPoint()?.let { (x, y) ->
+            val dx = goal.first - x
+            val dy = goal.second - y
+            val steps = (kotlin.math.hypot(dx.toDouble(), dy.toDouble()) / 6).toInt().coerceIn(1, 512)
+            for (i in 1 until steps) {
+                val px = x + dx * i / steps
+                val py = y + dy * i / steps
+                DexDraw.disc(g, px, py, 2, 0xAA142A42.toInt())
+                DexDraw.disc(g, px, py, 1, 0xFFFFD567.toInt())
+            }
+        }
         // 마커 위에 이름표, 고른 마커는 이웃보다 위에. 번호 있는 도로는 마커 대신 번호를 가운데에.
         places.indices.sortedBy { it == selected }.forEach { index ->
             val place = places[index]
@@ -428,6 +502,18 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             if (mouseX in x - 9..x + 9 && mouseY in y - 9..y + 9)
                 hover = Component.literal("대량발생 · ${nameOf(place)}\n${OutbreakClient.description(info)} 남음\n대상 우선 추첨 ${info.chance}%")
         }
+        if (!editing) for (place in places) {
+            if (place.region !in DexHabitatClient.bossRegions) continue
+            val x = markerX(place) - 10
+            val y = markerY(place) - 8
+            if (!onMap(x, y)) continue
+            DexDraw.disc(g, x, y, 5, 0xFF592C38.toInt())
+            val gold = 0xFFFFD367.toInt()
+            g.fill(x - 3, y, x + 4, y + 2, gold)
+            for (dx in -3..3 step 3) g.fill(x + dx, y - 2, x + dx + 1, y, gold)
+            if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5)
+                hover = Component.literal("${nameOf(place)} · 우두머리 출현 지역")
+        }
         if (!editing && habitats.isNotEmpty()) {
             places.filter { it.region in habitats }.forEach { place ->
                 val x = markerX(place); val y = markerY(place)
@@ -436,7 +522,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 g.renderOutline(x - r, y - r, r * 2 + 1, r * 2 + 1, -1)
                 g.renderOutline(x - r + 1, y - r + 1, r * 2 - 1, r * 2 - 1, habitatColor)
                 if (mouseX in x - r..x + r && mouseY in y - r..y + r)
-                    hover = Component.literal("${nameOf(place)} · $speciesName 서식지")
+                    hover = Component.literal("${nameOf(place)} · $speciesName 서식지" + guide(place))
             }
         }
         if (!editing) {
@@ -447,6 +533,27 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 drawPin(g, x, y, flyReason(place).isEmpty(), index == selected)
                 if (hitPin(x, y, mouseX.toDouble(), mouseY.toDouble())) hover = describe(place)
             }
+        }
+        if (showWeather) for (index in weatherOrder()) {
+            val place = places[index]
+            val type = weather.local(place.region) ?: continue
+            val x = markerX(place) + 10
+            val y = markerY(place) - 9
+            if (!onMap(x, y)) continue
+            weather.badge(g, x, y, type, ticks)
+            if (hitWeather(place, mouseX.toDouble(), mouseY.toDouble()))
+                hover = Component.literal(nameOf(place) + " · " + type.label)
+        }
+        goal?.let { (x, y) ->
+            for (side in listOf(-1, 1)) {
+                g.fill(x + side * 9 - 1, y - 4, x + side * 9 + 2, y + 5, 0xFFFFD567.toInt())
+                g.fill(x - 4, y + side * 9 - 1, x + 5, y + side * 9 + 2, 0xFFFFD567.toInt())
+            }
+        }
+        for ((pin, x, y) in visiblePins()) {
+            pin.icon.draw(g, x, y)
+            if (mouseX in x - 6..x + 6 && mouseY in y - 6..y + 6)
+                hover = Component.literal(pin.target.label() + "\n클릭 · 길 안내")
         }
         // 내 위치: 흰 테두리 + 강조색 원 (깜박임)
         playerPoint()?.let { (x, y) ->
@@ -459,7 +566,13 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         return hover
     }
 
-    private fun pinOrder() = places.indices.filter { places[it].region in data.flyTargets }.sortedBy { it == selected }
+    private fun weatherOrder() = places.indices.filter { weather.local(places[it].region) != null }.sortedBy { it == selected }
+    private fun hitWeather(place: MapPlace, mx: Double, my: Double): Boolean {
+        val dx = mx - markerX(place) - 10
+        val dy = my - markerY(place) + 9
+        return dx * dx + dy * dy <= 49
+    }
+    private fun pinOrder() = places.indices.filter { !showWeather && places[it].region in data.flyTargets }.sortedBy { it == selected }
 
     private fun pinPoint(place: MapPlace): Pair<Int, Int> {
         val pin = place.flightPin ?: return markerX(place) to markerY(place)
@@ -510,6 +623,34 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         }
         g.pose().popPose()
         DexDraw.disc(g, x, y, 2, -1)
+    }
+
+    private fun project(dest: TownNavigation.Target): Pair<Int, Int>? {
+        val c = data.config
+        if (dest.dimension != c.dimension) return null
+        val u = (dest.x - c.minX) / (c.maxX - c.minX)
+        val v = (dest.z - c.minZ) / (c.maxZ - c.minZ)
+        if (u !in 0.0..1.0 || v !in 0.0..1.0) return null
+        return left + (u * (contentW - 1) - panX).roundToInt() to top + (v * (contentH - 1) - panY).roundToInt()
+    }
+
+    private data class Marker(val pin: TownNavigation.Pin, val x: Int, val y: Int)
+
+    private fun visiblePins(): List<Marker> {
+        if (editing || !TownNavigation.showFacilities) return emptyList()
+        val markers = mutableListOf<Marker>()
+        for (pin in pins) {
+            val (x, y) = project(pin.target) ?: continue
+            if (!onMap(x, y)) continue
+            val base = y + if (pin.approximate) 15 else 0
+            for (offset in listOf(0, 14, -14, 28, -28)) {
+                val px = x + offset
+                if (!onMap(px, base) || markers.any { kotlin.math.abs(it.x - px) < 13 && kotlin.math.abs(it.y - base) < 13 }) continue
+                markers.add(Marker(pin, px, base))
+                break
+            }
+        }
+        return markers
     }
 
     private fun playerPoint(): Pair<Int, Int>? {
@@ -582,7 +723,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             g.fill(panelX + 6, y + 5, panelX + 12, y + 11, if (visited(place)) colorOf(place) else 0xFFC4CAD1.toInt())
             val outbreak = OutbreakClient.active(place.region)
             val habitat = !editing && place.region in habitats
-            val chip = if (habitat) "서식지" else if (outbreak != null) "대량발생" else if (visited(place)) "방문" else "미방문"
+            val localWeather = if (showWeather) weather.local(place.region) else null
+            val chip = localWeather?.label ?: if (habitat) "서식지" else if (outbreak != null) "대량발생" else if (visited(place)) "방문" else "미방문"
             val chipW = font.width(DexDraw.bold(chip)) + 12
             val nameW = right - chipW - 6 - (panelX + 16)
             val name = DexDraw.bold(font.plainSubstrByWidth(nameOf(place), nameW))
@@ -611,7 +753,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             g.fill(panelX, infoTop + 7, panelX + 2, infoTop + 17, colorOf(place))
             g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(nameOf(place), right - panelX - 6)), panelX + 6, infoTop + 8, LightTheme.TEXT, false)
             val event = OutbreakClient.active(place.region)
-            val status = event?.let { OutbreakClient.description(it) } ?: "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}"
+            val status = if (showWeather) "날씨 · " + weather.label(place.region)
+                else event?.let { OutbreakClient.description(it) } ?: "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}"
             g.drawString(font, font.plainSubstrByWidth(status, right - panelX - 6), panelX + 6, infoTop + 20,
                 if (event == null) LightTheme.TEXT_DIM else 0xFFBD531D.toInt(), false)
         }
@@ -794,7 +937,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     private fun overMap(mx: Double, my: Double): Boolean {
+        if (!editing && mx >= 11 && mx < 63 && my >= compassY + 62 && my < compassY + 77) return false
         if (overCompass(mx, my)) return false
+        if (!editing && mx >= 11 && mx < 72 && my >= compassY + 28 && my < compassY + (if (showWeather) 58 else 43)) return false
         if (mx < left || mx >= left + mapWidth || my < top || my >= top + mapHeight) return false
         if (mx >= controlsRight - 80 && mx < controlsRight && my >= controlsTop && my < controlsTop + 14) return false
         if (!panels) return !(mx >= width - 134 && my < 25)
@@ -831,6 +976,15 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             moveTo(position(places[selected], mouseX, mouseY))
             return true
         }
+        if (!editing && button == 1 && overMap(mouseX, mouseY)) {
+            val u = (mouseX - left + panX) / (contentW - 1).coerceAtLeast(1f)
+            val v = (mouseY - top + panY) / (contentH - 1).coerceAtLeast(1f)
+            if (u in 0.0..1.0 && v in 0.0..1.0) {
+                TownNavigation.target = TownNavigation.point(data.config, "지정 지점", u, v)
+                rebuildWidgets()
+            }
+            return true
+        }
         if (button != 0) return false
         // 목록 줄
         if (panels && mouseX >= panelX && mouseX < width - 14 && mouseY >= listTop && mouseY < listBottom) {
@@ -848,6 +1002,16 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             }
         }
         if (!overMap(mouseX, mouseY)) return false
+        visiblePins().lastOrNull { mouseX >= it.x - 6 && mouseX <= it.x + 6 &&
+            mouseY >= it.y - 6 && mouseY <= it.y + 6 }?.let {
+            TownNavigation.target = it.pin.target
+            select(it.pin.index)
+            return true
+        }
+        if (showWeather) weatherOrder().lastOrNull { hitWeather(places[it], mouseX, mouseY) }?.let {
+            select(it)
+            return true
+        }
         if (!editing) pinOrder().asReversed().forEach { index ->
             val (x, y) = pinPoint(places[index])
             if (hitPin(x, y, mouseX, mouseY)) {

@@ -134,6 +134,26 @@ object TownMapArtwork {
         closePath()
     }
 
+    /** Index the current weather in map coordinates. Highest priority wins, then the upper floor. */
+    internal fun weatherMask(map: TownMapConfig, regions: List<RegionDefinition>, codes: Map<String, Int>): ByteArray {
+        val w = TownWeatherLayer.W
+        val h = TownWeatherLayer.H
+        val mask = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+        val g = mask.createGraphics()
+        try {
+            drawn(map, regions).filter { it.id in codes }
+                .sortedWith(compareBy<RegionDefinition> { it.priority }
+                    .thenBy { region -> region.shapes.maxOf { if (it.type == "cuboid") it.max[1] else it.maxY } }
+                    .thenByDescending { it.id })
+                .forEach { region ->
+                    g.color = Color(codes.getValue(region.id))
+                    region.shapes.forEach { g.fill(path(map, corners(it), w.toDouble(), h.toDouble())) }
+                }
+        } finally { g.dispose() }
+        val pixels = (mask.raster.dataBuffer as java.awt.image.DataBufferInt).data
+        return ByteArray(pixels.size) { pixels[it].toByte() }
+    }
+
     /** Zero outside registered footprints, one on land, two on water. No antialiasing at boundaries. */
     internal fun coverage(map: TownMapConfig, regions: List<RegionDefinition>, w: Int, h: Int): IntArray {
         val mask = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
