@@ -92,6 +92,7 @@ object MapForms {
             fields += FormField("markerY", "마커 세로 위치 (0~1)", "number", place?.y?.let(::n).orEmpty(), hint = "타운맵 편집에서 끌어 옮길 수도 있음")
             fields += FormField("", "공중날기 도착점 (플레이어 발 위치, 영역 안)", "header", "")
             fields += FormField("flyEnabled", "공중날기 목적지", "toggle", (fly?.enabled == true).toString())
+            fields += FormField("flyName", "공중날기 스팟 이름", "text", fly?.name.orEmpty(), hint = "비우면 지역 이름", maxLength = 40)
             fields += FormField("flyBadges", "필요한 배지 (쉼표 구분)", "text", fly?.requiredBadges.orEmpty().joinToString(", "), maxLength = 1600)
             fields += FormField("flyX", "X", "number", fly?.let { n(it.x) }.orEmpty())
             fields += FormField("flyY", "Y", "number", fly?.let { n(it.y) }.orEmpty())
@@ -222,6 +223,7 @@ object MapForms {
                     // Fly destination: written when enabled or when coordinates were given.
                     if (flyCoords.all { it != null }) o.add("fly", JsonObject().apply {
                         addProperty("enabled", flyEnabled)
+                        text("flyName").takeIf { it.isNotBlank() }?.let { addProperty("name", it) }
                         addProperty("x", flyCoords[0]); addProperty("y", flyCoords[1]); addProperty("z", flyCoords[2])
                         addProperty("yaw", yaw); addProperty("pitch", pitch)
                         if (flyBadges.size() > 0) add("requiredBadges", flyBadges)
@@ -254,6 +256,7 @@ object MapForms {
                         addProperty("x", Math.round(player.x * 100) / 100.0); addProperty("y", Math.round(player.y * 100) / 100.0)
                         addProperty("z", Math.round(player.z * 100) / 100.0)
                         addProperty("yaw", Math.round(player.yRot * 10) / 10.0); addProperty("pitch", Math.round(player.xRot * 10) / 10.0)
+                        (v["flyName"] ?: old?.get("name")?.asString).orEmpty().trim().takeIf { it.isNotEmpty() }?.let { addProperty("name", it) }
                         old?.get("requiredBadges")?.let { add("requiredBadges", it.deepCopy()) }
                     })
                 }

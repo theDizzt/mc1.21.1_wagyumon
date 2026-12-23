@@ -51,6 +51,7 @@ object TownMapModule : WagyumonModule {
 
     override fun onInitialize() {
         TownMapFlight.register()
+        FlightMonuments.register()
         TownWeatherLayer.register()
         Registry.register(BuiltInRegistries.ITEM, Wagyumon.id("town_map"), object : Item(Item.Properties().stacksTo(1)) {
             override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
@@ -76,6 +77,7 @@ object TownMapModule : WagyumonModule {
     override fun onServerStarted(server: MinecraftServer) { reload() }
     override fun onReload() { reload() }
     override fun onDisabled() {
+        FlightMonuments.clear()
         TownWeatherLayer.clear()
         satellite = null
         rendering = false
@@ -87,6 +89,7 @@ object TownMapModule : WagyumonModule {
     override fun onPlayerLeave(player: ServerPlayer) {
         pending.remove(player.uuid)
         opened.remove(player.uuid)
+        FlightMonuments.leave(player)
         TownMapFlight.leave(player)
         TownWeatherLayer.leave(player.uuid)
     }
@@ -191,7 +194,8 @@ object TownMapModule : WagyumonModule {
             }
             val facilities = region?.properties?.get("mapFacilities")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?.asString.orEmpty().trim().take(96)
-            place.copy(kind = kind.id, color = color, flightPin = pin, facilities = facilities)
+            place.copy(kind = kind.id, color = color, flightPin = pin, facilities = facilities,
+                flightName = region?.fly?.name.orEmpty().trim())
         })
     }
 
@@ -291,6 +295,7 @@ object TownMapModule : WagyumonModule {
     }
 
     override fun onServerTick(server: MinecraftServer) {
+        FlightMonuments.tick(server)
         updateSatellite(server)
         // At most four 16 KiB chunks per tick, rotating recipients to avoid starving later players.
         pending.keys.take(4).forEach { uuid ->

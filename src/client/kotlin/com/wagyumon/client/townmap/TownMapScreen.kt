@@ -262,7 +262,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                     } else flightMessage = "서버가 공중날기를 지원하지 않습니다."
                     rebuildWidgets()
                 }
-            }, Component.literal("공중날기"), Component.literal("${nameOf(target)}(으)로 이동할까요?")))
+            }, Component.literal("공중날기"), Component.literal("${flightName(target)}(으)로 이동할까요?")))
         }).also {
             it.active = reason.isEmpty() && !flying
             it.setTooltip(Tooltip.create(Component.literal(reason.ifEmpty { "방문한 장소로 이동합니다." })))
@@ -325,12 +325,14 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private fun facilities(place: MapPlace) = place.facilities.split(',').map { com.wagyumon.feature.townmap.MapFacility.parse(it).name }
         .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
 
+    private fun flightName(place: MapPlace) = place.flightName.ifBlank { nameOf(place) }
+
     private fun guide(place: MapPlace): String = buildString {
         if (showWeather) append("\n현재 날씨 · " + weather.label(place.region))
         val entries = DexHabitatClient.byRegion[place.region].orEmpty()
         if (entries.isNotEmpty()) append("\n출현 목록 · ${entries.distinctBy { it.species }.size}종")
         if (place.region in DexHabitatClient.bossRegions) append("\n우두머리 출현 지역")
-        if (place.region in data.flyTargets) append("\n공중날기 · " + flyReason(place).ifEmpty { "이용 가능" })
+        if (place.region in data.flyTargets) append("\n공중날기 · ${flightName(place)}\n" + flyReason(place).ifEmpty { "이용 가능" })
         if (place.facilities.isNotBlank()) append("\n주요 시설 · " + facilities(place))
     }
 
@@ -751,7 +753,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         } else {
             val kind = kindOf(place)
             g.fill(panelX, infoTop + 7, panelX + 2, infoTop + 17, colorOf(place))
-            g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(nameOf(place), right - panelX - 6)), panelX + 6, infoTop + 8, LightTheme.TEXT, false)
+            g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(if (!editing && place.region in data.flyTargets) flightName(place) else nameOf(place), right - panelX - 6)), panelX + 6, infoTop + 8, LightTheme.TEXT, false)
             val event = OutbreakClient.active(place.region)
             val status = if (showWeather) "날씨 · " + weather.label(place.region)
                 else event?.let { OutbreakClient.description(it) } ?: "${kind.label} · ${if (visited(place)) "방문함" else "미방문"}"

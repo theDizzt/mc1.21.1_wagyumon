@@ -102,7 +102,7 @@ object TownMapFlight {
             check(player.teleportTo(level, destination.x, destination.y, destination.z, emptySet(), destination.yaw, destination.pitch)) { "이동하지 못했습니다." }
             player.fallDistance = 0f; player.deltaMovement = Vec3.ZERO
             sessions.remove(player.uuid)
-            WagyumonNetwork.send(player, TownFlyResult(request.token, true, "${region.name}(으)로 이동했습니다."))
+            WagyumonNetwork.send(player, TownFlyResult(request.token, true, "${destination.name.trim().ifBlank { region.name.ifBlank { region.id } }}(으)로 이동했습니다."))
         } catch (e: Exception) { WagyumonNetwork.send(player, TownFlyResult(request.token, false, (e.message ?: "공중날기 실패").take(512))) }
     }
 }

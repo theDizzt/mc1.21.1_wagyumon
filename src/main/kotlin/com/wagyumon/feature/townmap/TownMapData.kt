@@ -42,7 +42,7 @@ data class MapPlace(val region: String = "", val name: String = "", val x: Doubl
                     val kind: String = "",
                     /** 마을 분위기 색 `RRGGBB` (서버가 채움, 마을이 아니면 빈 문자열). */
                     val color: String = "",
-                    val flightPin: FlightPin? = null, val facilities: String = "")
+                    val flightPin: FlightPin? = null, val facilities: String = "", val flightName: String = "")
 data class TownMapConfig(
     val title: String = "타운맵", val dimension: String = "minecraft:overworld",
     val minX: Double = -2048.0, val maxX: Double = 2048.0,
@@ -60,7 +60,7 @@ data class TownMapConfig(
         require(places.all { it.region.matches(Regex("[a-z0-9_./-]{1,64}")) && it.name.length <= 80 &&
             it.x.isFinite() && it.y.isFinite() && it.x in 0.0..1.0 && it.y in 0.0..1.0 &&
             // Unknown kinds from a newer server fall back to the name on the client.
-            it.kind.matches(Regex("[a-z]{0,16}")) && it.facilities.length <= 96 &&
+            it.kind.matches(Regex("[a-z]{0,16}")) && it.facilities.length <= 96 && it.flightName.length <= 40 &&
             it.flightPin?.let { pin -> pin.x in 0.0..1.0 && pin.y in 0.0..1.0 } != false })
     }
 }
