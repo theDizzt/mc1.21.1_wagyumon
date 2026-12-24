@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "type_center_nurse",
+  "name": "[유형] 포켓몬센터 간호사 다온",
+  "trainer": {
+    "name": "간호사 다온",
+    "skinFile": "center_daon",
+    "skinModel": "default",
+    "dialogue": ["안녕하세요. 포켓몬센터 간호사 다온입니다."],
+    "events": [
+      {
+        "trigger": "interact",
+        "once": false,
+        "conditions": [],
+        "actions": [
+          { "type": "message", "value": "어서 오세요! 함께 온 포켓몬들을 잠시 돌봐 드릴게요." },
+          { "type": "heal" },
+          { "type": "message", "value": "다들 기운을 되찾았어요. 트레이너님도 틈틈이 쉬어 가세요!" }
+        ]
+      }
+    ],
+    "party": ["pidgey level=5"],
+    "talkOnly": true,
+    "prizeBase": 0,
+    "experience": 0,
+    "rewards": [],
+    "behavior": {
+      "wander": false, "wanderRadius": 5.0, "engage": false,
+      "sightRange": 8, "approach": false, "reengageSeconds": 60, "lookAtPlayers": true
+    }
+  }
+}

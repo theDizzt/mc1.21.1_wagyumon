@@ -101,6 +101,25 @@ class TrainerPresetStoreTest {
         assertEquals(ids.sorted(), installed.sorted())
     }
 
+    @Test fun centerNurseIsRepeatableAndHasAnIncludedSkin() {
+        val id = "type_center_nurse"
+        val file = "/data/wagyumon/defaults/trainer_presets/$id.json"
+        val bytes = checkNotNull(javaClass.getResourceAsStream(file)).use { it.readAllBytes() }
+        val store = TrainerPresetStore(dir.resolve("nurse")) { }
+        assertEquals(listOf(id), store.installDefaults(mapOf(id to bytes)).first)
+        val trainer = store.list().single().trainer
+        assertTrue(trainer["talkOnly"].asBoolean)
+        val event = trainer["events"].asJsonArray.single().asJsonObject
+        assertEquals("interact", event["trigger"].asString)
+        assertFalse(event["once"].asBoolean)
+        assertEquals(listOf("message", "heal", "message"), event["actions"].asJsonArray.map { it.asJsonObject["type"].asString })
+        val skin = trainer["skinFile"].asString
+        val image = javax.imageio.ImageIO.read(checkNotNull(javaClass.getResource("/data/wagyumon/defaults/trainer_skins/$skin.png")))
+        assertEquals(64, image.width)
+        assertEquals(64, image.height)
+        assertEquals(255, image.getRGB(21, 55) ushr 24)
+    }
+
     @Test fun `invalid trainer content is rejected before writing`() {
         assertThrows(IllegalArgumentException::class.java) { store().save("gym", "체육관 관장", trainer(cooldown = -5), "") }
         assertFalse(Files.exists(file()))

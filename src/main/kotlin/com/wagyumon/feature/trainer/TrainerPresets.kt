@@ -57,7 +57,8 @@ object TrainerPresets {
     val DEFAULT_IDS = listOf("type_route_trainer", "type_elite_trainer", "type_rival", "type_gym_trainer", "type_gym_leader",
         "type_team_grunt", "type_team_admin", "type_team_boss", "type_elite_four", "type_champion", "type_hidden_boss",
         // 비전투 NPC (대화 전용 talkOnly + 말 걸기 이벤트)
-        "type_story_npc", "type_quest_npc", "type_shop_npc", "type_heal_npc", "type_trade_npc", "type_move_tutor")
+        "type_story_npc", "type_quest_npc", "type_shop_npc", "type_heal_npc", "type_center_nurse",
+        "type_trade_npc", "type_move_tutor")
 
     private fun bundled(): Map<String, ByteArray> = DEFAULT_IDS.associateWith { id ->
         checkNotNull(javaClass.getResourceAsStream("/data/wagyumon/defaults/trainer_presets/$id.json")) { "기본 프리셋 리소스 없음: $id" }
@@ -67,6 +68,14 @@ object TrainerPresets {
     /** Server start: add bundled type presets that were never installed. Existing files are never touched. */
     fun installDefaults(restore: Boolean = false): Pair<List<String>, List<String>> = try {
         store.installDefaults(bundled(), restore).also { (installed, problems) ->
+            if ("type_center_nurse" in installed || restore) {
+                val skin = java.nio.file.Files.createDirectories(TrainerSkins.dir).resolve("center_daon.png")
+                if (java.nio.file.Files.notExists(skin)) {
+                    checkNotNull(javaClass.getResourceAsStream("/data/wagyumon/defaults/trainer_skins/center_daon.png"))
+                        .use { java.nio.file.Files.copy(it, skin) }
+                    TrainerSkins.reload()
+                }
+            }
             if (installed.isNotEmpty()) Wagyumon.LOGGER.info("[트레이너 프리셋] 기본 유형 프리셋 {}개 설치: {}", installed.size, installed.joinToString())
             problems.forEach { Wagyumon.LOGGER.warn("[트레이너 프리셋] 기본 프리셋 건너뜀 {}", it) }
         }

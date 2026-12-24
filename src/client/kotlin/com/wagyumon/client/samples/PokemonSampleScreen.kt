@@ -21,6 +21,9 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
     companion object {
         private var sequence = 0
         fun register() {
+            WagyumonClientNetwork.receive(DexSamplePage.TYPE) { page, client ->
+                (client.screen as? com.wagyumon.client.pokedex.DexDetailScreen)?.receiveSamples(page)
+            }
             WagyumonClientNetwork.receive(SampleViewPayload.TYPE) { payload, client ->
                 val view = PokemonSamples.gson.fromJson(payload.json, SampleView::class.java)
                 if (view.sequence == 0 && view.result == "open") {

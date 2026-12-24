@@ -14,6 +14,11 @@ import com.cobblemon.mod.common.pokemon.Species
 import com.cobblemon.mod.common.pokemon.abilities.HiddenAbility
 import com.cobblemon.mod.common.api.pokedex.entry.DexEntries
 import com.wagyumon.client.editor.MoveVisuals
+import com.wagyumon.client.editor.EditorOptions
+import com.wagyumon.client.species.SpeciesClient
+import com.wagyumon.feature.species.DexPatch
+import com.wagyumon.feature.samples.DexSamplePage
+import com.wagyumon.feature.samples.sampleBranch
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
@@ -36,6 +41,16 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     internal var mapTarget: Pair<String, String>? = null
         private set
     private var tab = 0
+    private var samples: DexSamplePanel? = null
+    private var patchSource: Map<String, DexPatch>? = null
+    private var patchSpecies: Species? = null
+    private lateinit var patchForm: FormData
+    private var oldStats = emptyList<Int>()
+    private var moveChanges = emptyList<com.wagyumon.feature.species.LearnChange>()
+    private var changeLines = emptyList<Pair<net.minecraft.util.FormattedCharSequence, Int>>()
+    private val buff = 0xFF198257.toInt()
+    private val nerf = 0xFFBF3948.toInt()
+    private val revised = 0xFF336BB3.toInt()
     private var scroll = 0
     private var contentH = 0
     private var yaw = -35f
@@ -97,6 +112,9 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     }
 
     private fun refreshForm() {
+        patchSource = null
+        samples = null
+        scroll = 0
         evolutionRows = null
         moveSections = null
         defenseGroups = null
@@ -126,6 +144,8 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     // ---------- 조작 ----------
 
     override fun init() {
+        patchSource = null
+        samples = null
         moveSections = null
         defenseGroups = null
         mapTarget = null
@@ -214,6 +234,9 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
+        // /reload can replace registry objects while this screen still holds the original grid row.
+        val live = PokemonSpecies.getByIdentifier(row.species.resourceIdentifier) ?: row.species
+        if (patchSource !== SpeciesClient.patches || patchSpecies !== live) refreshPatch(live)
         clickable.clear()
         val ticks = (minecraft?.player?.tickCount ?: 0) + partialTick
         val species = row.species
@@ -236,9 +259,33 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         renderModel(g, ticks)
     }
 
+    private fun refreshPatch(species: Species) {
+        samples?.invalidateDetails()
+        val patches = SpeciesClient.patches
+        patchSource = patches
+        patchSpecies = species
+        moveSections = null
+        val patch = if (owned) patches[species.resourceIdentifier.toString()] else null
+        val data = formOf(species, form)
+        patchForm = data
+        // Cobblemon returns the species object itself for inherited stats and learnsets.
+        oldStats = patch?.originalStats?.takeIf { data.baseStats === species.baseStats }.orEmpty()
+        moveChanges = patch?.moves?.takeIf { data.moves === species.moves }.orEmpty()
+        changeLines = moveChanges.flatMap { change ->
+            val name = EditorOptions.moveName(change.move)
+            val from = change.removed.joinToString(", ")
+            val to = change.added.joinToString(", ")
+            val (text, color) = when {
+                from.isEmpty() -> "+ 추가  $name · $to" to buff
+                to.isEmpty() -> "− 삭제  $name · $from" to nerf
+                else -> "변경  $name · $from → $to" to revised
+            }
+            font.split(Component.literal(text), (leftW() - 48).coerceAtLeast(1)).map { it to color }
+        }
+    }
+
     private fun tabX(i: Int): Int {
-        val w = leftW() - 40
-        return 18 + w * i / TABS.size
+        return 14 + (leftW() - 28) * i / TABS.size
     }
 
     private fun renderTabs(g: GuiGraphics, mouseX: Int, mouseY: Int) {
@@ -246,9 +293,16 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val x = tabX(i)
             val text = DexDraw.bold(label)
             val selected = i == tab
-            val hover = mouseY in 64..78 && mouseX in x until x + font.width(text) + 4
-            g.drawString(font, text, x, 66, if (selected) accent else if (hover) 0xFF6B7380.toInt() else 0xFFB4B8C0.toInt(), false)
-            if (selected) DexDraw.hGradient(g, x - 3, 77, x + font.width(text) + 3, 80, accent, accent2)
+            val end = tabX(i + 1)
+            val hover = mouseY in 64..78 && mouseX in x until end
+            val tw = font.width(text).coerceAtLeast(1)
+            val scale = minOf(1f, (end - x - 3f) / tw)
+            DexDraw.scaled(g, font, text, (x + end - tw * scale) / 2, 66f + (1f - scale) * 4, scale,
+                if (selected) accent else if (hover) 0xFF6B7380.toInt() else 0xFFB4B8C0.toInt())
+            if (selected) DexDraw.hGradient(g, x + 1, 77, end - 1, 80, accent, accent2)
+            if ((i == 1 && oldStats.isNotEmpty()) || (i == 2 && moveChanges.isNotEmpty())) {
+                g.fill(end - 5, 61, end - 1, 65, revised)
+            }
         }
         g.fill(16, 82, leftW() - 16, 83, 0xFFEDEEF1.toInt())
     }
@@ -263,14 +317,15 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val y = contentTop - scroll
         contentH = when {
             !known -> note(g, x, y, "아직 발견하지 못한 포켓몬입니다.")
-            !owned && tab != 0 && tab != 3 && tab != 5 -> note(g, x, y, "포획하면 볼 수 있습니다.")
+            !owned && tab in 1..4 && tab != 3 -> note(g, x, y, "포획하면 볼 수 있습니다.")
             else -> when (tab) {
                 0 -> info(g, x, y, w)
                 1 -> stats(g, x, y, w)
                 2 -> moves(g, x, y, w)
                 3 -> evolutions(g, x, y, w, mouseX, mouseY, ticks)
                 4 -> abilities(g, x, y, w)
-                else -> habitats(g, x, y, w)
+                5 -> habitats(g, x, y, w)
+                else -> samplePanel().draw(g, font, x, y, w, contentTop, contentBottom(), accent, clickable)
             }
         }
         g.disableScissor()
@@ -428,7 +483,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     private fun stats(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
         var y = y0
-        val data = formData
+        val data = patchForm
         val now = net.minecraft.Util.getMillis()
         // 다른 탭에 있다가 돌아왔거나(그리기가 끊김) 보여주는 폼이 바뀌면 다시 재생
         if (statAnimKey !== data || now - statAnimLastDraw > 200) { statAnimStart = now; statAnimKey = data }
@@ -436,8 +491,15 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val list = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
         val names = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
         val barX = x + 46
-        val barW = w - 46 - 34
-        heading(g, x, y, "종족값"); y += 14
+        val barW = (w - 46 - if (oldStats.isEmpty()) 34 else 59).coerceAtLeast(1)
+        heading(g, x, y, if (oldStats.isEmpty()) "종족값" else "종족값 · 원본 → 적용"); y += 14
+        fun value(old: Int?, live: Int, progress: Float, color: Int) {
+            val changed = old != null && old != live
+            val text = if (changed) "$old → $live" else (live * progress).roundToIntSafe().toString()
+            val tint = if (!changed) color else if (live > requireNotNull(old)) buff else nerf
+            val label = DexDraw.bold(text)
+            g.drawString(font, label, x + w - font.width(label), y + 1, tint, false)
+        }
         list.forEachIndexed { i, stat ->
             val v = data.baseStats[stat] ?: 0
             g.drawString(font, names[i], x, y + 1, 0xFF6B7380.toInt(), false)
@@ -445,8 +507,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val k = statProgress(now, i * 60)
             val fill = (barW * (v.coerceIn(0, 255) / 255f) * k).toInt()
             DexDraw.pill(g, barX, y, fill, 9, STAT_COLORS[i])
-            val vt = DexDraw.bold((v * k).roundToIntSafe().toString())
-            g.drawString(font, vt, x + w - font.width(vt), y + 1, 0xFF30343B.toInt(), false)
+            value(oldStats.getOrNull(i), v, k, 0xFF30343B.toInt())
             y += 14
         }
         // 합계: 맨 아래 무지개 막대 (최대 780 기준, 넘으면 꽉 참)
@@ -461,8 +522,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             val hue = px / barW.toFloat() * 0.8f
             g.fill(barX + px, y, barX + px + 1, y + 9, java.awt.Color.HSBtoRGB(hue, 0.42f, 0.97f) or 0xFF000000.toInt())
         }
-        val tt = DexDraw.bold((total * kt).roundToIntSafe().toString())
-        g.drawString(font, tt, x + w - font.width(tt), y + 1, accent, false)
+        value(oldStats.takeIf { it.isNotEmpty() }?.sum(), total, kt, accent)
         y += 18
         divider(g, x, y, w); y += 9
         heading(g, x, y, "기타"); y += 14
@@ -493,14 +553,21 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         list.groupBy { it.move.lowercase() }.mapValues { (_, defs) -> defs.minOf { it.number } }
     }
 
-    private data class MoveSection(val title: String, val rows: List<Pair<String, MoveTemplate>>)
+    private data class MoveSection(val title: String, val rows: List<Pair<String, MoveTemplate>>, val marks: IntArray)
     private var moveSections: List<MoveSection>? = null
 
     private fun buildMoveSections(): List<MoveSection> {
-        val learnset = formData.moves
+        val learnset = patchForm.moves
         val result = mutableListOf<MoveSection>()
         fun section(title: String, rows: List<Pair<String, MoveTemplate>>) {
-            if (rows.isNotEmpty()) result += MoveSection("$title (${rows.size})", rows)
+            if (rows.isEmpty()) return
+            val marks = IntArray(rows.size)
+            if (moveChanges.isNotEmpty()) rows.forEachIndexed { i, (prefix, move) ->
+                val source = if (title == "레벨업") prefix else title
+                val change = moveChanges.firstOrNull { it.move == move.name && source in it.added }
+                if (change != null) marks[i] = if (change.removed.isEmpty()) buff else revised
+            }
+            result += MoveSection("$title (${rows.size})", rows, marks)
         }
         section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "기본" else "Lv.$lv") to it } })
         section("진화 시", learnset.evolutionMoves.map { "진화" to it })
@@ -514,8 +581,17 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     private fun moves(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
         val sections = moveSections ?: buildMoveSections().also { moveSections = it }
-        if (sections.isEmpty()) return note(g, x, y0, "배우는 기술 정보가 없습니다.")
         var y = y0
+        if (changeLines.isNotEmpty()) {
+            heading(g, x, y, "기술 변경 · ${moveChanges.size}종")
+            y += 14
+            for ((line, color) in changeLines) {
+                if (y + 11 > contentTop && y < contentBottom()) g.drawString(font, line, x + 4, y, color, false)
+                y += 11
+            }
+            y += 7
+        }
+        if (sections.isEmpty()) return y - y0 + note(g, x, y, "배우는 기술 정보가 없습니다.")
         // 표 머리 (제목 + 위력·명중·PP + 밑줄). 흰 바탕을 깔아 고정됐을 때 아래 줄을 가린다.
         fun header(title: String, hy: Int) {
             g.fill(x - 2, hy - 3, x + w + 2, hy + 11, -1)
@@ -530,7 +606,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         val bottom = contentBottom() + 2
         var stickyTitle: String? = null
         var stickyY = top
-        for ((title, rows) in sections) {
+        for ((title, rows, marks) in sections) {
             val end = y + 12 + rows.size * 12
             if (end > contentTop - 2 && y < bottom + 3) {
                 if (y + 12 > contentTop) header(title, y)
@@ -546,6 +622,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
                     val rowY = start + i * 12
                     val (prefix, move) = rows[i]
                     if (i % 2 == 1) g.fill(x - 2, rowY - 1, x + w + 2, rowY + 11, 0xFFF6F7F9.toInt())
+                    if (marks[i] != 0) g.fill(x - 5, rowY, x - 2, rowY + 9, marks[i])
                     moveRow(g, x, rowY, w, prefix, move)
                 }
             }
@@ -631,6 +708,37 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         }
         for (root in roots) walk(root, 0, children[root]?.firstOrNull()?.fromAspects.orEmpty(), "", emptySet())
         return result
+    }
+
+    private fun samplePanel(): DexSamplePanel {
+        samples?.let { return it }
+        val nodes = evolutionRows ?: buildEvolutionRows().also { evolutionRows = it }
+        val current = EvolutionRow(0, Stage(row.species.resourceIdentifier, formData.name.lowercase()),
+            row.species, formData.aspects.toSet(), "")
+        val branch = sampleBranch(nodes, current, { it.stage }, { it.depth })
+        val path = mutableMapOf<Int, String>()
+        val targets = branch.map { node ->
+            val depth = node.depth - branch.first().depth
+            val suffix = when {
+                node.mega != null -> " (메가${node.mega})"
+                node.species.standardForm.name.equals(node.stage.form, true) -> ""
+                else -> " (${node.stage.form})"
+            }
+            val name = node.species.translatedName.string + suffix
+            path[depth] = name
+            DexSamplePanel.Target(node.stage.id.toString(), node.stage.form, name, depth, path[depth - 1])
+        }
+        return DexSamplePanel(targets).also { samples = it }
+    }
+
+    internal fun receiveSamples(page: DexSamplePage) { samples?.receive(page) }
+
+    private fun selectTab(next: Int) {
+        if (tab != next) com.wagyumon.client.editor.UiSounds.tab()
+        tab = next
+        samples = null
+        clickable.clear()
+        scroll = 0
     }
 
     private fun evolutions(g: GuiGraphics, x: Int, y0: Int, w: Int, mouseX: Int, mouseY: Int, ticks: Float): Int {
@@ -808,7 +916,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         if (mouseY in 62.0..80.0) {
             TABS.indices.forEach { i ->
                 val x = tabX(i)
-                if (mouseX >= x - 3 && mouseX < x + font.width(DexDraw.bold(TABS[i])) + 4) { if (tab != i) com.wagyumon.client.editor.UiSounds.tab(); tab = i; scroll = 0; return true }
+                if (mouseX >= x && mouseX < tabX(i + 1)) { selectTab(i); return true }
             }
         }
         if (mouseY >= contentTop && mouseY < contentBottom()) {
@@ -837,14 +945,14 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         when (keyCode) {
             GLFW.GLFW_KEY_LEFT -> { step(-1); return true }
             GLFW.GLFW_KEY_RIGHT -> { step(1); return true }
-            GLFW.GLFW_KEY_TAB -> { tab = (tab + 1) % TABS.size; scroll = 0; com.wagyumon.client.editor.UiSounds.tab(); return true }
+            GLFW.GLFW_KEY_TAB -> { selectTab((tab + 1) % TABS.size); return true }
             GLFW.GLFW_KEY_BACKSPACE -> { onClose(); return true }
         }
         return super.keyPressed(keyCode, scanCode, modifiers)
     }
 
     companion object {
-        private val TABS = listOf("정보", "능력치", "기술", "진화", "특성", "서식지")
+        private val TABS = listOf("정보", "능력치", "기술", "진화", "특성", "서식지", "샘플")
         /** 서식지 이름·칩 색 */
         internal val HABITAT = mapOf(
             "land" to ("땅" to 0xFF7FB069.toInt()), "water" to ("물속" to 0xFF4F8FD8.toInt()),

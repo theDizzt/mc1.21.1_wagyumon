@@ -17,6 +17,8 @@ class PokemonSampleStore(private val directory: Path, private val validateSpec: 
         val name: String get() = document["name"].asString
     }
     private var entries = linkedMapOf<String, Entry>()
+    var generation = 0L
+        private set
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
     companion object {
@@ -66,6 +68,7 @@ class PokemonSampleStore(private val directory: Path, private val validateSpec: 
             }
         }
         entries = next // never replace a healthy snapshot with a partial/invalid load
+        generation++
     }
     @Synchronized fun list(): List<Entry> = entries.values.map { it.copy(document = it.document.deepCopy()) }
     /** Read only the referenced file, so a broken unrelated sample does not block a trainer. */
@@ -110,7 +113,7 @@ class PokemonSampleStore(private val directory: Path, private val validateSpec: 
                 Files.move(temp, file, ATOMIC_MOVE, REPLACE_EXISTING)
             }
         } finally { Files.deleteIfExists(temp) }
-        return Entry(checked, hash(raw)).also { entries[id] = it }.let { it.copy(document = it.document.deepCopy()) }
+        return Entry(checked, hash(raw)).also { entries[id] = it; generation++ }.let { it.copy(document = it.document.deepCopy()) }
     }
     @Synchronized fun delete(id: String, expected: String) {
         require(expected.isNotEmpty()) { "저장된 샘플만 삭제할 수 있습니다." }
@@ -120,5 +123,6 @@ class PokemonSampleStore(private val directory: Path, private val validateSpec: 
         checkRevision(file, expected)
         Files.delete(file)
         entries.remove(id)
+        generation++
     }
 }

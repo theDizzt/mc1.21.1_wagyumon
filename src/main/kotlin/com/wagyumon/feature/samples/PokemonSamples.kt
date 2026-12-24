@@ -89,10 +89,32 @@ object PokemonSamples {
         throw IllegalArgumentException("샘플 '$id'를 사용할 수 없습니다: ${e.message}", e)
     }
     private fun send(player: ServerPlayer, view: SampleView) = WagyumonNetwork.send(player, SampleViewPayload(gson.toJson(view)))
+    private var indexedGeneration = -1L
+    private var bySpecies = emptyMap<String, List<DexSample>>()
+
+    private fun dexPage(player: ServerPlayer, request: SampleRequest) {
+        val offset = request.id.toIntOrNull() ?: return
+        if (offset !in 0..PokemonSampleStore.MAX_SAMPLES || request.sequence <= 0 || request.json.length > 20000) return
+        val ids = request.json.lineSequence().take(100).distinct().toList()
+        if (indexedGeneration != store.generation) {
+            bySpecies = store.list().sortedBy { it.id }.map {
+                DexSample.from(it.name, gson.fromJson(it.document["spec"], PokemonSpec::class.java))
+            }.groupBy { it.species }
+            indexedGeneration = store.generation
+        }
+        val rows = ids.flatMap { bySpecies[it].orEmpty() }.drop(offset).take(13)
+        WagyumonNetwork.send(player, DexSamplePage(request.sequence, rows.size <= 12, gson.toJson(rows.take(12))))
+    }
+
     fun register() {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register {
+            runCatching { store.reload() }.onFailure { Wagyumon.LOGGER.warn("도감 샘플 로드 실패: {}", it.message) }
+        }
+        WagyumonNetwork.s2c(DexSamplePage.TYPE, DexSamplePage.CODEC)
         WagyumonNetwork.s2c(SampleViewPayload.TYPE, SampleViewPayload.CODEC)
         WagyumonNetwork.c2s(SampleRequest.TYPE, SampleRequest.CODEC) { request, player ->
-            if (player.createCommandSourceStack().hasPermission(2)) handle(player, request)
+            if (request.action == "dex") dexPage(player, request)
+            else if (player.createCommandSourceStack().hasPermission(2)) handle(player, request)
         }
     }
     fun registerCommands(root: LiteralArgumentBuilder<CommandSourceStack>) {

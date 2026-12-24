@@ -81,6 +81,8 @@ object SpeciesOverrides {
 
     /** 마지막 반영 때 덮어쓰기 직전의 값 (= 이 서버 수정이 없을 때의 값). */
     private val originals = HashMap<String, SpeciesData>()
+    @Volatile internal var dexPatches: List<DexPatch> = emptyList()
+        private set
 
     fun register() {
         load()
@@ -171,6 +173,7 @@ object SpeciesOverrides {
         applied.clear()
         load()
         var count = 0
+        val patches = mutableListOf<DexPatch>()
         for ((id, override) in saved) {
             val species = species(id)
             if (species == null) {
@@ -181,11 +184,13 @@ object SpeciesOverrides {
                 originals[id] = dataOf(species)
                 applyTo(species, override)
                 applied[id] = override
+                DexPatch.compare(id, originals.getValue(id), dataOf(species))?.let(patches::add)
                 count++
             } catch (e: Exception) {
                 Wagyumon.LOGGER.error("[종 편집] {} 에 적용하지 못했습니다", id, e)
             }
         }
+        dexPatches = patches
         if (count > 0) Wagyumon.LOGGER.info("[종 편집] 서버 전용 종 데이터 {}종을 적용했습니다", count)
     }
 
