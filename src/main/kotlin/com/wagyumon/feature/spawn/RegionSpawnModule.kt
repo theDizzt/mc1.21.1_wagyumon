@@ -106,6 +106,13 @@ object RegionSpawnModule : WagyumonModule {
     private val lastTable = ThreadLocal<LastTable?>()
 
     val path get() = ConfigManager.configDir.resolve("region_spawns.json")
+    internal fun managedRegionsAt(entity: com.cobblemon.mod.common.entity.pokemon.PokemonEntity): Set<String> {
+        val current = snapshot
+        if (!current.enabled) return emptySet()
+        return orderedSpawnRegions(current).all(entity.level().dimension().location().toString(),
+            entity.x, entity.y, entity.z, entity.boundingBox).mapTo(mutableSetOf()) { it.id }
+    }
+
     internal fun managedRegionIds(): Set<String> = if (snapshot.enabled)
         snapshot.tables.keys.intersect(RegionModule.definitions().map { it.id }.toSet()) else emptySet()
     internal fun outbreakCount() = live.size

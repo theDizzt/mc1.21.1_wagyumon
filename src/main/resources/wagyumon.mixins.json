@@ -7,6 +7,8 @@
     "AdvancementDisplayMixin",
     "PartyNaturalHealingMixin",
     "RegionalAgingMixin",
+    "SpawnSectionMixin",
+    "SpawnBoundsMixin",
     "RegionalBattleWeatherMixin",
     "PlayerBagMixin",
     "MoveRegistryMixin",

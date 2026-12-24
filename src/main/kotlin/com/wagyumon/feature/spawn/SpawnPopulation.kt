@@ -30,7 +30,14 @@ internal fun wildLimit(areaCap: Int, players: Int, configured: Int, area: Double
 
 internal object SpawnPopulation {
     private data class Limit(val region: String, val max: Int, val seconds: Int, val distribution: Distribution, val outbreak: Outbreak?, val boss: Boolean)
-    private val loaded = mutableMapOf<UUID, PokemonEntity>()
+    private val loaded = PopulationIndex<PokemonEntity>()
+
+    @JvmStatic fun oversized(entity: PokemonEntity) = loaded.markOversized(entity.uuid, entity)
+
+    @JvmStatic fun sectionChanged(entity: PokemonEntity) {
+        val chunk = entity.chunkPosition()
+        loaded.move(entity.uuid, entity, chunk.x, chunk.z)
+    }
     private val pending = WeakHashMap<SpawnablePosition, Limit>()
     private val accepted = WeakHashMap<PokemonEntity, String>()
     private val lastSpawn = mutableMapOf<String, Int>()
@@ -53,14 +60,22 @@ internal object SpawnPopulation {
     private fun areaCap(id: String): Int = region(id)?.let {
         kotlin.math.ceil(it.footprintArea / 128.0).toInt().coerceIn(1, 32)
     } ?: 0
-    private fun effectiveMax(id: String, configured: Int): Int =
-        wildLimit(areaCap(id), players(id), configured, region(id)?.footprintArea ?: 0.0)
+    private fun effectiveMax(id: String, configured: Int, occupants: Int = players(id)): Int =
+        wildLimit(areaCap(id), occupants, configured, region(id)?.footprintArea ?: 0.0)
 
     fun sparseAround(id: String, max: Int, player: net.minecraft.server.level.ServerPlayer): Boolean {
         val cap = effectiveMax(id, max)
         if (cap == 0) return false
-        val all = members(id)
-        return WideSpawn.sparse(all.size, all.count { it.distanceToSqr(player) <= 40.0 * 40.0 }, cap)
+        val area = region(id) ?: return false
+        var total = 0
+        var close = 0
+        for (entity in loaded.candidates(area)) {
+            if (!matches(area, entity)) continue
+            total++
+            if (entity.distanceToSqr(player) <= 1600.0) close++
+            if (!WideSpawn.sparse(total, close, cap)) return false
+        }
+        return true
     }
     private val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun prepare(position: SpawnablePosition, region: String?, max: Int = -1, seconds: Int = 0, distribution: Distribution = Distribution(), outbreak: Outbreak? = null, boss: Boolean = false) {
@@ -70,10 +85,15 @@ internal object SpawnPopulation {
     fun note(region: String, reason: String) { reasons[region] = reason }
     private fun members(id: String): List<PokemonEntity> {
         val region = region(id) ?: return emptyList()
-        return loaded.values.filter { e -> SpawnPopulationAccess.wild(e) &&
-            region.contains(e.level().dimension().location().toString(), e.x, e.y, e.z, e.boundingBox) }
+        return loaded.candidates(region).filter { e -> matches(region, e) }
     }
-    fun count(id: String) = members(id).size
+    private fun matches(region: com.wagyumon.feature.region.RegionDefinition, e: PokemonEntity) =
+        region.contains(region.dimension, e.x, e.y, e.z, e.boundingBox) && SpawnPopulationAccess.wild(e)
+
+    fun count(id: String): Int {
+        val region = region(id) ?: return 0
+        return loaded.candidates(region).count { matches(region, it) }
+    }
     fun nearPlayer(id: String, entity: PokemonEntity): Boolean {
         val area = region(id) ?: return false
         return Wagyumon.server?.playerList?.players?.any {
@@ -83,7 +103,9 @@ internal object SpawnPopulation {
     }
     fun refillMembers(id: String, max: Int, target: Int, player: net.minecraft.server.level.ServerPlayer): List<PokemonEntity>? {
         val cap = effectiveMax(id, max)
+        if (cap <= 0 || target <= 0) return null
         val all = members(id)
+        if (all.size >= minOf(cap, target)) return null
         return all.takeIf { WideSpawn.deficit(it.size, it.count { e -> e.distanceToSqr(player) <= 1600.0 }, cap, target) > 0 }
     }
 
@@ -118,15 +140,16 @@ internal object SpawnPopulation {
     fun status(id: String, max: Int, seconds: Int): String {
         val count = count(id)
         val left = remaining(id, seconds)
-        val cap = effectiveMax(id, max)
+        val occupants = players(id)
+        val cap = effectiveMax(id, max, occupants)
         val state = when {
-            players(id) == 0 -> "사람 없음 · 30초 후 정리"
+            occupants == 0 -> "사람 없음 · 30초 후 정리"
             count >= cap -> "최대 개체 수 도달"
             left > 0 -> "생성 간격 대기 ${left}초"
             else -> "개체 수·간격 제한 없음"
         }
         val perPlayer = WideSpawn.perPlayer(region(id)?.footprintArea ?: 0.0)
-        return "영역 인원 ${players(id)}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 $perPlayer) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
+        return "영역 인원 ${occupants}명 · 야생 $count / $cap (면적 한도 ${areaCap(id)}·인당 $perPlayer) · $state · 최근: ${reasons[id] ?: "관측 없음"}"
     }
     fun clear(id: String): Pair<Int, Int> {
         require(RegionModule.allRegions().any { it.id == id }) { "없는 영역입니다." }
@@ -192,7 +215,11 @@ internal object SpawnPopulation {
                 if (entity.uuid in expiredUnloaded && SpawnPopulationAccess.removable(entity)) {
                     expiredUnloaded.remove(entity.uuid); entity.discard(); return@register
                 }
-                loaded[entity.uuid] = entity
+                val chunk = entity.chunkPosition()
+                loaded.load(entity.uuid, entity, entity.level().dimension().location().toString(), chunk.x, chunk.z)
+                val box = entity.boundingBox
+                if (entity.x - box.minX > 16 || box.maxX - entity.x > 16 ||
+                    entity.z - box.minZ > 16 || box.maxZ - entity.z > 16) oversized(entity)
                 accepted.remove(entity)?.let { id ->
                     lastSpawn[id] = Wagyumon.server?.tickCount ?: 0
                     record(id, "생성 성공")
@@ -200,11 +227,9 @@ internal object SpawnPopulation {
             }
         }
         ServerEntityEvents.ENTITY_UNLOAD.register { entity, _ -> if (entity is PokemonEntity) {
-            loaded.remove(entity.uuid, entity)
+            loaded.unload(entity.uuid, entity)
             if (SpawnPopulationAccess.unloadedWild(entity)) {
-                val ids = RegionSpawnModule.managedRegionIds()
-                val regions = RegionModule.allRegions().filter { it.id in ids &&
-                    it.contains(entity.level().dimension().location().toString(), entity.x, entity.y, entity.z, entity.boundingBox) }.map { it.id }.toSet()
+                val regions = RegionSpawnModule.managedRegionsAt(entity)
                 if (regions.isNotEmpty()) unloaded[entity.uuid] = regions
             }
         } }
