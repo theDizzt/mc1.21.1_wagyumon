@@ -1,6 +1,9 @@
 package com.wagyumon.client
 
+import com.wagyumon.Bag
+import com.wagyumon.client.pokedex.DexButton
 import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
@@ -12,6 +15,22 @@ class BagScreen(menu: ChestMenu, inv: Inventory, title: Component) :
     AbstractContainerScreen<ChestMenu>(menu, inv, title) {
     private val texture = ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png")
     private var firstRow = 0
+    private lateinit var sortButton: DexButton
+
+    private fun canSort() = menu.carried.isEmpty && !isQuickCrafting && !isDragging
+
+    override fun init() {
+        super.init()
+        sortButton = addRenderableWidget(DexButton(leftPos + 50, topPos + 2, 58, 14,
+            Component.translatable("gui.wagyumon.bag.sort").string, { 0xFF247E84.toInt() }) {
+            if (canSort()) {
+                minecraft?.gameMode?.handleInventoryButtonClick(menu.containerId, Bag.SORT)
+                firstRow = 0
+                layoutRows()
+            }
+        })
+        sortButton.tooltip = Tooltip.create(Component.translatable("gui.wagyumon.bag.sort_hint"))
+    }
 
     init {
         imageHeight = 168
@@ -55,6 +74,7 @@ class BagScreen(menu: ChestMenu, inv: Inventory, title: Component) :
     }
 
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
+        sortButton.active = canSort()
         super.render(g, mx, my, delta)
         renderTooltip(g, mx, my)
     }

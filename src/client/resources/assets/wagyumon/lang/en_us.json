@@ -17,6 +17,8 @@
   "gui.wagyumon.quick_menu.town_map": "Town Map",
   "gui.wagyumon.quick_menu.pokedex": "Pokédex",
   "gui.wagyumon.quick_menu.bag": "Bag",
+  "gui.wagyumon.bag.sort": "Sort",
+  "gui.wagyumon.bag.sort_hint": "Merge matching stacks and sort all 54 bag slots by item ID.",
   "gui.wagyumon.quick_menu.card": "My Card",
   "gui.wagyumon.interact.profile": "Profile Card",
   "gui.wagyumon.interact.exchange": "Exchange Cards",

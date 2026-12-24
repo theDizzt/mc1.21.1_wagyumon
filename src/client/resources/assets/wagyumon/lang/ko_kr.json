@@ -17,6 +17,8 @@
   "gui.wagyumon.quick_menu.town_map": "타운맵",
   "gui.wagyumon.quick_menu.pokedex": "도감",
   "gui.wagyumon.quick_menu.bag": "가방",
+  "gui.wagyumon.bag.sort": "자동 정렬",
+  "gui.wagyumon.bag.sort_hint": "가방 54칸의 같은 아이템을 합치고 아이템 ID순으로 정렬합니다.",
   "gui.wagyumon.quick_menu.card": "내 카드",
   "gui.wagyumon.interact.profile": "프로필 카드",
   "gui.wagyumon.interact.exchange": "카드 교환",
