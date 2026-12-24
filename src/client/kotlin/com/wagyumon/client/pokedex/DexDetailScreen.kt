@@ -85,6 +85,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     private fun refreshForm() {
         evolutionRows = null
+        moveSections = null
         stopCry()
         val f = form
         genders = if (f == null) emptyList() else runCatching { manager.getSeenGenders(row.entry, f) }.getOrDefault(emptySet())
@@ -111,6 +112,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     // ---------- 조작 ----------
 
     override fun init() {
+        moveSections = null
         mapTarget = null
         clickable.clear()
         val right = width - leftW()
@@ -480,9 +482,29 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         list.groupBy { it.move.lowercase() }.mapValues { (_, defs) -> defs.minOf { it.number } }
     }
 
-    private fun moves(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
-        var y = y0
+    private data class MoveSection(val title: String, val rows: List<Pair<String, MoveTemplate>>)
+    private var moveSections: List<MoveSection>? = null
+
+    private fun buildMoveSections(): List<MoveSection> {
         val learnset = formData.moves
+        val result = mutableListOf<MoveSection>()
+        fun section(title: String, rows: List<Pair<String, MoveTemplate>>) {
+            if (rows.isNotEmpty()) result += MoveSection("$title (${rows.size})", rows)
+        }
+        section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "기본" else "Lv.$lv") to it } })
+        section("진화 시", learnset.evolutionMoves.map { "진화" to it })
+        section("기술머신", learnset.tmMoves.map { (tmNumbers[it.name.lowercase()]) to it }
+            .sortedWith(compareBy({ it.first ?: Int.MAX_VALUE }, { it.second.displayName.string }))
+            .map { (n, m) -> (n?.let { "TM" + it.toString().padStart(3, '0') } ?: "TM —") to m })
+        section("알 기술", learnset.eggMoves.sortedBy { it.displayName.string }.map { "" to it })
+        section("가르침", learnset.tutorMoves.sortedBy { it.displayName.string }.map { "" to it })
+        return result
+    }
+
+    private fun moves(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
+        val sections = moveSections ?: buildMoveSections().also { moveSections = it }
+        if (sections.isEmpty()) return note(g, x, y0, "배우는 기술 정보가 없습니다.")
+        var y = y0
         // 표 머리 (제목 + 위력·명중·PP + 밑줄). 흰 바탕을 깔아 고정됐을 때 아래 줄을 가린다.
         fun header(title: String, hy: Int) {
             g.fill(x - 2, hy - 3, x + w + 2, hy + 11, -1)
@@ -493,38 +515,32 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             rightText(g, "PP", x + w, hy, head)
             g.fill(x, hy + 10, x + w, hy + 11, 0xFFEDEEF1.toInt())
         }
-        // (제목, 머리 y, 마지막 줄 끝 y) — 스크롤로 머리가 위로 지나가면 맨 위에 고정해 다시 그린다.
-        val sections = ArrayList<Triple<String, Int, Int>>()
-        fun section(title: String, moves: List<Pair<String, MoveTemplate>>) {
-            if (moves.isEmpty()) return
-            val label = "$title (${moves.size})"
-            val hy = y
-            header(label, hy)
-            y += 12
-            moves.forEachIndexed { i, (prefix, move) ->
-                if (y > contentTop - 14 && y < contentBottom() + 2) {
-                    if (i % 2 == 1) g.fill(x - 2, y - 1, x + w + 2, y + 11, 0xFFF6F7F9.toInt()) // 줄무늬
-                    moveRow(g, x, y, w, prefix, move)
-                }
-                y += 12
-            }
-            sections += Triple(label, hy, y)
-            y += 8
-        }
-        section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "기본" else "Lv.$lv") to it } })
-        section("진화 시", learnset.evolutionMoves.map { "진화" to it })
-        section("기술머신", learnset.tmMoves.map { (tmNumbers[it.name.lowercase()]) to it }
-            .sortedWith(compareBy({ it.first ?: Int.MAX_VALUE }, { it.second.displayName.string }))
-            .map { (n, m) -> (n?.let { "TM" + it.toString().padStart(3, '0') } ?: "TM —") to m })
-        section("알 기술", learnset.eggMoves.sortedBy { it.displayName.string }.map { "" to it })
-        section("가르침", learnset.tutorMoves.sortedBy { it.displayName.string }.map { "" to it })
-        if (y == y0) return note(g, x, y, "배우는 기술 정보가 없습니다.")
-        // 엑셀 틀 고정처럼: 머리가 화면 위로 지나간 구역은 그 구역이 끝날 때까지 맨 위에 머리를 고정.
-        // 구역 끝이 다가오면 다음 구역 머리에 밀려 위로 같이 올라간다.
         val top = contentTop + 2
-        sections.firstOrNull { (_, hy, end) -> hy < top && end > top }?.let { (label, _, end) ->
-            header(label, minOf(top, end - 12))
+        val bottom = contentBottom() + 2
+        var stickyTitle: String? = null
+        var stickyY = top
+        for ((title, rows) in sections) {
+            val end = y + 12 + rows.size * 12
+            if (end > contentTop - 2 && y < bottom + 3) {
+                if (y + 12 > contentTop) header(title, y)
+                if (y < top && end > top) {
+                    stickyTitle = title
+                    stickyY = minOf(top, end - 12)
+                }
+                val start = y + 12
+                // 기존 표시 범위(contentTop - 14 < 행 위치 < bottom)를 행 번호로 변환한다.
+                val first = ((contentTop - 14 - start + 12) / 12).coerceAtLeast(0)
+                val limit = minOf(rows.size, (bottom - start + 11) / 12)
+                for (i in first until limit) {
+                    val rowY = start + i * 12
+                    val (prefix, move) = rows[i]
+                    if (i % 2 == 1) g.fill(x - 2, rowY - 1, x + w + 2, rowY + 11, 0xFFF6F7F9.toInt())
+                    moveRow(g, x, rowY, w, prefix, move)
+                }
+            }
+            y = end + 8
         }
+        stickyTitle?.let { header(it, stickyY) }
         return y - y0
     }
 

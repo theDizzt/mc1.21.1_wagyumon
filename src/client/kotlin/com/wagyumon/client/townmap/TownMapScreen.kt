@@ -49,7 +49,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private var numberedRoutes: Set<Int> = emptySet()
     private var labels: List<MapLabel> = emptyList()
         set(value) {
-            field = value
+            facilityMarkers = null
+            field = value.sortedBy { it.index == selected }
             numberedRoutes = value.filter { it.route }.mapTo(mutableSetOf()) { it.index }
         }
     /** 줌 배율(1~[MAX_ZOOM])과 확대된 지도 안에서 보이는 칸의 왼쪽 위 (픽셀). */
@@ -71,6 +72,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     /** 관리자 편집: 마커를 끌어 옮긴 위치(아직 저장 전)까지 반영한 장소 목록. */
     private var places = data.config.places
     private var pins = emptyList<TownNavigation.Pin>()
+    private var facilityMarkers: List<Marker>? = null
+    private var drawOrder = emptyList<Int>()
+    private var flightOrder = emptyList<Int>()
+    private var habitatPlaces = emptyList<MapPlace>()
+    private val facilityNames = mutableMapOf<String, String>()
 
     private fun navigationMenu() {
         val destinations = buildList {
@@ -157,7 +163,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         panX = cx * contentW - mapWidth / 2f
         panY = cy * contentH - mapHeight / 2f
         clampPan()
-        labels = mapLabels()
 
         // 오른쪽 스크롤 목록과 고른 장소 정보
         infoTop = height - 96
@@ -173,10 +178,15 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 selected = index
                 scroll = (index * ROW_H).coerceIn(0, maxScroll)
                 focus(places[index])
-                labels = mapLabels()
                 flightMessage = ""
             } else flightMessage = "이 서식지는 지도에 등록되지 않았습니다."
         }
+
+        // 선택한 장소를 마지막에 그린다. 날씨 유무는 서버 갱신에 맞춰 별도로 확인한다.
+        drawOrder = places.indices.sortedBy { it == selected }
+        flightOrder = drawOrder.filter { places[it].region in data.flyTargets }
+        habitatPlaces = places.filter { it.region in habitats }
+        labels = mapLabels()
 
         addRenderableWidget(DexButton(width - margin - 58, 10, 58, 14, "✕ 나가기", { accent }) { onClose() })
         addRenderableWidget(DexButton(width - margin - 120, 10, 58, 14, if (panels) "지도만" else "패널 보기", { accent }) {
@@ -235,7 +245,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             return
         }
         val buttonX = panelX + if (admin) 50 else 0
-        val caption = if (species.isEmpty()) "서식지 검색" else speciesName + " · " + places.count { it.region in habitats } + "곳"
+        val caption = if (species.isEmpty()) "서식지 검색" else speciesName + " · " + habitatPlaces.size + "곳"
         addRenderableWidget(DexButton(buttonX, 30, width - margin - buttonX, 14,
             font.plainSubstrByWidth(caption, width - margin - buttonX - 10), { habitatColor }, filled = species.isNotEmpty()) {
             habitatPicker()
@@ -322,8 +332,10 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         else -> data.flyReason
     }
 
-    private fun facilities(place: MapPlace) = place.facilities.split(',').map { com.wagyumon.feature.townmap.MapFacility.parse(it).name }
-        .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+    private fun facilities(place: MapPlace) = facilityNames.getOrPut(place.facilities) {
+        place.facilities.split(',').map { com.wagyumon.feature.townmap.MapFacility.parse(it).name }
+            .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+    }
 
     private fun flightName(place: MapPlace) = place.flightName.ifBlank { nameOf(place) }
 
@@ -466,7 +478,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             }
         }
         // 마커 위에 이름표, 고른 마커는 이웃보다 위에. 번호 있는 도로는 마커 대신 번호를 가운데에.
-        places.indices.sortedBy { it == selected }.forEach { index ->
+        drawOrder.forEach { index ->
             val place = places[index]
             if (index in numberedRoutes) return@forEach
             val x = markerX(place); val y = markerY(place)
@@ -474,7 +486,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             marker(g, place, index == selected)
             if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = describe(place)
         }
-        labels.sortedBy { it.index == selected }.forEach { label ->
+        labels.forEach { label ->
             val place = places[label.index]
             val fill = when {
                 label.index == selected -> accent
@@ -517,7 +529,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 hover = Component.literal("${nameOf(place)} · 우두머리 출현 지역")
         }
         if (!editing && habitats.isNotEmpty()) {
-            places.filter { it.region in habitats }.forEach { place ->
+            habitatPlaces.forEach { place ->
                 val x = markerX(place); val y = markerY(place)
                 if (!onMap(x, y)) return@forEach
                 val r = if (ticks % 30 < 15) 11 else 12
@@ -573,13 +585,13 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         return hover
     }
 
-    private fun weatherOrder() = places.indices.filter { weather.local(places[it].region) != null }.sortedBy { it == selected }
+    private fun weatherOrder() = drawOrder
     private fun hitWeather(place: MapPlace, mx: Double, my: Double): Boolean {
         val dx = mx - markerX(place) - 10
         val dy = my - markerY(place) + 9
         return dx * dx + dy * dy <= 49
     }
-    private fun pinOrder() = places.indices.filter { !showWeather && places[it].region in data.flyTargets }.sortedBy { it == selected }
+    private fun pinOrder() = if (showWeather) emptyList() else flightOrder
 
     private fun pinPoint(place: MapPlace): Pair<Int, Int> {
         val pin = place.flightPin ?: return markerX(place) to markerY(place)
@@ -645,6 +657,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun visiblePins(): List<Marker> {
         if (editing || !TownNavigation.showFacilities) return emptyList()
+        facilityMarkers?.let { return it }
         val markers = mutableListOf<Marker>()
         for (pin in pins) {
             val (x, y) = project(pin.target) ?: continue
@@ -657,6 +670,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 break
             }
         }
+        facilityMarkers = markers
         return markers
     }
 
@@ -907,13 +921,22 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 x + 6 to y - h - 5, x - w - 5 to y - h - 5,
                 x + 6 to y + 6, x - w - 5 to y + 6
             )
-            val best = candidates.map { (lx, ly) ->
+            val options = candidates.asSequence().map { (lx, ly) ->
                 MapLabel(index, label, lx.coerceIn(left, (left + mapWidth - w).coerceAtLeast(left)),
                     ly.coerceIn(top, (top + mapHeight - h).coerceAtLeast(top)), w, h)
-            }.minBy { candidate -> labels.sumOf { candidate.overlap(it) } * 4 + markers.sumOf { candidate.overlap(it) } }
-            if (index == selected) labels.removeAll { best.overlap(it) > 0 }
-            if (labels.none { best.overlap(it) > 0 } &&
-                (index == selected || markers.none { best.overlap(it) > 0 })) labels += best
+            }
+            if (index == selected) {
+                val best = options.minBy { candidate ->
+                    labels.sumOf { candidate.overlap(it) } * 4 + markers.sumOf { candidate.overlap(it) }
+                }
+                labels.removeAll { best.overlap(it) > 0 }
+                labels += best
+            } else {
+                // 일반 지명은 겹치면 표시하지 않으므로 첫 빈 자리에서 탐색을 끝낸다.
+                options.firstOrNull { candidate ->
+                    labels.none { candidate.overlap(it) > 0 } && markers.none { candidate.overlap(it) > 0 }
+                }?.let { labels += it }
+            }
         }
         return labels
     }
@@ -929,7 +952,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         panX = (panX + cx) * (zoom / old) - cx
         panY = (panY + cy) * (zoom / old) - cy
         clampPan()
-        labels = mapLabels()
         rebuildWidgets()
     }
 
@@ -1015,7 +1037,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             select(it.pin.index)
             return true
         }
-        if (showWeather) weatherOrder().lastOrNull { hitWeather(places[it], mouseX, mouseY) }?.let {
+        if (showWeather) weatherOrder().lastOrNull { weather.local(places[it].region) != null && hitWeather(places[it], mouseX, mouseY) }?.let {
             select(it)
             return true
         }
@@ -1034,7 +1056,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             }
         }
         // 지도 글자(도로 번호·이름), 그다음 마커. 빈 곳은 끌어서 지도를 옮긴다.
-        labels.sortedBy { it.index == selected }.lastOrNull {
+        labels.lastOrNull {
             mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
         }?.let { select(it.index); if (editing) draggingMarker = it.index; return true }
         places.forEachIndexed { index, place ->
@@ -1052,7 +1074,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         selected = index; flightMessage = ""
         val start = index * ROW_H
         scroll = scroll.coerceIn(start + ROW_H - listHeight, start).coerceIn(0, maxScroll)
-        labels = mapLabels()
         rebuildWidgets()
     }
 
