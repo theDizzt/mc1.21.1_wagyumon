@@ -31,14 +31,22 @@ internal class HabitatListScreen(
     private val known = DexData.dexes().flatMap { DexData.rows(it) }
         .filter { it.knowledge() != PokedexEntryProgress.UNREGISTERED }
         .mapTo(hashSetOf()) { it.species.resourceIdentifier.path }
-    private val rows = DexHabitatClient.byRegion[place.region].orEmpty().distinct()
-        .sortedByDescending { it.species == selected }
-    private val total = rows.map { it.species }.toSet()
+    private var index = DexHabitatClient.index
+    private var rows = emptyList<DexHabitats.Entry>()
+    private var discovery = ""
+
+    private fun refreshRows() {
+        index = DexHabitatClient.index
+        rows = index.byRegion[place.region].orEmpty().sortedByDescending { it.species == selected }
+        val total = index.speciesByRegion[place.region].orEmpty()
+        discovery = "발견 ${total.count { it in known }} / ${total.size}종"
+        offset = offset.coerceIn(0, limit)
+    }
     private val aspects = mutableMapOf<Pair<String, String>, Set<String>>()
     private val limit get() = (rows.size - visible).coerceAtLeast(0)
 
     override fun init() {
-        offset = offset.coerceIn(0, limit)
+        refreshRows()
         addRenderableWidget(DexButton(left + panelWidth - 59, top + 8, 50, 16, "지도", { green }) { onClose() })
         val y = firstY + visible * rowHeight + 5
         addRenderableWidget(DexButton(left + panelWidth - 50, y, 19, 16, "▲", { green }) { scroll(-1) })
@@ -46,7 +54,10 @@ internal class HabitatListScreen(
     }
 
     private fun scroll(delta: Int) { offset = (offset + delta).coerceIn(0, limit) }
-    override fun tick() { ticks++ }
+    override fun tick() {
+        ticks++
+        if (index !== DexHabitatClient.index) refreshRows()
+    }
     override fun isPauseScreen() = false
     override fun onClose() { minecraft?.setScreen(map) }
 
@@ -99,7 +110,7 @@ internal class HabitatListScreen(
         val titleText = place.name.ifBlank { place.region } + " · 출현 목록"
         g.drawString(font, DexDraw.bold(font.plainSubstrByWidth(titleText, w - 80)), x + 12, y + 11, ink, false)
         val event = OutbreakClient.active(place.region)
-        val status = "발견 ${total.count { it in known }} / ${total.size}종" +
+        val status = discovery +
             (event?.let { "    대량발생 · " + OutbreakClient.description(it) } ?: "")
         g.drawString(font, font.plainSubstrByWidth(status, w - 24), x + 12, y + 28, green, false)
         val over = entryAt(mouseX.toDouble(), mouseY.toDouble())

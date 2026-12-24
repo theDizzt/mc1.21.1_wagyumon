@@ -83,9 +83,23 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         pendingCry = known
     }
 
+    private data class DefenseGroup(val labels: List<String>, val color: Int)
+    private var defenseGroups: List<DefenseGroup>? = null
+
+    private fun buildDefenseGroups(data: FormData): List<DefenseGroup> {
+        val defenses = DexData.defenses(data.types.toList())
+        val weak = defenses.filter { it.second > 1f }.sortedByDescending { it.second }
+        val resist = defenses.filter { it.second in 0.01f..0.99f }.sortedBy { it.second }
+        val immune = defenses.filter { it.second == 0f }
+        return listOf(weak to 0xFFE5484D.toInt(), resist to 0xFF2FA36B.toInt(), immune to 0xFF6B7380.toInt()).map { (group, color) ->
+            DefenseGroup(group.map { (type, m) -> DexData.typeName(type) + " ×" + multiplier(m) }, color)
+        }
+    }
+
     private fun refreshForm() {
         evolutionRows = null
         moveSections = null
+        defenseGroups = null
         stopCry()
         val f = form
         genders = if (f == null) emptyList() else runCatching { manager.getSeenGenders(row.entry, f) }.getOrDefault(emptySet())
@@ -113,6 +127,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     override fun init() {
         moveSections = null
+        defenseGroups = null
         mapTarget = null
         clickable.clear()
         val right = width - leftW()
@@ -324,15 +339,11 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
         heading(g, x, y, "타입 상성 (받는 피해)")
         y += 14
-        val defenses = DexData.defenses(data.types.toList())
-        val weak = defenses.filter { it.second > 1f }.sortedByDescending { it.second }
-        val resist = defenses.filter { it.second in 0.01f..0.99f }.sortedBy { it.second }
-        val immune = defenses.filter { it.second == 0f }
-        for ((group, color) in listOf(weak to 0xFFE5484D.toInt(), resist to 0xFF2FA36B.toInt(), immune to 0xFF6B7380.toInt())) {
+        val groups = defenseGroups ?: buildDefenseGroups(data).also { defenseGroups = it }
+        for ((group, color) in groups) {
             if (group.isEmpty()) continue
             var px = x
-            group.forEach { (type, m) ->
-                val label = DexData.typeName(type) + " ×" + multiplier(m)
+            group.forEach { label ->
                 val cw = font.width(DexDraw.bold(label)) + 12
                 if (px + cw > x + w) { px = x; y += 15 }
                 px += DexDraw.softChip(g, font, label, px, y, color) + 4
@@ -681,10 +692,15 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     // --- 서식지 (서버의 영역별 야생 스폰 설정, region_spawns.json)
     private fun habitats(g: GuiGraphics, x: Int, y0: Int, w: Int): Int {
-        val entries = DexHabitatClient.of(row.species.resourceIdentifier.path)
+        val entries = DexHabitatClient.index.regionsFor(row.species.resourceIdentifier.path)
         if (entries.isEmpty()) return note(g, x, y0, "야생에서 만날 수 있는 곳이 없습니다.")
         var y = y0
-        entries.groupBy { it.regionId }.forEach { (regionId, list) ->
+        entries.forEach { (regionId, list) ->
+            val end = y + 16 + list.size * 14 + 8
+            if (end < contentTop || y > contentBottom() + 2) {
+                y = end
+                return@forEach
+            }
             val region = list.first().region
             // 영역 제목: 강조 막대 + 굵은 이름 + 구분선
             g.fill(x, y + 1, x + 2, y + 10, accent)
@@ -698,6 +714,10 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             }
             y += 16
             list.forEachIndexed { i, e ->
+                if (y + 14 < contentTop || y > contentBottom() + 2) {
+                    y += 14
+                    return@forEachIndexed
+                }
                 if (i % 2 == 1) g.fill(x, y - 2, x + w, y + 12, 0xFFF6F7F9.toInt())
                 // 서식지 칩 (색 = 서식지), 레벨, 조건, 오른쪽 희귀도
                 val (habitatName, habitatColor) = HABITAT[e.habitat] ?: (e.habitat to 0xFF8A9099.toInt())

@@ -75,6 +75,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private var facilityMarkers: List<Marker>? = null
     private var drawOrder = emptyList<Int>()
     private var flightOrder = emptyList<Int>()
+    private var habitatIndex = DexHabitatClient.index
     private var habitatPlaces = emptyList<MapPlace>()
     private val facilityNames = mutableMapOf<String, String>()
 
@@ -109,7 +110,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val regions = places.mapTo(hashSetOf()) { it.region }
         val options = DexData.dexes().flatMap { DexData.rows(it) }.mapNotNull { row ->
             val id = row.species.resourceIdentifier.path
-            if (DexHabitatClient.of(id).none { it.regionId in regions } ||
+            if (habitatIndex.regionsFor(id).keys.none { it in regions } ||
                 row.knowledge() == PokedexEntryProgress.UNREGISTERED) null
             else Option(id, row.species.translatedName.string)
         }.distinctBy { it.id }
@@ -117,7 +118,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             listOf(Option("-", "서식지 표시 해제")) + options, species) { id ->
             flightMessage = ""
             species = if (id == "-") "" else id
-            focusRegion = DexHabitatClient.of(species).firstOrNull { entry -> places.any { it.region == entry.regionId } }?.regionId
+            focusRegion = DexHabitatClient.index.regionsFor(species).keys.firstOrNull { it in regions }
         })
     }
 
@@ -170,7 +171,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         listBottom = infoTop - 6
         scroll = scroll.coerceIn(0, maxScroll)
         thumbGrab = -1.0
-        habitats = DexHabitatClient.of(species).mapTo(hashSetOf()) { it.regionId }
+        habitatIndex = DexHabitatClient.index
+        habitats = habitatIndex.regionsFor(species).keys
         focusRegion?.let { target ->
             focusRegion = null
             val index = places.indexOfFirst { it.region == target }
@@ -341,9 +343,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun guide(place: MapPlace): String = buildString {
         if (showWeather) append("\n현재 날씨 · " + weather.label(place.region))
-        val entries = DexHabitatClient.byRegion[place.region].orEmpty()
-        if (entries.isNotEmpty()) append("\n출현 목록 · ${entries.distinctBy { it.species }.size}종")
-        if (place.region in DexHabitatClient.bossRegions) append("\n우두머리 출현 지역")
+        val count = habitatIndex.speciesByRegion[place.region]?.size ?: 0
+        if (count > 0) append("\n출현 목록 · ${count}종")
+        if (place.region in habitatIndex.bossRegions) append("\n우두머리 출현 지역")
         if (place.region in data.flyTargets) append("\n공중날기 · ${flightName(place)}\n" + flyReason(place).ifEmpty { "이용 가능" })
         if (place.facilities.isNotBlank()) append("\n주요 시설 · " + facilities(place))
     }
@@ -353,6 +355,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     override fun tick() {
         ticks++
+        if (habitatIndex !== DexHabitatClient.index) rebuildWidgets()
         if (showWeather) weather.tick()
         if (flying && ++flightTicks > 200) { flying = false; flightMessage = "응답이 늦습니다. 지도를 다시 열어 확인하세요."; rebuildWidgets() }
     }
@@ -517,7 +520,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 hover = Component.literal("대량발생 · ${nameOf(place)}\n${OutbreakClient.description(info)} 남음\n대상 우선 추첨 ${info.chance}%")
         }
         if (!editing) for (place in places) {
-            if (place.region !in DexHabitatClient.bossRegions) continue
+            if (place.region !in habitatIndex.bossRegions) continue
             val x = markerX(place) - 10
             val y = markerY(place) - 8
             if (!onMap(x, y)) continue
