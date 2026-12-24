@@ -349,7 +349,7 @@ object MapForms {
                 openTownMap(player, "범위를 영역에 맞췄습니다 (가로:세로 4:3, 둘레 여백 포함).")
             }
             "redraw" -> {
-                if (!TownMapModule.redraw()) throw Invalid("지도를 그리지 못했습니다. 서버 로그를 확인하세요.")
+                if (!TownMapModule.redraw(forceImage = true)) throw Invalid("지도를 그리지 못했습니다. 서버 로그를 확인하세요.")
                 openTownMap(player, "지도를 다시 그렸습니다.")
             }
             "export" -> {

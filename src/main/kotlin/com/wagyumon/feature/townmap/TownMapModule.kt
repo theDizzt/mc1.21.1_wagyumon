@@ -34,6 +34,7 @@ object TownMapModule : WagyumonModule {
     /** The townMap section as written in region.json, before regions are merged in (change detection). */
     private var source = TownMapConfig()
     private var regionRevision = -1L
+    private var imageInputs: TownMapArtwork.ImageInputs? = null
     private var image = byteArrayOf()
     private var imageWidth = 0
     private var imageHeight = 0
@@ -80,6 +81,7 @@ object TownMapModule : WagyumonModule {
         FlightMonuments.clear()
         TownWeatherLayer.clear()
         satellite = null
+        imageInputs = null
         rendering = false
         TownMapFlight.clear()
         pending.clear(); opened.clear(); image = byteArrayOf(); config = TownMapConfig()
@@ -94,59 +96,51 @@ object TownMapModule : WagyumonModule {
         TownWeatherLayer.leave(player.uuid)
     }
 
-    private fun reload(mode: Boolean? = null): Boolean = try {
+    private fun reload(mode: Boolean? = null, forceImage: Boolean = false): Boolean = try {
         val directory = ConfigManager.configDir.resolve("townmap")
         Files.createDirectories(directory)
         val written = RegionModule.townMapConfig().also { it.validate() }
         val imageFile = directory.resolve("map.png")
-        var bytes = if (Files.exists(imageFile)) {
+        val background = if (Files.exists(imageFile)) {
             require(imageFile.toRealPath().parent == directory.toRealPath()) { "map.png는 townmap 폴더 안에 있어야 합니다." }
             require(Files.size(imageFile) in 33..MAP_IMAGE_LIMIT.toLong()) { "map.png 최대 4 MiB" }
             Files.readAllBytes(imageFile)
         } else byteArrayOf()
-        var width = 0; var height = 0
-        if (bytes.isNotEmpty()) {
-            val header = ByteBuffer.wrap(bytes)
-            require(header.getLong(0) == -8552249625308161526L && header.getInt(8) == 13 && header.getInt(12) == 0x49484452) { "PNG 이미지만 지원합니다." }
-            width = header.getInt(16); height = header.getInt(20)
-            require(width in 1..2048 && height in 1..2048) { "지도 최대 2048×2048" }
-            val decoded = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
-                ?: error("지도 PNG를 읽을 수 없습니다.")
-            try { require(decoded.width == width && decoded.height == height) { "지도 이미지 크기 불일치" } }
-            finally { decoded.flush() }
-        }
-        // map.png is aligned to the written bounds; without one the drawing is framed around the regions.
-        val framed = if (bytes.isEmpty()) TownMapArtwork.fit(written, RegionModule.allRegions()) else written
+        val regions = RegionModule.allRegions()
+        val framed = if (background.isEmpty()) TownMapArtwork.fit(written, regions) else written
         val next = withKinds(withRegionPlaces(framed)).also { it.validate() }
         val server = Wagyumon.server
-        val scan = server?.let {
-            val file = modeFile(it)
-            val enabled = mode ?: if (Files.isRegularFile(file)) Files.readString(file).trim() == "satellite"
-                else bytes.isEmpty()
-            if (enabled) TownMapSatellite(next, RegionModule.allRegions(), it) else null
-        }
-        bytes = scan?.render() ?: TownMapArtwork.render(next, RegionModule.allRegions(), bytes)
-        val renderedHeader = ByteBuffer.wrap(bytes)
-        width = renderedHeader.getInt(16); height = renderedHeader.getInt(20)
-        val nextHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-        if (mode != null && server != null) {
-            val file = modeFile(server)
-            Files.createDirectories(file.parent)
-            Files.writeString(file, if (mode) "satellite" else "normal")
-        }
-        satellite = scan
-        rendering = false
-        nextScan = 0
-        source = written; config = next; image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
+        val useSatellite = server != null && (mode ?: modeFile(server).let { file ->
+            if (Files.isRegularFile(file)) Files.readString(file).trim() == "satellite" else background.isEmpty()
+        })
+        val inputs = TownMapArtwork.imageInputs(next, regions, useSatellite, background)
+        val rebuild = forceImage || !inputs.matches(imageInputs)
+        if (rebuild) {
+            if (background.isNotEmpty()) validateBackground(background)
+            val scan = if (useSatellite) TownMapSatellite(next, regions, requireNotNull(server)) else null
+            val bytes = scan?.render() ?: TownMapArtwork.render(next, regions, background)
+            val header = ByteBuffer.wrap(bytes)
+            val width = header.getInt(16)
+            val height = header.getInt(20)
+            val nextHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+            if (mode != null && server != null) saveMode(server, mode)
+            // Publish only after rendering succeeds. An older asynchronous scan cannot replace this image.
+            satellite = scan
+            rendering = false
+            nextScan = 0
+            image = bytes; imageWidth = width; imageHeight = height; hash = nextHash
+            imageInputs = inputs
+        } else if (mode != null && server != null) saveMode(server, mode)
+        // In-flight transfers own immutable PNG snapshots, including during a metadata-only refresh.
+        source = written; config = next
         regionRevision = RegionModule.revision
         TownWeatherLayer.invalidate()
-        pending.clear()
         TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
             runCatching { record(player, RegionModule.current(player).map { region -> region.id }) }
                 .onFailure { Wagyumon.LOGGER.warn("타운맵 방문 기록 갱신 실패: {}", player.uuid, it) }
         }
-        Wagyumon.LOGGER.info("타운맵 로드: {} / 장소 {}개", config.title, config.places.size)
+        Wagyumon.LOGGER.info("타운맵 로드: {} / 장소 {}개 / 배경 {}", config.title, config.places.size, if (rebuild) "생성" else "재사용")
         true
     } catch (e: Exception) { Wagyumon.LOGGER.error("타운맵 로드 실패: 이전 설정 유지", e); false }
 
@@ -221,7 +215,24 @@ object TownMapModule : WagyumonModule {
     /** Editor: the marker as the map currently shows it (written or automatic). */
     internal fun placeOf(region: String): MapPlace? = config.places.firstOrNull { it.region == region }
     /** Editor: re-read region.json and redraw the map now. */
-    internal fun redraw(): Boolean = reload()
+    internal fun redraw(forceImage: Boolean = false): Boolean = reload(forceImage = forceImage)
+
+    private fun saveMode(server: MinecraftServer, satelliteMode: Boolean) {
+        val file = modeFile(server)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, if (satelliteMode) "satellite" else "normal")
+    }
+
+    private fun validateBackground(bytes: ByteArray) {
+        val header = ByteBuffer.wrap(bytes)
+        require(header.getLong(0) == -8552249625308161526L && header.getInt(8) == 13 && header.getInt(12) == 0x49484452) { "PNG 이미지만 지원합니다." }
+        val width = header.getInt(16); val height = header.getInt(20)
+        require(width in 1..2048 && height in 1..2048) { "지도 최대 2048×2048" }
+        val decoded = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
+            ?: error("지도 PNG를 읽을 수 없습니다.")
+        try { require(decoded.width == width && decoded.height == height) { "지도 이미지 크기 불일치" } }
+        finally { decoded.flush() }
+    }
     /** Editor: whether an admin-made config/wagyumon/townmap/map.png is used as the background. */
     internal fun hasBackground(): Boolean = Files.exists(ConfigManager.configDir.resolve("townmap").resolve("map.png"))
     /** Editor: writes the drawn map to townmap/map_generated.png (rename to map.png to paint over it). */

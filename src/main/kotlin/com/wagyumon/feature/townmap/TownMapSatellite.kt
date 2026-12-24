@@ -28,7 +28,7 @@ import java.nio.file.StandardCopyOption
 import javax.imageio.ImageIO
 import kotlin.math.*
 
-/** Only the composited PNG leaves the server. A new coverage mask is built on every region reload. */
+/** Only the composited PNG leaves the server. The scanner is retained across metadata-only reloads. */
 internal class TownMapSatellite(val map: TownMapConfig, regions: List<RegionDefinition>, server: MinecraftServer) {
     private val dx = map.maxX - map.minX
     private val dz = map.maxZ - map.minZ

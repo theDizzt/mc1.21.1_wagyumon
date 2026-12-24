@@ -87,6 +87,43 @@ object TownMapArtwork {
             it.properties.get("placeholder")?.takeIf { p -> p.isJsonPrimitive }?.asBoolean != true
     }
 
+    // Keep the key in drawing order. Labels, flight rules, facilities, weather and
+    // music are separate layers. A name can still change the inferred kind or color.
+    internal data class Layer(
+        val footprint: List<List<List<Double>>>, val priority: Int, val kind: MapKind,
+        val color: Int?, val gate: Boolean, val half: String?, val landSize: String?
+    )
+
+    internal class ImageInputs(
+        private val frame: TownMapConfig, private val layers: List<Layer>,
+        private val satellite: Boolean, private val background: ByteArray
+    ) {
+        fun matches(other: ImageInputs?): Boolean = other != null && satellite == other.satellite &&
+            frame == other.frame && layers == other.layers && background.contentEquals(other.background)
+    }
+
+    internal fun imageInputs(map: TownMapConfig, regions: List<RegionDefinition>, satellite: Boolean,
+                             background: ByteArray): ImageInputs {
+        val frame = map.copy(title = "", places = emptyList(), requiredFlyBadges = emptyList())
+        val layers = drawn(map, regions).map { r ->
+            val type = kind(r)
+            val half = r.properties.get("mapWaterHalf")?.takeIf { it.isJsonPrimitive }?.asString
+            val size = r.properties.get("mapLandSize")?.takeIf { it.isJsonPrimitive }?.asString
+            Layer(r.shapes.map(::corners), r.priority,
+                if (satellite) coverageKind(type) else type,
+                if (!satellite && type == MapKind.TOWN) townColor(r) else null,
+                !satellite && background.isEmpty() && isGate(r),
+                if (satellite) null else half, if (!satellite && half == "around") size else null)
+        }
+        return ImageInputs(frame, layers, satellite, background)
+    }
+
+    // The satellite mask distinguishes only water-adjacent and ordinary land.
+    private fun coverageKind(kind: MapKind) = when (kind) {
+        MapKind.SEA, MapKind.HARBOR, MapKind.BEACH, MapKind.ISLAND -> MapKind.SEA
+        else -> MapKind.LANDMARK
+    }
+
     private fun corners(shape: com.wagyumon.feature.region.RegionShape): List<List<Double>> =
         if (shape.type == "cuboid") listOf(
             listOf(shape.min[0], shape.min[2]), listOf(shape.max[0], shape.min[2]),
@@ -160,10 +197,7 @@ object TownMapArtwork {
         val g = mask.createGraphics()
         try {
             drawn(map, regions).sortedBy { it.priority }.forEach { region ->
-                val water = when (kind(region)) {
-                    MapKind.SEA, MapKind.HARBOR, MapKind.BEACH, MapKind.ISLAND -> true
-                    else -> false
-                }
+                val water = coverageKind(kind(region)) == MapKind.SEA
                 g.color = Color(if (water) 2 else 1)
                 region.shapes.forEach { g.fill(path(map, corners(it), w.toDouble(), h.toDouble())) }
             }
