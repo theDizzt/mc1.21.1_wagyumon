@@ -1,89 +1,109 @@
 package com.wagyumon.client.townmap
 
+import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.blaze3d.vertex.VertexConsumer
 import com.mojang.math.Axis
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.feature.townmap.FlightGeometry
 import com.wagyumon.feature.townmap.FlightMarkers
+import com.wagyumon.feature.townmap.FlightMonument
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.renderer.LightTexture
+import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.OverlayTexture
-import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.Blocks
+import net.minecraft.client.renderer.texture.TextureAtlasSprite
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.inventory.InventoryMenu
+import net.minecraft.world.phys.AABB
 
 /** Render at the exact landing point without placing blocks or occupying the arrival hitbox. */
 internal object FlightMonumentRenderer {
-    private var markers: FlightMarkers? = null
+    private class Marker(val spot: FlightMonument) {
+        val body = AABB(spot.x - 1, spot.y, spot.z - 1, spot.x + 1, spot.y + (if (spot.floorOnly) .07 else 3.05), spot.z + 1)
+        // The four-block nameplate rotates on both axes, independently of the crest.
+        val label = AABB(spot.x - 2.1, spot.y + 1.15, spot.z - 2.1, spot.x + 2.1, spot.y + 5.35, spot.z + 2.1)
+    }
+
+    private var dimension = ""
+    private var markers = emptyList<Marker>()
+    private val labels = ArrayList<FlightMonument>()
+    private val textures = FlightGeometry.Material.entries.map { ResourceLocation.withDefaultNamespace("block/" + it.texture) }
+    private val sprites = arrayOfNulls<TextureAtlasSprite>(textures.size)
 
     fun register() {
-        WagyumonClientNetwork.receive(FlightMarkers.TYPE) { packet, _ -> markers = packet }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> markers = null }
+        WagyumonClientNetwork.receive(FlightMarkers.TYPE) { packet, _ ->
+            dimension = packet.dimension
+            markers = packet.spots.map(::Marker)
+        }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+            dimension = ""; markers = emptyList(); labels.clear(); sprites.fill(null)
+        }
         WorldRenderEvents.AFTER_ENTITIES.register(::render)
     }
 
+    private fun draw(mesh: List<FlightGeometry.Face>, pose: PoseStack.Pose, out: VertexConsumer) {
+        for (i in mesh.indices) {
+            val face = mesh[i]
+            val sprite = sprites[face.material.ordinal]!!
+            val n = face.normal
+            for (j in 0..3) {
+                val v = face.corners[j]
+                out.addVertex(pose, v.x(), v.y(), v.z()).setColor(-1)
+                    .setUv(if (j < 2) sprite.u0 else sprite.u1, if (j == 0 || j == 3) sprite.v0 else sprite.v1)
+                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(pose, n.x(), n.y(), n.z())
+            }
+        }
+    }
+
     private fun render(context: WorldRenderContext) {
-        val data = markers ?: return
-        if (data.spots.isEmpty() || context.world().dimension().location().toString() != data.dimension) return
+        if (markers.isEmpty() || context.world().dimension().location().toString() != dimension) return
         val pose = context.matrixStack() ?: return
         val buffers = context.consumers() ?: return
+        val frustum = context.frustum() ?: return
         val camera = context.camera()
         val eye = camera.position
         val client = Minecraft.getInstance()
-        val light = LightTexture.FULL_BRIGHT
-        fun part(block: Block, x: Float, y: Float, z: Float, w: Float, h: Float, depth: Float) {
-            pose.pushPose()
-            pose.translate(x - w / 2, y - h / 2, z - depth / 2)
-            pose.scale(w, h, depth)
-            client.blockRenderer.renderSingleBlock(block.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY)
-            pose.popPose()
-        }
-        for (spot in data.spots) {
+        var out: VertexConsumer? = null
+        labels.clear()
+        for (marker in markers) {
+            val spot = marker.spot
             val distance = eye.distanceToSqr(spot.x, spot.y, spot.z)
-            if (distance > 64 * 64) continue
+            if (distance > FlightGeometry.RANGE * FlightGeometry.RANGE) continue
+            val detailed = distance <= FlightGeometry.DETAIL * FlightGeometry.DETAIL
+            if (detailed && !spot.floorOnly && !client.options.hideGui && frustum.isVisible(marker.label)) labels.add(spot)
+            if (!frustum.isVisible(marker.body)) continue
+            if (out == null) {
+                // Resolve once per visible frame so resource-pack swaps cannot leave stale UVs.
+                val atlas = client.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                for (i in textures.indices) sprites[i] = atlas.apply(textures[i])
+                out = buffers.getBuffer(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS))
+            }
             pose.pushPose()
             pose.translate(spot.x - eye.x, spot.y - eye.y, spot.z - eye.z)
-            // Octagonal landing ring with four gold compass points.
-            for (i in 0..7) {
-                pose.pushPose()
-                pose.mulPose(Axis.YP.rotationDegrees(i * 45f))
-                part(Blocks.LAPIS_BLOCK, 0f, .022f, .73f, .64f, .04f, .15f)
-                part(if (i % 2 == 0) Blocks.GOLD_BLOCK else Blocks.QUARTZ_BLOCK,
-                    0f, .05f, .73f, if (i % 2 == 0) .20f else .47f, .025f, .09f)
-                pose.popPose()
+            draw(FlightGeometry.floor(detailed), pose.last(), out)
+            if (!spot.floorOnly) {
+                pose.translate(0f, 2.65f, 0f)
+                pose.mulPose(Axis.YP.rotationDegrees(-camera.yRot))
+                draw(FlightGeometry.crest(detailed), pose.last(), out)
             }
-            if (spot.floorOnly) {
-                pose.popPose()
-                continue
-            }
-            // Winged crystal above head height. Keep the wings facing the viewer.
-            pose.translate(0f, 2.65f, 0f)
-            pose.mulPose(Axis.YP.rotationDegrees(-camera.yRot))
-            for (sign in -1..1 step 2) {
-                val side = sign.toFloat()
-                for (i in 0..2) {
-                    part(Blocks.QUARTZ_BLOCK, side * (.36f + i * .14f), -.12f + i * .14f,
-                        0f, .35f + i * .06f, .125f, .14f)
-                    part(Blocks.GOLD_BLOCK, side * (.525f + i * .17f), -.12f + i * .14f,
-                        0f, .06f, .125f, .15f)
-                }
-            }
-            pose.pushPose()
-            pose.mulPose(Axis.ZP.rotationDegrees(45f))
-            part(Blocks.GOLD_BLOCK, 0f, 0f, 0f, .49f, .49f, .24f)
-            part(Blocks.DIAMOND_BLOCK, 0f, 0f, 0f, .36f, .36f, .30f)
             pose.popPose()
-            pose.popPose()
+        }
 
-            if (distance > 32 * 32 || client.options.hideGui) continue
+        // Font rendering switches buffer types. Finish all solid geometry before drawing labels.
+        for (spot in labels) {
             pose.pushPose()
             pose.translate(spot.x - eye.x, spot.y + 3.25 - eye.y, spot.z - eye.z)
             pose.mulPose(camera.rotation())
-            val scale = minOf(.028f, 4f / client.font.width(spot.name).coerceAtLeast(1))
+            val width = client.font.width(spot.name)
+            val scale = minOf(.028f, 4f / width.coerceAtLeast(1))
             pose.scale(scale, -scale, scale)
-            client.font.drawInBatch(spot.name, -client.font.width(spot.name) / 2f, 0f, -1, false,
-                pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0xAA122B43.toInt(), light)
+            client.font.drawInBatch(spot.name, -width / 2f, 0f, -1, false,
+                pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0xAA122B43.toInt(), LightTexture.FULL_BRIGHT)
             pose.popPose()
         }
     }
