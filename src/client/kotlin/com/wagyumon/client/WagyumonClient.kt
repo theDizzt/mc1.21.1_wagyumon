@@ -86,6 +86,7 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.signboard.SignBoardRenderer(context) }
         )
         ClientMusicPlayer.register()
+        com.wagyumon.client.battle.BattleHud.registerEffects()
         RegionTitleOverlay.register()
         com.wagyumon.client.pokedex.DexHabitatClient.register()
         com.wagyumon.client.weather.ClientWeather.register()

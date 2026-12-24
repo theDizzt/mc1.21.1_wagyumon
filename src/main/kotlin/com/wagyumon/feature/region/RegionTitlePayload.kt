@@ -19,6 +19,7 @@ data class RegionTitlePayload(
     val song: String,
     val accent: Int,
     val chime: Boolean,
+    val theme: RegionTitleTheme = RegionTitleTheme.TOWN,
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -34,6 +35,7 @@ data class RegionTitlePayload(
                 song = buffer.readUtf(520),
                 accent = buffer.readInt() and 0xFFFFFF,
                 chime = buffer.readBoolean(),
+                theme = RegionTitleTheme.resolve(buffer.readUtf(16), "", false),
             )
 
             override fun encode(buffer: RegistryFriendlyByteBuf, value: RegionTitlePayload) {
@@ -42,6 +44,7 @@ data class RegionTitlePayload(
                 buffer.writeUtf(value.song, 520)
                 buffer.writeInt(value.accent and 0xFFFFFF)
                 buffer.writeBoolean(value.chime)
+                buffer.writeUtf(value.theme.id, 16)
             }
         }
 

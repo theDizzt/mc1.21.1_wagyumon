@@ -74,6 +74,7 @@ object Wagyumon : ModInitializer {
         com.wagyumon.feature.editor.EditorTools.registerTab()
 
         VersionHandshake.register()
+        com.wagyumon.feature.battle.CriticalHitPayload.register()
         Bag.register()
         CobblemonHooks.register()
         com.wagyumon.feature.editor.PokemonEditor.register()

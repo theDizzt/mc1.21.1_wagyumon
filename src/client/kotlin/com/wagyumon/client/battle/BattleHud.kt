@@ -26,6 +26,15 @@ import net.minecraft.resources.ResourceLocation
  * - 아군 숫자는 왼쪽, 상대 퍼센트는 오른쪽. 타일 위 반짝이 장식.
  */
 object BattleHud {
+    private var battleId: java.util.UUID? = null
+    private val gauges = mutableMapOf<Int, com.wagyumon.feature.battle.GaugeMotion>()
+
+    fun registerEffects() {
+        com.wagyumon.client.network.WagyumonClientNetwork.receive(com.wagyumon.feature.battle.CriticalHitPayload.TYPE) { packet, _ ->
+            if (packet.battle == battleId) gauges.values.forEach { it.crit(packet.target, net.minecraft.Util.getMillis()) }
+        }
+    }
+
     private const val INSET = 10
     private const val TILE_HEIGHT = 40
     private const val COMPACT_TILE_HEIGHT = 28
@@ -103,7 +112,7 @@ object BattleHud {
     @JvmStatic fun drawTileFront(g: GuiGraphics, x: Float, y: Float, compact: Boolean, reversed: Boolean, player: Boolean,
                                  level: Int, name: Component, gender: Gender?, status: PersistentStatus?,
                                  maxHealth: Int, health: Float, flatHealth: Boolean, dex: PokedexEntryProgress?,
-                                 pokemon: Pokemon?, opacity: Float, stages: List<Pair<String, Int>> = emptyList()) {
+                                 pokemon: Pokemon?, opacity: Float, rank: Int, target: java.util.UUID?, stages: List<Pair<String, Int>> = emptyList()) {
         if (maskActive) { BattleTheme.endPortraitMask(g); maskActive = false }
         if (opacity <= 0.03f) return
         val b = Box(x, y, compact, reversed)
@@ -152,8 +161,15 @@ object BattleHud {
         val barY = maxOf(b.py + b.portrait - barH + 1, (nameY + 8 * nameScale + 1).toInt())
         val barX = if (reversed) b.ix else b.ix - 3
         val barW = b.iw + 3
+        val current = com.cobblemon.mod.common.client.CobblemonClient.battle?.battleId
+        if (current != battleId) {
+            gauges.clear()
+            battleId = current
+        }
+        val motion = gauges.getOrPut(if (player) rank else rank.inv()) { com.wagyumon.feature.battle.GaugeMotion() }
+        motion.update(target, maxHealth, ratio, net.minecraft.Util.getMillis())
         BattleTheme.battleGauge(g, barX, barY, barW, barH, ratio,
-            if (player && pokemon != null) expProgress(pokemon) else null, reversed, opacity)
+            if (player && pokemon != null) expProgress(pokemon) else null, reversed, opacity, motion)
         // 실제 화면 픽셀 크기에 맞춘 숫자와 외곽선을 한 번에 그린다.
         val gui = Minecraft.getInstance().window.guiScale.toFloat()
         val main = ceil(if (flatHealth) health else ratio * 100f).toInt().coerceAtLeast(0).toString()

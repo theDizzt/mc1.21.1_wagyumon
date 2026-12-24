@@ -4,6 +4,7 @@ import com.wagyumon.client.font.LogoText
 import com.wagyumon.client.font.WagyumonFonts
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.region.RegionTitlePayload
+import com.wagyumon.feature.region.RegionTitleTheme
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.minecraft.Util
@@ -43,6 +44,7 @@ object RegionTitleOverlay {
     private const val SPARKLES = 18
 
     private class Active(val payload: RegionTitlePayload, val start: Long) {
+        val step = min(LETTER_STEP_MS, 1350f / payload.name.length.coerceAtLeast(1))
         val name: Component = Component.literal(payload.name).withStyle { it.withFont(WagyumonFonts.TITLE) }
         val letters: List<Component> = payload.name.codePoints().toArray()
             .map { Component.literal(String(Character.toChars(it))).withStyle { s -> s.withFont(WagyumonFonts.TITLE) } }
@@ -105,7 +107,7 @@ object RegionTitleOverlay {
         }
 
         // 반짝이
-        drawSparkles(graphics, t, cx, top, bottom, lineHalf, accent, fade)
+        drawSparkles(graphics, t, cx, top, bottom, lineHalf, accent, fade, state.payload.theme)
 
         // 지역 이름: 한 글자씩
         val nameW = font.width(state.name) * nameScale
@@ -113,14 +115,14 @@ object RegionTitleOverlay {
         val pose = graphics.pose()
         val box = LogoText.Box(cx - nameW / 2f, nameY, cx + nameW / 2f, nameY + nameH)
         // 후광: 이름이 완성될 때 한 번 환하게 피었다가, 이후 천천히 숨 쉬듯 일렁인다.
-        val bloomAt = LETTER_START_MS + state.letters.size * LETTER_STEP_MS + LETTER_MS * 0.6f
+        val bloomAt = LETTER_START_MS + state.letters.size * state.step + LETTER_MS * 0.6f
         val bloom = clamp01((t - bloomAt) / 500f)
         val glow = 0.85f + 0.55f * sin(bloom * PI).toFloat() + 0.12f * sin(t / 420.0).toFloat()
         // 층(그림자 → 크롬 테두리 → 안쪽 테두리 → 채움)마다 모든 글자를 그리고 flush 해서 순서를 지킨다.
         for (layer in LogoText.LAYERS) {
             var x = cx - nameW / 2f
             state.letters.forEachIndexed { i, letter ->
-                val p = clamp01((t - LETTER_START_MS - i * LETTER_STEP_MS) / LETTER_MS)
+                val p = clamp01((t - LETTER_START_MS - i * state.step) / LETTER_MS)
                 if (p > 0f) {
                     val dy = (1f - easeOutBack(p)) * 8f
                     pose.pushPose()
@@ -135,7 +137,7 @@ object RegionTitleOverlay {
         }
 
         // 빛줄기: 이름이 다 나온 뒤 한 번 지나감
-        val nameDone = LETTER_START_MS + state.letters.size * LETTER_STEP_MS + LETTER_MS * 0.6f
+        val nameDone = LETTER_START_MS + state.letters.size * state.step + LETTER_MS * 0.6f
         // 이름 끝의 별 (로고 오른쪽 별): 이름이 완성되면 튀어나와 반짝인다
         val star = clamp01((t - nameDone) / 380f)
         if (star > 0f) {
@@ -158,7 +160,7 @@ object RegionTitleOverlay {
 
         // 설명 / 곡 정보
         var lineY = (nameY + nameH + 4).roundToInt()
-        val textStart = LETTER_START_MS + state.letters.size * LETTER_STEP_MS
+        val textStart = LETTER_START_MS + state.letters.size * state.step
         if (hasDesc) {
             val p = clamp01((t - textStart - 50f) / 400f)
             val a = (255 * easeOutCubic(p) * fade).roundToInt()
@@ -246,7 +248,7 @@ object RegionTitleOverlay {
         g.fill(x - 1, y, x + 2, y + 1, c)
     }
 
-    private fun drawSparkles(g: GuiGraphics, t: Float, cx: Int, top: Int, bottom: Int, half: Int, accent: Int, fade: Float) {
+    private fun drawSparkles(g: GuiGraphics, t: Float, cx: Int, top: Int, bottom: Int, half: Int, accent: Int, fade: Float, theme: RegionTitleTheme) {
         if (half <= 0) return
         for (i in 0 until SPARKLES) {
             // 개체별 고정 난수
@@ -255,13 +257,24 @@ object RegionTitleOverlay {
             val life = 800f + r2 * 700f
             val p = (t - born) / life
             if (p !in 0f..1f) continue
-            val x = cx + ((r3 * 2f - 1f) * half).roundToInt()
-            val y = (Mth.lerp(r2, bottom.toFloat(), top.toFloat()) - p * 14f).roundToInt()
+            val drift = when (theme) {
+                RegionTitleTheme.WILD -> 36f * (p - 0.5f)
+                RegionTitleTheme.FOREST, RegionTitleTheme.SNOW, RegionTitleTheme.COAST -> 5f * sin(p * 6f + i)
+                else -> 0f
+            }
+            val fall = theme == RegionTitleTheme.FOREST || theme == RegionTitleTheme.SNOW
+            val x = cx + ((r3 * 2f - 1f) * half + drift).roundToInt()
+            val y = (Mth.lerp(r2, bottom.toFloat(), top.toFloat()) + (p - 0.5f) * if (fall) 23f else -19f).roundToInt()
             val twinkle = sin(p * PI).toFloat() * (0.6f + 0.4f * cos(t / 90.0 + i).toFloat())
             val a = (230 * twinkle * fade).roundToInt()
             if (a <= 4) continue
             val color = argb(a, if (i % 3 == 0) 0xFFFFFF else accent)
-            if (r1 > 0.6f) {
+            if (r1 > 0.45f) {
+                theme.pixels.forEachIndexed { row, bits ->
+                    for (col in 0..4) if (bits and (16 shr col) != 0)
+                        g.fill(x + col - 2, y + row - 2, x + col - 1, y + row - 1, color)
+                }
+            } else if (r1 > 0.3f) {
                 g.fill(x, y - 1, x + 1, y + 2, color)
                 g.fill(x - 1, y, x + 2, y + 1, color)
             } else {

@@ -44,6 +44,7 @@ public abstract class BattleOverlayLayoutMixin {
             boolean isCompact, MutableComponent actorDisplayName, boolean isFlatHealth, PokedexEntryProgress dexState,
             Operation<Void> original,
             @Local(argsOnly = true, ordinal = 0) boolean left, @Local(argsOnly = true, ordinal = 0) int rank,
+            @Local(argsOnly = true) com.cobblemon.mod.common.client.battle.ActiveClientBattlePokemon active,
             @Local(ordinal = 0) Pokemon truePokemon) {
         float tileY = left ? BattleHud.playerTileY(y, isCompact) : y;
         BattleHud.drawTileBack(graphics, x, tileY, isCompact, reversed, left, opacity);
@@ -56,7 +57,8 @@ public abstract class BattleOverlayLayoutMixin {
             wagyumon$custom = false;
         }
         BattleHud.drawTileFront(graphics, x, tileY, isCompact, reversed, left, level, displayName, gender, status,
-                maxHealth, health, isFlatHealth, dexState, left ? truePokemon : null, opacity,
+                maxHealth, health, isFlatHealth, dexState, left ? truePokemon : null, opacity, rank,
+                active.getBattlePokemon() == null ? null : active.getBattlePokemon().getUuid(),
                 com.wagyumon.client.battle.BattleStatStages.of(left, rank));
     }
 

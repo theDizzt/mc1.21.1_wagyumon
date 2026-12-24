@@ -78,6 +78,8 @@ object MapForms {
             fields += FormField("mapFacilities", "타운맵 주요 시설 (쉼표로 구분)", "text", prop("mapFacilities"),
                 hint = "예: 포켓몬센터@120:-350, 상점, 체육관", maxLength = 96)
             fields += FormField("priority", "우선순위 (겹치면 큰 쪽 적용)", "number", region.priority.toString())
+            fields += FormField("titleTheme", "진입 연출 테마", "choice", prop("titleTheme").ifBlank { "auto" },
+                listOf(listOf("auto", "자동")) + com.wagyumon.feature.region.RegionTitleTheme.entries.map { listOf(it.id, it.label) })
             fields += FormField("titleColor", "진입 연출 색 (마을 칸 색에도 쓰임)", "text", region.titleColor, hint = "#RRGGBB, 비우면 기본", maxLength = 7)
             fields += FormField("announce", "진입 연출 표시", "toggle", region.announce.toString())
             fields += FormField("music", "영역 음악", "choice", region.music,
@@ -217,6 +219,10 @@ object MapForms {
                             throw Invalid("시설 좌표를 이름@X:Z 형식으로 입력하세요. 예: 상점@120:-350")
                         setProp("mapFacilities", items.joinToString(","))
                     }
+                    val theme = text("titleTheme")
+                    if (theme.isNotBlank() && theme != "auto" && com.wagyumon.feature.region.RegionTitleTheme.entries.none { it.id == theme })
+                        throw Invalid("진입 연출 테마를 확인하세요.")
+                    setProp("titleTheme", theme.takeUnless { it == "auto" })
                     setProp("mapType", text("mapType").takeIf { t -> MAP_TYPES.any { it[0] == t } } ?: throw Invalid("지도 종류를 확인하세요."))
                     setProp("mapWaterHalf", text("mapWaterHalf").takeIf { t -> WATER_HALF.any { it[0] == t } } ?: throw Invalid("바다 부분을 확인하세요."))
                     if (landSize == null) p.remove("mapLandSize") else p.addProperty("mapLandSize", landSize)

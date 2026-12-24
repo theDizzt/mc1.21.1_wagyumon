@@ -250,8 +250,10 @@ object RegionModule : WagyumonModule {
         val song = if (config.showMusicInSubtitle && track != null) {
             listOf(track.title, track.gameTitle).filter(String::isNotBlank).joinToString(" — ")
         } else ""
-        val accent = RegionTitlePayload.parseColor(region.titleColor) ?: RegionTitlePayload.DEFAULT_ACCENT
-        if (WagyumonNetwork.send(player, RegionTitlePayload(region.name, region.description, song, accent, config.titleSound))) return
+        val choice = region.properties.get("titleTheme")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        val theme = RegionTitleTheme.resolve(choice, region.name + "_" + region.id, region.isCenter())
+        val accent = region.titleColor.takeIf { it.isNotBlank() }?.let(RegionTitlePayload::parseColor) ?: theme.accent
+        if (WagyumonNetwork.send(player, RegionTitlePayload(region.name, region.description, song, accent, config.titleSound, theme))) return
         player.connection.send(ClientboundSetTitlesAnimationPacket(10, 50, 20))
         val subtitle = listOf(region.description, song).filter(String::isNotBlank).joinToString(" · ")
         player.connection.send(ClientboundSetSubtitleTextPacket(Component.literal(subtitle)))

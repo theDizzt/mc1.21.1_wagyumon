@@ -128,13 +128,17 @@ object BattleTheme {
     private const val EXP_NEON_END = 0x3D8BFF
 
     /** 아군은 왼쪽 숫자 칸과 하단 경험치, 상대는 오른쪽 숫자 돌출부. */
-    fun battleGauge(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, exp: Float?, reversed: Boolean, alpha: Float) {
+    fun battleGauge(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, ratio: Float, exp: Float?, reversed: Boolean, alpha: Float, motion: com.wagyumon.feature.battle.GaugeMotion) {
         if (w < 8 || h < 5) return
         val cut = (h * 0.28f).roundToInt().coerceAtLeast(2)
         val split = h - cut - 1
         val knee = (w * 0.30f).roundToInt()
         val amount = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
         val filled = ((w - 2) * amount).roundToInt().let { if (amount > 0f) it.coerceAtLeast(1) else 0 }
+        val trail = ((w - 2) * motion.trail.coerceIn(0f, 1f)).roundToInt()
+        val pulse = if (amount > 0f && amount <= 0.2f)
+            0.23f * (1f + kotlin.math.sin(net.minecraft.Util.getMillis() / 170.0).toFloat()) else 0f
+        val shine = (filled + 12) * motion.sweep - 6
         val tint = hpColor(amount)
         val highlight = mix(tint, 0xFFFFFF, 0.48f)
         for (row in 0 until h) {
@@ -169,8 +173,17 @@ object BattleTheme {
                         opacity = 0.8f
                     }
                 } else if (col <= filled) {
-                    color = hpRow
+                    val glow = if (motion.sweep < 1f) (1f - kotlin.math.abs(col - shine) / 6f).coerceAtLeast(0f) else 0f
+                    color = when {
+                        motion.flash > 0f -> mix(hpRow, 0xFFFFFF, motion.flash * 0.85f)
+                        glow > 0f -> mix(hpRow, 0xB4FFCE, glow)
+                        pulse > 0f -> mix(hpRow, 0xFF6565, pulse)
+                        else -> hpRow
+                    }
                     opacity = 1f // 남은 체력은 불투명
+                } else if (col <= trail) {
+                    color = mix(0xFFCB55, 0xFFFFFF, motion.flash)
+                    opacity = 0.85f
                 } else {
                     // Lost HP: see-through, a faint dark tint keeps the empty part readable over bright scenes.
                     color = 0x1B2430
