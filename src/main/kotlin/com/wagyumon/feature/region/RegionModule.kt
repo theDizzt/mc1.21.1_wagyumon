@@ -33,7 +33,22 @@ object RegionModule : WagyumonModule {
     /** Cached so spawn lookups (possibly off the main tick) never touch the mutable module config. */
     @Volatile private var lookupActive = false
     private var tracks = emptyMap<String, MusicTrack>()
-    private data class State(val dimension: String, val regions: List<RegionDefinition>)
+    internal class State(val dimension: String, val regions: List<RegionDefinition>,
+                         var position: net.minecraft.world.phys.Vec3, var bounds: AABB) {
+        var track: MusicTrack? = null
+        var delivered = false
+
+        fun unchanged(world: String, point: net.minecraft.world.phys.Vec3, box: AABB) =
+            dimension == world && position == point && bounds == box
+
+        fun canReuseMusic(world: String, target: MusicTrack?) =
+            delivered && dimension == world && track == target
+    }
+    private val arrivals = mutableSetOf<UUID>()
+
+    @JvmStatic fun afterTeleport(player: ServerPlayer) {
+        if (player.uuid in states) arrivals.add(player.uuid)
+    }
     private val states = mutableMapOf<UUID, State>()
 
     override fun onInitialize() {
@@ -53,7 +68,7 @@ object RegionModule : WagyumonModule {
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
-    override fun onServerStopping(server: MinecraftServer) { states.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); CenterRegistration.clear(); lookupActive = false; revision++ }
+    override fun onServerStopping(server: MinecraftServer) { states.clear(); arrivals.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); CenterRegistration.clear(); lookupActive = false; revision++ }
 
     /** Also called after the module is disabled so existing client music is released. */
     override fun onDisabled() {
@@ -67,7 +82,7 @@ object RegionModule : WagyumonModule {
             WagyumonNetwork.send(player, MusicPayload("wild", null))
             WagyumonNetwork.send(player, MusicPayload("victory_theme", null))
         }
-        states.clear()
+        states.clear(); arrivals.clear()
         ServerAudioLibrary.clear()
         lookupActive = false
         Wagyumon.server?.let(com.wagyumon.feature.spawn.DexHabitats::refreshRegions)
@@ -104,7 +119,15 @@ object RegionModule : WagyumonModule {
 
     override fun onServerTick(server: MinecraftServer) {
         CenterRegistration.tick(server)
-        if (server.tickCount % config.checkIntervalTicks == 0) server.playerList.players.forEach { update(it) }
+        // Resolve the final position after the teleport, including cross-dimension transfers.
+        if (server.tickCount % config.checkIntervalTicks == 0) {
+            arrivals.clear()
+            server.playerList.players.forEach { update(it) }
+        } else if (arrivals.isNotEmpty()) {
+            val pending = arrivals.toList()
+            arrivals.clear()
+            for (id in pending) server.playerList.getPlayer(id)?.let { update(it) }
+        }
     }
 
     override fun onPlayerJoin(player: ServerPlayer) {
@@ -159,6 +182,7 @@ object RegionModule : WagyumonModule {
 
     private fun leave(player: ServerPlayer) {
         ServerAudioLibrary.leave(player.uuid)
+        arrivals.remove(player.uuid)
         val previous = states.remove(player.uuid)?.regions.orEmpty()
         if (previous.isNotEmpty()) RegionEvents.CHANGE.invoker().changed(player, previous, emptyList())
     }
@@ -192,11 +216,17 @@ object RegionModule : WagyumonModule {
 
     private fun update(player: ServerPlayer, force: Boolean = false) {
         val dimension = player.serverLevel().dimension().location().toString()
+        val previous = states[player.uuid]
+        if (!force && previous?.unchanged(dimension, player.position(), player.boundingBox) == true) return
         val active = ModuleManager.isEnabled(this) && config.enabled
         val regions = if (!active) emptyList() else index.all(dimension, player.x, player.y, player.z, player.boundingBox)
-        val next = State(dimension, regions)
-        val previous = states.put(player.uuid, next)
-        if (!force && previous == next) return
+        if (!force && previous != null && previous.dimension == dimension && previous.regions == regions) {
+            previous.position = player.position()
+            previous.bounds = player.boundingBox
+            return
+        }
+        val next = State(dimension, regions, player.position(), player.boundingBox)
+        states[player.uuid] = next
         if (previous?.dimension != dimension) WagyumonNetwork.send(player, MusicPayload("preview", null))
         if (previous?.regions.orEmpty() != regions) {
             RegionEvents.CHANGE.invoker().changed(player, previous?.regions.orEmpty(), regions)
@@ -205,7 +235,9 @@ object RegionModule : WagyumonModule {
         // An empty music id inherits the enclosing area's music. A silent track (volume 0)
         // can intentionally suppress it. This lets facilities override only what they define.
         val track = if (active && config.musicEnabled) regions.firstNotNullOfOrNull { tracks[it.music] } else null
-        ServerAudioLibrary.send(player, "region", track)
+        next.track = track
+        next.delivered = (!force && previous?.canReuseMusic(dimension, track) == true) ||
+            ServerAudioLibrary.send(player, "region", track)
         sendCatalog(player, if (force) "reset" else "order")
         val top = regions.firstOrNull()
         if (config.showTitles && top != null && top.announce && top.id != previous?.regions?.firstOrNull()?.id) {

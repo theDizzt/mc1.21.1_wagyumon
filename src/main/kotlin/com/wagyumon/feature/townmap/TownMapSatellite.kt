@@ -38,13 +38,13 @@ internal class TownMapSatellite(val map: TownMapConfig, regions: List<RegionDefi
     private val surface = IntArray(mask.size)
     private val key = "1/${map.dimension}/${map.minX}/${map.minZ}/${map.maxX}/${map.maxZ}/$w/$h"
     private val cache = server.getWorldPath(LevelResource.ROOT).resolve(Wagyumon.MOD_ID).resolve("townmap-surface.bin")
-    private var cursor = 0
-    val sweepComplete get() = cursor == 0
+    val sweepComplete get() = sweep.complete
     private var dirty = false
     private val pos = BlockPos.MutableBlockPos()
     private val xs = IntArray(w) { floor(map.minX + (it + 0.5) * dx / w).toInt() }
     private val zs = IntArray(h) { floor(map.minZ + (it + 0.5) * dz / h).toInt() }
-    private val disk = SavedTerrain(xs, zs, mask)
+    private val sweep = SatelliteSweep(xs, zs, mask)
+    private val disk = SavedTerrain(sweep)
     private var lastPublish = -100
 
     init {
@@ -81,20 +81,15 @@ internal class TownMapSatellite(val map: TownMapConfig, regions: List<RegionDefi
     fun step(level: ServerLevel): Boolean {
         val start = System.nanoTime()
         val tick = level.server.tickCount
-        if (disk.step(level, surface)) dirty = true
+        if (disk.step(level, surface, start)) dirty = true
         if (dirty && (disk.justFinished || tick - lastPublish >= 100)) {
             lastPublish = tick
             dirty = false
             return true
         }
-        val limit = min(mask.size, cursor + 8192)
-        while (cursor < limit) {
-            val i = cursor++
-            if (mask[i] == 0) continue
-            val x = xs[i % w]
-            val z = zs[i / w]
-            val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4)
-            if (chunk != null) {
+        val source = level.chunkSource
+        sweep.step(8192, { System.nanoTime() - start >= 1_500_000L },
+            { cx, cz -> source.getChunkNow(cx, cz) }) { chunk, i, x, z ->
                 val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x and 15, z and 15)
                 var pixel = 0
                 for (y in top downTo max(level.minBuildHeight, top - 12)) {
@@ -109,11 +104,7 @@ internal class TownMapSatellite(val map: TownMapConfig, regions: List<RegionDefi
                     break
                 }
                 if (surface[i] != pixel) { surface[i] = pixel; dirty = true }
-            }
-            if (System.nanoTime() - start > 1_500_000L) break
         }
-        if (cursor < mask.size) return false
-        cursor = 0
         return false
     }
 
@@ -129,53 +120,62 @@ private fun surfaceColor(color: MapColor, scale: Double): Int {
 }
 
 /** Read saved chunk NBT without adding chunk tickets, generating terrain or ticking entities. */
-private class SavedTerrain(val xs: IntArray, val zs: IntArray, val mask: IntArray) {
-    private val columns = xs.indices.groupBy { xs[it] shr 4 }.values.toList()
-    private val rows = zs.indices.groupBy { zs[it] shr 4 }.values.toList()
+private class SavedTerrain(grid: SatelliteSweep) {
+    private val xs = grid.xs
+    private val zs = grid.zs
+    private val mask = grid.mask
+    private val columns = grid.columns
+    private val rows = grid.rows
     private var index = 0
-    private data class Read(val cx: Int, val cz: Int, val task: CompletableFuture<IntArray?>)
+    private data class Read(val cx: Int, val cz: Int, val task: CompletableFuture<IntArray?>, var offset: Int = 0)
     private val pending = mutableListOf<Read>()
     val finished get() = index == rows.size * columns.size && pending.isEmpty()
     var justFinished = false
         private set
     private var reported = false
 
-    fun step(level: ServerLevel, surface: IntArray): Boolean {
+    fun step(level: ServerLevel, surface: IntArray, start: Long): Boolean {
         justFinished = false
         if (finished) return false
         var changed = false
         val source = level.chunkSource
         val iterator = pending.iterator()
-        while (iterator.hasNext()) {
+        while (iterator.hasNext() && System.nanoTime() - start < 750_000L) {
             val read = iterator.next()
             if (!read.task.isDone) continue
-            iterator.remove()
             val data = runCatching { read.task.join() }.onFailure {
                 if (!reported) Wagyumon.LOGGER.warn("위성 지도 청크 읽기 실패", it)
                 reported = true
-            }.getOrNull() ?: continue
-            // A player may have loaded this chunk while its disk read was pending.
-            if (source.getChunkNow(read.cx, read.cz) != null) continue
-            for (i in data.indices step 2) {
+            }.getOrNull()
+            // Loaded terrain takes priority, including when resuming a partially applied read.
+            if (data == null || source.getChunkNow(read.cx, read.cz) != null) {
+                iterator.remove()
+                continue
+            }
+            while (read.offset < data.size) {
+                val i = read.offset
+                if (i % 512 == 0 && System.nanoTime() - start >= 750_000L) return changed
+                read.offset += 2
                 val pixel = data[i]
                 if (surface[pixel] != data[i + 1]) {
                     surface[pixel] = data[i + 1]
                     changed = true
                 }
             }
+            iterator.remove()
         }
         val bottom = level.minBuildHeight
         val height = level.height
         val sea = level.seaLevel
         val end = min(index + 1024, rows.size * columns.size)
-        while (index < end && pending.size < 32) {
+        while (index < end && pending.size < 32 && System.nanoTime() - start < 750_000L) {
             val xx = columns[index % columns.size]
             val zz = rows[index / columns.size]
             index++
             val cx = xs[xx.first()] shr 4
             val cz = zs[zz.first()] shr 4
-            if (source.getChunkNow(cx, cz) != null) continue
             if (zz.none { z -> xx.any { x -> mask[z * xs.size + x] != 0 } }) continue
+            if (source.getChunkNow(cx, cz) != null) continue
             val task = source.chunkMap.read(ChunkPos(cx, cz)).thenApplyAsync<IntArray?> { saved ->
                 if (saved.isEmpty) null else decode(saved.get(), xx, zz, bottom, height, sea)
             }

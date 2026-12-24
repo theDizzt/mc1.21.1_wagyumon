@@ -33,6 +33,7 @@
     "AIBattleActorAccessor",
     "PayDayMoveMixin",
     "PayDayFieldMixin",
+    "RegionTeleportMixin",
     "ServerPlayerExpMixin",
     "ExperienceOrbMixin",
     "EnchantmentCostMixin",

@@ -64,6 +64,10 @@ object RegionWeatherModule : WagyumonModule {
             }.distinct().singleOrNull() ?: return@subscribe
             openingWeather[event.battle] = weather
         }
+        com.wagyumon.feature.region.RegionEvents.CHANGE.register { player, _, _ ->
+            // Initial delivery belongs to onPlayerJoin. Reuse the membership just published by RegionModule.
+            if (player.uuid in sent && snapshot.enabled) sync(player)
+        }
         WagyumonNetwork.s2c(RegionWeatherPayload.TYPE, RegionWeatherPayload.CODEC)
         WagyumonNetwork.s2c(BattleWeatherPayload.TYPE, BattleWeatherPayload.CODEC)
     }
@@ -113,7 +117,7 @@ object RegionWeatherModule : WagyumonModule {
         val unknown = rules.keys - RegionModule.definitions().map { it.id }.toSet()
         if (unknown.isNotEmpty()) Wagyumon.LOGGER.warn("region_weather.json: region.json 에 없는(또는 비활성) 영역 {}", unknown)
         Wagyumon.LOGGER.info("영역 날씨 {}개 영역 로드 (활성: {})", rules.size, parsed.enabled)
-        server.playerList.players.forEach(::sync)
+        server.playerList.players.forEach { sync(it) }
         return null
     }
 
@@ -136,21 +140,19 @@ object RegionWeatherModule : WagyumonModule {
             }
         }
         if (now % 10 == 0) {
-            server.playerList.players.forEach(::sync)
-            if (snapshot.enabled && WeatherType.THUNDER in current.values) thunderstorms(server, now)
+            val storms = if (snapshot.enabled && WeatherType.THUNDER in current.values)
+                mutableMapOf<String, MutableList<ServerPlayer>>() else null
+            for (player in server.playerList.players) sync(player, storms)
+            if (storms != null) thunderstorms(storms, now) else nextFlash.clear()
         }
         BattleWeatherSync.flush(server)
     }
 
     /** One strike per occupied storm region. Only the clients simulate the bolt:
      * no fire, entity damage, lightning-rod updates or chunk generation. */
-    private fun thunderstorms(server: MinecraftServer, now: Int) {
-        val storms = server.playerList.players.groupBy { player ->
-            RegionModule.current(player).firstOrNull { it.id in current }?.id
-        }
-        nextFlash.keys.removeAll { it !in storms || current[it] != WeatherType.THUNDER }
+    private fun thunderstorms(storms: Map<String, List<ServerPlayer>>, now: Int) {
+        nextFlash.keys.retainAll(storms.keys)
         for ((id, players) in storms) {
-            if (id == null || current[id] != WeatherType.THUNDER) continue
             if (now < nextFlash.getOrPut(id) { now + Random.nextInt(60, 141) }) continue
             val center = players.random()
             val level = center.serverLevel()
@@ -202,8 +204,12 @@ object RegionWeatherModule : WagyumonModule {
         return weatherAt(position.world.dimension().location().toString(), pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5)
     }
 
-    private fun sync(player: ServerPlayer) {
-        val id = weatherFor(player)?.second?.id ?: ""
+    private fun sync(player: ServerPlayer, storms: MutableMap<String, MutableList<ServerPlayer>>? = null) {
+        val weather = current
+        val region = if (snapshot.enabled) RegionModule.current(player).firstOrNull { it.id in weather } else null
+        val type = region?.let { weather[it.id] }
+        if (region != null && type == WeatherType.THUNDER) storms?.getOrPut(region.id) { mutableListOf() }?.add(player)
+        val id = type?.id ?: ""
         if (sent[player.uuid] == id) return
         // Remember only what was delivered; clients without the channel are simply re-checked (cheap canSend).
         if (WagyumonNetwork.send(player, RegionWeatherPayload(id))) sent[player.uuid] = id
