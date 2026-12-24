@@ -1,6 +1,9 @@
 package com.wagyumon.client.shop
 
-import com.wagyumon.client.editor.EditorScroll
+import com.wagyumon.client.editor.LightTheme
+import com.wagyumon.client.pokedex.DexDraw
+import com.wagyumon.feature.shop.ShopGrid
+import kotlin.math.roundToInt
 import com.wagyumon.client.editor.EditorTheme
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.economy.MoneyRules
@@ -33,16 +36,17 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
     private var top = 0
     private var panelW = 0
     private var panelH = 0
-    private val scroll = EditorScroll(22)
-    private data class Row(val line: ShopLine, val y: Int)
-    private val rows = mutableListOf<Row>()
+    private lateinit var grid: ShopGrid
+    private val stacks = mutableMapOf<ShopLine, ItemStack>()
+    private val prices = mutableMapOf<Long, Component>()
     private var quantityBox: EditBox? = null
 
     val shopId get() = view.shopId
     private fun lines() = if (selling) view.sell else view.buy
     private fun current() = lines().firstOrNull { it.index == selected }
-    private fun stack(line: ShopLine): ItemStack =
+    private fun stack(line: ShopLine): ItemStack = stacks.getOrPut(line) {
         ResourceLocation.tryParse(line.item)?.let { ItemStack(BuiltInRegistries.ITEM.get(it), line.count) } ?: ItemStack.EMPTY
+    }
     private fun held(line: ShopLine): Int {
         val player = minecraft?.player ?: return 0
         val item = stack(line).item
@@ -52,6 +56,8 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         if (selling) ShopRules.sellable(held(line), line.count) else ShopRules.affordable(view.balance, line.price, line.count)
 
     fun accept(next: ShopView) {
+        stacks.clear()
+        prices.clear()
         view = next
         waiting = false
         message = next.message
@@ -60,9 +66,9 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
     }
 
     override fun init() {
-        rows.clear()
-        panelW = (width - 16).coerceAtMost(340)
-        panelH = (height - 16).coerceAtMost(250)
+        grab = -1
+        panelW = (width - 16).coerceAtMost(420)
+        panelH = (height - 16).coerceAtMost(310)
         left = (width - panelW) / 2; top = (height - panelH) / 2
         val bodyTop = top + EditorTheme.HEADER_HEIGHT + 8
         val half = (panelW - 16) / 2
@@ -70,9 +76,13 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         addRenderableWidget(Button.builder(Component.literal("팔기")) { switch(true) }.bounds(left + 9 + half, bodyTop, half - 1, 20).build()).active = !selling
 
         val footer = top + panelH - 50
-        scroll.begin(left + 8, bodyTop + 24, panelW - 24, footer - 4)
-        lines().forEach { line -> scroll.row(20, 2)?.let { rows += Row(line, it) } }
-        if (scroll.finish()) { rebuildWidgets(); return }
+        val start = if (::grid.isInitialized) grid.firstRow else 0
+        grid = ShopGrid(panelW, panelH, lines().size, start)
+        if (current() == null) {
+            selected = lines().firstOrNull()?.index ?: -1
+            quantity = 1
+            grid.firstRow = 0
+        }
 
         // Quantity: − [box] + 최대, then confirm / close.
         val line = current()
@@ -85,7 +95,7 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         box.setResponder { quantity = it.toIntOrNull()?.coerceIn(1, ShopRules.MAX_QUANTITY) ?: 1 }
         quantityBox = box
         val plus = addRenderableWidget(Button.builder(Component.literal("+")) { setQuantity(quantity + 1) }.bounds(left + 76, y, 20, 20).build())
-        val max = addRenderableWidget(Button.builder(Component.literal("최대")) { line?.let { setQuantity(maxQuantity(it)) } }.bounds(left + 98, y, 34, 20).build())
+        val max = addRenderableWidget(Button.builder(Component.literal("최대")) { current()?.let { setQuantity(maxQuantity(it)) } }.bounds(left + 98, y, 34, 20).build())
         val confirm = addRenderableWidget(Button.builder(Component.literal(if (selling) "팔기" else "사기")) { trade() }
             .bounds(left + panelW - 120, y, 56, 20).build())
         addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(left + panelW - 62, y, 54, 20).build())
@@ -94,10 +104,11 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         box.setEditable(enabled)
     }
 
-    private fun switch(sell: Boolean) { selling = sell; selected = -1; quantity = 1; scroll.reset(); rebuildWidgets() }
+    private fun switch(sell: Boolean) { selling = sell; selected = -1; quantity = 1; grid.firstRow = 0; rebuildWidgets() }
     private fun setQuantity(value: Int) { quantity = value.coerceIn(1, ShopRules.MAX_QUANTITY); quantityBox?.value = quantity.toString() }
 
     private fun trade() {
+        if (waiting) return
         val line = current() ?: return
         val token = runCatching { UUID.fromString(view.token) }.getOrNull() ?: return
         if (!WagyumonClientNetwork.send(ShopTradePayload(token, selling, line.index, quantity))) { message = "서버에 연결할 수 없습니다."; return }
@@ -105,24 +116,58 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         rebuildWidgets()
     }
 
+    private fun hit(mx: Double, my: Double) =
+        grid.hit(kotlin.math.floor(mx - left).toInt(), kotlin.math.floor(my - top).toInt())
+
+    private var grab = -1
+    private fun scrollTo(y: Int) {
+        grid.firstRow = ((y - grid.y - grab) * grid.limit.toDouble() / grid.travel.coerceAtLeast(1)).roundToInt()
+    }
+
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (super.mouseClicked(mouseX, mouseY, button)) return true
-        val row = rows.firstOrNull { mouseX >= scroll.x && mouseX < scroll.x + scroll.width && mouseY >= it.y && mouseY < it.y + 20 } ?: return false
-        if (selected != row.line.index) { selected = row.line.index; quantity = 1; rebuildWidgets() }
+        if (button != 0) return false
+        val y = mouseY.toInt() - top
+        if (grid.limit > 0 && mouseX.toInt() - left in grid.right..grid.right + 7 && y in grid.y until grid.bottom) {
+            grab = if (y in grid.thumbY until grid.thumbY + grid.thumbHeight) y - grid.thumbY else grid.thumbHeight / 2
+            scrollTo(y)
+            return true
+        }
+        val line = lines()[hit(mouseX, mouseY) ?: return false]
+        if (selected != line.index) {
+            selected = line.index
+            setQuantity(1)
+        }
+        setFocused(null)
         return true
     }
 
+    override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dx: Double, dy: Double): Boolean {
+        if (grab < 0) return super.mouseDragged(mouseX, mouseY, button, dx, dy)
+        scrollTo(mouseY.toInt() - top)
+        return true
+    }
+
+    override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        grab = -1
+        return super.mouseReleased(mouseX, mouseY, button)
+    }
+
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        if (scroll.contains(mouseX, mouseY) && scroll.scroll(scrollY)) { rebuildWidgets(); return true }
+        if (mouseX.toInt() - left in grid.x..grid.right + 7 && mouseY.toInt() - top in grid.y until grid.bottom && scrollY != 0.0) {
+            grid.firstRow -= kotlin.math.sign(scrollY).toInt()
+            return true
+        }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
     }
+
 
     override fun isPauseScreen() = false
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.renderBackground(g, mouseX, mouseY, partialTick)
         EditorTheme.frame(g, left, top, left + panelW, top + panelH)
-        EditorTheme.inset(g, scroll.x - 2, scroll.top - 2, scroll.x + scroll.width + 10, scroll.bottom + 2)
+        g.fill(left + 8, top + panelH - 54, left + panelW - 8, top + panelH - 53, LightTheme.DIVIDER)
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -131,41 +176,82 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         val balance = "보유 ${MoneyRules.format(view.balance)}"
         g.drawString(font, balance, left + panelW - 8 - font.width(balance), top + 6, 0xFFB7831A.toInt(), false)
 
-        var hovered: ItemStack? = null
-        for (row in rows) {
-            val line = row.line
-            val x = scroll.x; val w = scroll.width
-            val over = mouseX >= x && mouseX < x + w && mouseY >= row.y && mouseY < row.y + 20
-            g.fill(x, row.y, x + w, row.y + 20, if (line.index == selected) EditorTheme.ROW_HIGHLIGHT else if (over) EditorTheme.PANEL_LIGHT else EditorTheme.CARD)
-            if (line.index == selected) EditorTheme.accentMark(g, x, row.y, 20)
+        val hover = hit(mouseX.toDouble(), mouseY.toDouble())
+        val side = grid.cell - 2
+        for (i in grid.first until grid.end) {
+            val line = lines()[i]
+            val x = left + grid.x + (i - grid.first) % grid.columns * grid.cell
+            val y = top + grid.y + (i - grid.first) / grid.columns * grid.cell
+            val chosen = line.index == selected
+            val bg = when {
+                chosen -> LightTheme.ACCENT_SOFT
+                i == hover -> LightTheme.ACCENT_PALE
+                else -> LightTheme.PANEL
+            }
+            g.fill(x, y, x + side, y + side, bg)
+            g.fill(x + 1, y + side - 12, x + side - 1, y + side - 1, if (chosen) LightTheme.ACCENT_TEXT else -1)
             val stack = stack(line)
-            g.renderItem(stack, x + 4, row.y + 2)
-            g.renderItemDecorations(font, stack, x + 4, row.y + 2)
-            val price = MoneyRules.format(line.price)
-            val extra = if (selling) " §7(보유 ${held(line)})" else ""
-            val nameW = w - 34 - font.width(price) - 8
-            g.drawString(font, font.plainSubstrByWidth(stack.hoverName.string, nameW - font.width(extra.drop(2))) + extra, x + 24, row.y + 6, EditorTheme.TEXT, false)
-            g.drawString(font, price, x + w - 6 - font.width(price), row.y + 6, 0xFFB7831A.toInt(), false)
-            if (over && mouseX < x + 22) hovered = stack
+            val iconX = x + side / 2 - 8
+            val iconY = y + (side - 12 - 16) / 2
+            g.renderItem(stack, iconX, iconY)
+            g.renderItemDecorations(font, stack, iconX, iconY)
+            val price = prices.getOrPut(line.price) { Component.literal(MoneyRules.format(line.price)) }
+            centered(g, price, x + side / 2, y + side - 10, side - 4, if (chosen) -1 else LightTheme.ACCENT_TEXT)
+            g.renderOutline(x, y, side, side, if (chosen || i == hover) LightTheme.ACCENT else LightTheme.DIVIDER)
         }
-        if (lines().isEmpty()) g.drawCenteredString(font, if (selling) "이 상점은 사들이는 물건이 없습니다." else "살 수 있는 물건이 없습니다.",
-            left + panelW / 2, scroll.top + 20, EditorTheme.TEXT_DIM)
-        scroll.renderBar(g)
-
+        if (grid.limit > 0) {
+            val x = left + grid.right + 2
+            g.fill(x, top + grid.y, x + 4, top + grid.bottom, LightTheme.TRACK)
+            g.fill(x, top + grid.thumbY, x + 4, top + grid.thumbY + grid.thumbHeight, LightTheme.ACCENT)
+        }
         val line = current()
-        val y = top + panelH - 50
-        val total = line?.let { ShopRules.total(it.price, quantity) }
-        val summary = when {
-            line == null -> "§7품목을 고르세요."
-            total == null -> "§c수량을 확인하세요."
-            else -> "${if (selling) "받을 금액" else "합계"} §e${MoneyRules.format(total)}§r · ${line.count * quantity}개"
+        if (line == null) {
+            val empty = if (selling) "이 상점은 사들이는 물건이 없습니다." else "살 수 있는 물건이 없습니다."
+            centered(g, Component.literal(empty), left + panelW / 2, top + panelH / 2, panelW - 24, LightTheme.TEXT_DIM)
+        } else {
+            drawDetail(g, line)
         }
-        g.drawString(font, font.plainSubstrByWidth(summary, panelW - 260), left + 136, y + 6, EditorTheme.TEXT, false)
-        val note = if (waiting) "§7처리 중…" else message
-        g.drawString(font, font.plainSubstrByWidth(note, panelW - 16), left + 8, top + panelH - 22, 0xE7C48C, false)
-        hovered?.let { g.renderTooltip(font, it, mouseX, mouseY) }
+        val note = if (waiting) "처리 중…" else message
+        g.drawString(font, font.plainSubstrByWidth(note, panelW - 16), left + 8, top + panelH - 22, LightTheme.TEXT_DIM, false)
+        val tooltip = hover?.let { lines()[it] } ?: line?.takeIf {
+            mouseX in left + grid.right + 10 until left + panelW - 8 && mouseY in top + grid.y until top + panelH - 54
+        }
+        tooltip?.let { g.renderTooltip(font, stack(it), mouseX, mouseY) }
+    }
+
+    private fun centered(g: GuiGraphics, text: Component, cx: Int, y: Int, width: Int, color: Int) {
+        val w = font.width(text).coerceAtLeast(1)
+        val scale = minOf(1f, width.toFloat() / w)
+        DexDraw.scaled(g, font, text, cx - w * scale / 2, y + (1f - scale) * 4, scale, color)
+    }
+
+    private fun drawDetail(g: GuiGraphics, line: ShopLine) {
+        val x = left + grid.right + 10
+        val y = top + grid.y
+        val right = left + panelW - 8
+        val bottom = top + panelH - 56
+        val cx = (x + right) / 2
+        val w = right - x - 10
+        val item = stack(line)
+        val size = (bottom - y - 84).coerceIn(16, 64)
+        g.fill(x, y, right, bottom, LightTheme.ACCENT_PALE)
+        g.fill(x, bottom - 32, right, bottom, LightTheme.ACCENT_SOFT)
+        g.pose().pushPose()
+        g.pose().translate((cx - size / 2).toFloat(), (y + (bottom - y - 74 - size) / 2).toFloat(), 0f)
+        g.pose().scale(size / 16f, size / 16f, 1f)
+        g.renderItem(item, 0, 0)
+        g.pose().popPose()
+        centered(g, DexDraw.bold(item.hoverName.string), cx, bottom - 73, w, LightTheme.TEXT)
+        centered(g, Component.literal("보유 ${held(line)}개 · 묶음 ${line.count}개"), cx, bottom - 59, w, LightTheme.TEXT_DIM)
+        centered(g, Component.literal("묶음당 ${MoneyRules.format(line.price)}"), cx, bottom - 46, w, LightTheme.ACCENT_TEXT)
+        val total = ShopRules.total(line.price, quantity)
+        val label = if (selling) "받을 금액" else "합계"
+        centered(g, Component.literal("$label · ${line.count * quantity}개"), cx, bottom - 28, w, LightTheme.TEXT)
+        centered(g, DexDraw.bold(total?.let { MoneyRules.format(it) } ?: "수량 확인"), cx, bottom - 15, w,
+            if (total == null || quantity > maxQuantity(line)) LightTheme.BAD else LightTheme.ACCENT_TEXT)
     }
 }
+
 
 object ShopClient {
     fun register() {
