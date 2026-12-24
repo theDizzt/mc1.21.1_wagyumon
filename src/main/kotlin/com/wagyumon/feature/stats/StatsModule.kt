@@ -24,19 +24,23 @@ import com.wagyumon.core.network.WagyumonNetwork
 /** 플레이어별 포획/승리/진화 통계 기록 + /wagyumon stats */
 object StatsModule : WagyumonModule {
     override val id = "stats"
-    private val playTicks = mutableMapOf<java.util.UUID, Int>()
+    private val playTime = PlayTimeSchedule()
     override fun onInitialize() { WagyumonNetwork.s2c(StatsPayload.TYPE, StatsPayload.CODEC) }
 
+    override fun onPlayerJoin(player: ServerPlayer) = playTime.join(player.uuid)
+    override fun onPlayerLeave(player: ServerPlayer) = playTime.leave(player.uuid)
+    override fun onDisabled() = playTime.clear()
+    override fun onServerStopping(server: MinecraftServer) = playTime.clear()
+    override fun onReload() {
+        Wagyumon.server?.playerList?.players?.forEach { playTime.join(it.uuid) }
+    }
+
     override fun onServerTick(server: MinecraftServer) {
-        server.playerList.players.forEach { player ->
-            val ticks = (playTicks[player.uuid] ?: 0) + 1
-            if (ticks >= 20) {
-                PlayerDataStore.edit(player) { it.increment(StatKeys.PLAY_SECONDS) }
-                playTicks[player.uuid] = 0
-            } else playTicks[player.uuid] = ticks
+        for (id in playTime.tick()) {
+            val player = server.playerList.getPlayer(id) ?: continue
+            PlayerDataStore.edit(player) { it.increment(StatKeys.PLAY_SECONDS) }
         }
     }
-    override fun onPlayerLeave(player: ServerPlayer) { playTicks.remove(player.uuid) }
 
 
     override fun onPokemonCaptured(event: PokemonCapturedEvent) {

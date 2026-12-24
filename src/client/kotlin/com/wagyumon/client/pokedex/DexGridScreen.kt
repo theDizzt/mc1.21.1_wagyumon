@@ -45,7 +45,14 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private val formIndices = mutableMapOf<DexRow, Int>()
     private val encountered = mutableMapOf<DexRow, List<com.cobblemon.mod.common.api.pokedex.entry.PokedexForm>>()
 
-    private val selected: DexRow? get() = shown.firstOrNull { it.entry.id == state.selectedId } ?: shown.firstOrNull()
+    private var selected: DexRow? = null
+    private var counts = ""
+    private val forms = mutableMapOf<DexRow, com.cobblemon.mod.common.pokemon.FormData>()
+    private val models = mutableMapOf<DexRow, DexModels.Prepared>()
+
+    private fun model(row: DexRow) = models.getOrPut(row) {
+        DexModels.Prepared(row.species, row.entry.displayAspects + formData(row).aspects)
+    }
     private val accent: Int get() = selected?.let {
         if (progress(it) == PokedexEntryProgress.UNREGISTERED) null else DexData.color(formData(it).primaryType)
     } ?: selected?.let { accentOf(it) } ?: 0xFF5A6273.toInt()
@@ -62,8 +69,9 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private fun currentForm(row: DexRow) = formsOf(row).getOrNull(formIndices[row] ?: 0)
 
     /** 고른 폼의 종 데이터 (타입·모양) */
-    private fun formData(row: DexRow): com.cobblemon.mod.common.pokemon.FormData =
+    private fun formData(row: DexRow) = forms.getOrPut(row) {
         currentForm(row)?.let { f -> row.species.forms.firstOrNull { it.name.equals(f.displayForm, true) } } ?: row.species.standardForm
+    }
 
     private fun progress(row: DexRow) = knowledge.getOrPut(row) { row.knowledge() }
 
@@ -105,6 +113,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
             val row = selected
             if (row != null) {
                 formIndices[row] = ((formIndices[row] ?: 0) + 1) % formsOf(row).size.coerceAtLeast(1)
+                forms.remove(row)
+                models.remove(row)
                 yaw = -35f
             }
         }
@@ -124,6 +134,11 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         knowledge.clear()
         encountered.clear()
         formIndices.clear()
+        forms.clear()
+        models.clear()
+        val seen = rows.count { progress(it) != PokedexEntryProgress.UNREGISTERED }
+        val caught = rows.count { progress(it) == PokedexEntryProgress.OWNED }
+        counts = "발견 $seen · 포획 $caught / ${rows.size}"
     }
 
     private fun switchDex(dir: Int) {
@@ -151,6 +166,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
                 (known && row.species.translatedName.string.lowercase().contains(query))
             statusOk && typeOk && searchOk
         }
+        selected = shown.firstOrNull { it.entry.id == state.selectedId } ?: shown.firstOrNull()
         clampScroll()
     }
 
@@ -166,6 +182,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
     private fun select(row: DexRow) {
         if (state.selectedId != row.entry.id) { yaw = -35f; com.wagyumon.client.editor.UiSounds.select() }
         state.selectedId = row.entry.id
+        selected = row
         val r = shown.indexOf(row) / COLUMNS
         if (r < state.scroll) state.scroll = r
         if (r >= state.scroll + visibleRows) state.scroll = r - visibleRows + 1
@@ -232,9 +249,6 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         val dexName = dexes.getOrNull(state.dex)?.let(DexData::dexName) ?: "도감 없음"
         val nameText = DexDraw.bold(font.plainSubstrByWidth(dexName, 80))
         g.drawString(font, nameText, 69 - font.width(nameText) / 2, 26, 0xFF30343B.toInt(), false)
-        val seen = rows.count { progress(it) != PokedexEntryProgress.UNREGISTERED }
-        val caught = rows.count { progress(it) == PokedexEntryProgress.OWNED }
-        val counts = "발견 $seen · 포획 $caught / ${rows.size}"
         g.drawString(font, counts, leftW - font.width(counts) - 4, 46, 0xFF7A808A.toInt(), false)
 
         // 고른 포켓몬 이름
@@ -300,7 +314,8 @@ class DexGridScreen : Screen(Component.literal("도감")) {
                     DexDraw.disc(g, x + cell * 3 / 4, y + cell / 4, cell / 2, 0x18FFFFFF, y, y + cell)
                     // 큰 포켓몬도 칸(정사각형) 밖으로 나오지 않게 칸마다 잘라 그린다.
                     g.enableScissor(x, y, x + cell, y + cell)
-                    DexModels.portrait(g, row.species, row.entry.displayAspects + fd.aspects, x + cell / 2f, y - cell * 0.04f, cell.toFloat(), seenOnly, ticks)
+                    val model = model(row)
+                    DexModels.portrait(g, row.species, model.aspects, x + cell / 2f, y - cell * 0.04f, cell.toFloat(), seenOnly, ticks, model)
                     g.disableScissor()
                     if (p == PokedexEntryProgress.OWNED) g.fill(x + cell - 6, y + 3, x + cell - 3, y + 6, -1)
                 }
@@ -311,7 +326,7 @@ class DexGridScreen : Screen(Component.literal("도감")) {
             DexDraw.outlined(g, font, DexData.pad(row.number), x + 4f, y + cell - 11f, 1f,
                 if (row.appendix) 0xFFFFE14D.toInt() else -1, 0xFF111111.toInt(), number = true)
             g.pose().popPose()
-            if (row.entry.id == sel()?.entry?.id) selectedPos = x to y
+            if (row.entry.id == selected?.entry?.id) selectedPos = x to y
             if (mouseX in x until x + cell && mouseY in y until y + cell && mouseY < bottom) g.fill(x, y, x + cell, y + cell, 0x30FFFFFF)
         }
         // 고른 칸: 칸 안쪽에 깔끔한 흰 테 2px (검은 그림자·바깥 테 없음)
@@ -336,8 +351,6 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         }
     }
 
-    private fun sel() = selected
-
     /** 오른쪽 띠 위의 큰 모델과 번호·타입. */
     private fun renderShowcase(g: GuiGraphics, ticks: Float) {
         val row = selected ?: return
@@ -351,9 +364,10 @@ class DexGridScreen : Screen(Component.literal("도감")) {
             // 아래 타입 표기·버튼 줄 위까지만 그린다. 위쪽은 자르지 않는다 (번호·나가기 버튼은 모델 다음에 위로 그림).
             g.enableScissor(leftW, 0, width, showcaseBottom())
             val fd = formData(row)
-            DexModels.draw(g, row.species, row.entry.displayAspects + fd.aspects, "show:" + row.entry.id + "/" + fd.name, cx, height * 0.12f, box / 33f, 20f,
+            val model = model(row)
+            DexModels.draw(g, row.species, model.aspects, "show:" + row.entry.id + "/" + fd.name, cx, height * 0.12f, box / 33f, 20f,
                 Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(yaw.toDouble()).toFloat(), 0f), PoseType.PROFILE,
-                p == PokedexEntryProgress.SEEN, ticks)
+                p == PokedexEntryProgress.SEEN, ticks, prepared = model)
             g.disableScissor()
             // 모델은 깊이가 커서 뒤에 그리는 번호·버튼을 가린다: 깊이를 비워 이후 UI가 항상 위에 오게.
             g.flush()

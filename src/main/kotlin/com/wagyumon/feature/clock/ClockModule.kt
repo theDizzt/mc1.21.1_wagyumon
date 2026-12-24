@@ -22,6 +22,8 @@ object ClockModule : WagyumonModule {
     override val id = "world_clock"
     private var config = ClockConfig()
     private var ready = false
+    private val syncTimer = ClockSyncTimer()
+    private var clockZone = ZoneId.of(config.zone)
     private data class Previous(val daylight: Boolean, val randomTicks: Int)
     private val previous = IdentityHashMap<GameRules, Previous>()
     @JvmStatic fun protectsPlants(): Boolean = ready && config.enabled && config.protectPlants && ModuleManager.isEnabled(this)
@@ -35,16 +37,17 @@ object ClockModule : WagyumonModule {
         }
         require(Files.size(path) <= 16384)
         val next = GsonBuilder().create().fromJson(Files.readString(path), ClockConfig::class.java)
-        ZoneId.of(next.zone)
+        val zone = ZoneId.of(next.zone)
         require(next.zone.length <= 64)
         require(next.phaseMinutes in 1..1440 && next.hudScale.isFinite() && next.hudScale in 0.5f..1.5f)
         Wagyumon.server?.let(::restore)
+        clockZone = zone
         config = next; ready = true; true
     } catch (e: Exception) { Wagyumon.LOGGER.error("clock.json 오류: 기존 설정 유지", e); false }
 
     override fun onServerStarted(server: MinecraftServer) { if (load()) update(server, true) }
     override fun onReload() { if (load()) Wagyumon.server?.let { update(it, true) } }
-    override fun onServerTick(server: MinecraftServer) { if (ready) update(server, server.tickCount % 20 == 0) }
+    override fun onServerTick(server: MinecraftServer) { if (ready) update(server, false) }
     override fun onPlayerJoin(player: ServerPlayer) { WagyumonNetwork.send(player, packet()) }
     override fun onDisabled() {
         Wagyumon.server?.let { restore(it); WagyumonNetwork.broadcast(it, packet(false)) }
@@ -52,7 +55,7 @@ object ClockModule : WagyumonModule {
     override fun onServerStopping(server: MinecraftServer) { restore(server); ready = false }
 
     /** Time zone for "real day" limits (clock.json zone, even when the clock HUD is off). */
-    fun zone(): ZoneId = runCatching { ZoneId.of(config.zone) }.getOrDefault(ZoneId.systemDefault())
+    fun zone(): ZoneId = clockZone
     /** Current real calendar day (epoch day) in [zone]. */
     fun realDay(): Long = java.time.LocalDate.now(zone()).toEpochDay()
     /**
@@ -72,9 +75,11 @@ object ClockModule : WagyumonModule {
     private fun packet(enabled: Boolean = ready && config.enabled && ModuleManager.isEnabled(this)) =
         ClockPayload(enabled, System.currentTimeMillis(), config.zone, config.phaseMinutes, config.hudScale)
 
-    private fun update(server: MinecraftServer, sync: Boolean) {
+    private fun update(server: MinecraftServer, force: Boolean) {
+        if (!config.enabled && !force) return
+        val millis = System.currentTimeMillis()
         if (config.enabled) {
-            val now = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(ZoneId.of(config.zone))
+            val now = Instant.ofEpochMilli(millis).atZone(clockZone)
             val ticks = ClockTime.dayTicks(now.toLocalTime().toNanoOfDay() / 1_000_000L, config.phaseMinutes)
             for (level in server.allLevels) {
                 val rules = level.gameRules
@@ -84,7 +89,9 @@ object ClockModule : WagyumonModule {
                 level.setDayTime(now.toLocalDate().toEpochDay() * 24000L + ticks)
             }
         }
-        if (sync) WagyumonNetwork.broadcast(server, packet())
+        if (server.playerList.players.isNotEmpty() && syncTimer.due(millis, System.nanoTime(), force)) {
+            WagyumonNetwork.broadcast(server, packet())
+        }
     }
     private fun restore(server: MinecraftServer) {
         previous.forEach { (rules, old) ->

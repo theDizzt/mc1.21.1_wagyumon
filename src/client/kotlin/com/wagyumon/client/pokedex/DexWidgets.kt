@@ -265,6 +265,14 @@ object DexDraw {
  * 그리다 실패한 종은 다시 시도하지 않는다 (로그 한 번).
  */
 object DexModels {
+    /** 목록에서 같은 폼을 그리는 동안 재사용한다. 애니메이션 상태는 표시 위치별로 관리한다. */
+    class Prepared(val species: Species, val aspects: Set<String>) {
+        private val sorted = aspects.sorted()
+        val failureKey = species.resourceIdentifier.toString() + sorted
+        val portraitKey = "grid:" + species.resourceIdentifier + "/" + sorted
+        val pokemon by lazy(LazyThreadSafetyMode.NONE) { RenderablePokemon(species, aspects, ItemStack.EMPTY) }
+    }
+
     private val states = HashMap<String, FloatingState>()
     private val lastPartialTicks = java.util.WeakHashMap<FloatingState, Float>()
     private val failed = HashSet<String>()
@@ -278,16 +286,19 @@ object DexModels {
      * Cobblemon 도감 칸과 같은 방식: ([x],[y]) = 칸 위쪽 가운데, [size] = 칸 크기(25 기준 2.5배).
      * [silhouette] 면 검은 그림자.
      */
-    fun portrait(g: GuiGraphics, species: Species, aspects: Set<String>, x: Float, y: Float, size: Float, silhouette: Boolean, ticks: Float) {
-        draw(g, species, aspects, "grid:" + species.resourceIdentifier + "/" + aspects.sorted(), x, y, size / 25f * 2.5f, 4.5f,
-            Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(35.0).toFloat(), 0f), PoseType.PROFILE, silhouette, ticks)
+    fun portrait(g: GuiGraphics, species: Species, aspects: Set<String>, x: Float, y: Float, size: Float, silhouette: Boolean, ticks: Float,
+                 prepared: Prepared? = null) {
+        val key = prepared?.portraitKey ?: ("grid:" + species.resourceIdentifier + "/" + aspects.sorted())
+        draw(g, species, aspects, key, x, y, size / 25f * 2.5f, 4.5f,
+            Quaternionf().rotationXYZ(Math.toRadians(13.0).toFloat(), Math.toRadians(35.0).toFloat(), 0f), PoseType.PROFILE, silhouette, ticks, prepared = prepared)
     }
 
     fun draw(
         g: GuiGraphics, species: Species, aspects: Set<String>, key: String, x: Float, y: Float, matrixScale: Float, modelScale: Float,
         rotation: Quaternionf, pose: PoseType, silhouette: Boolean, ticks: Float, state: FloatingState = stateFor(key, aspects),
+        prepared: Prepared? = null,
     ) {
-        val fail = species.resourceIdentifier.toString() + aspects.sorted()
+        val fail = prepared?.failureKey ?: (species.resourceIdentifier.toString() + aspects.sorted())
         if (fail in failed) return
         val stack = g.pose()
         stack.pushPose()
@@ -300,7 +311,7 @@ object DexModels {
             val partialTickDelta = partialTick - (lastPartialTicks.put(state, partialTick) ?: 0f)
             val shade = if (silhouette) 0f else 1f
             drawProfilePokemon(
-                renderablePokemon = RenderablePokemon(species, aspects, ItemStack.EMPTY),
+                renderablePokemon = prepared?.pokemon ?: RenderablePokemon(species, aspects, ItemStack.EMPTY),
                 matrixStack = stack,
                 rotation = rotation,
                 poseType = pose,
