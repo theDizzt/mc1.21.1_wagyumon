@@ -8,7 +8,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.ResourceLocation
 import java.nio.file.Files
 
-/** Read the installed Mega Showdown stone definitions once, without requiring the mod. */
+/** Mega Showdown and its add-ons each register stones under their own namespace. */
 internal object DexMega {
     data class Route(val aspect: String, val condition: String) {
         val suffix get() = aspect.removePrefix("mega").replace('_', ' ').uppercase()
@@ -18,26 +18,31 @@ internal object DexMega {
 
     private val stones by lazy {
         val result = mutableMapOf<String, MutableList<Stone>>()
-        val mod = FabricLoader.getInstance().getModContainer("mega_showdown").orElse(null)
-        val folder = mod?.findPath("data/mega_showdown/mega_showdown/mega")?.orElse(null)
-        if (folder != null) runCatching {
-            Files.newDirectoryStream(folder, "*.json").use { files ->
-                for (file in files) runCatching {
-                    val json = JsonParser.parseString(Files.readString(file)).asJsonObject
-                    val apply = json.getAsJsonObject("aspect_conditions").getAsJsonObject("apply")
-                    val aspect = apply.getAsJsonArray("aspects").map { it.asString }
-                        .first { it.startsWith("mega_evolution=") }.substringAfter('=')
-                    fun groups(key: String) = apply.getAsJsonObject("aspect")?.getAsJsonArray(key)
-                        ?.map { group -> group.asJsonArray.map { it.asString }.toSet() }.orEmpty()
-                    val id = ResourceLocation.fromNamespaceAndPath("mega_showdown", file.fileName.toString().removeSuffix(".json"))
-                    val stone = Stone(id, aspect, groups("required_aspects"), groups("blacklist_aspects"))
-                    for (name in json.getAsJsonArray("pokemons")) {
-                        result.getOrPut(name.asString.lowercase()) { mutableListOf() }.add(stone)
-                    }
-                }.onFailure { Wagyumon.LOGGER.warn("메가진화 정보 읽기 실패: {}", file, it) }
-            }
-        }.onFailure { Wagyumon.LOGGER.warn("메가스톤 목록 읽기 실패", it) }
+        for (mod in FabricLoader.getInstance().allMods) {
+            val namespace = mod.metadata.id
+            val folder = mod.findPath("data/$namespace/mega_showdown/mega").orElse(null) ?: continue
+            runCatching { readStones(folder, namespace, result) }
+                .onFailure { Wagyumon.LOGGER.warn("메가스톤 목록 읽기 실패: {}", namespace, it) }
+        }
         result
+    }
+
+    private fun readStones(folder: java.nio.file.Path, namespace: String, result: MutableMap<String, MutableList<Stone>>) {
+        Files.newDirectoryStream(folder, "*.json").use { files ->
+            for (file in files) runCatching {
+                val json = JsonParser.parseString(Files.readString(file)).asJsonObject
+                val apply = json.getAsJsonObject("aspect_conditions").getAsJsonObject("apply")
+                val aspect = apply.getAsJsonArray("aspects").map { it.asString }
+                    .first { it.startsWith("mega_evolution=") }.substringAfter('=')
+                fun groups(key: String) = apply.getAsJsonObject("aspect")?.getAsJsonArray(key)
+                    ?.map { group -> group.asJsonArray.map { it.asString }.toSet() }.orEmpty()
+                val id = ResourceLocation.fromNamespaceAndPath(namespace, file.fileName.toString().removeSuffix(".json"))
+                val stone = Stone(id, aspect, groups("required_aspects"), groups("blacklist_aspects"))
+                for (name in json.getAsJsonArray("pokemons")) {
+                    result.getOrPut(name.asString.lowercase()) { mutableListOf() }.add(stone)
+                }
+            }.onFailure { Wagyumon.LOGGER.warn("메가진화 정보 읽기 실패: {}", file, it) }
+        }
     }
 
     fun routes(species: Species, aspects: Set<String>): List<Route> {

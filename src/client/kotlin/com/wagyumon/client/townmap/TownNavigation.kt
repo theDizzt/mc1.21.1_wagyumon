@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.client.renderer.RenderType
 import net.minecraft.network.chat.Component
 import kotlin.math.*
 
@@ -74,6 +75,31 @@ internal object TownNavigation {
         }
     }
 
+    private fun drawDirection(g: GuiGraphics, angle: Float) {
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate(10f, 9f, 0f)
+        pose.mulPose(Axis.ZP.rotationDegrees(angle))
+        val matrix = pose.last().pose()
+        val buffer = g.bufferSource().getBuffer(RenderType.gui())
+        fun point(x: Float, y: Float, color: Int) {
+            buffer.addVertex(matrix, x, y, 0f).setColor(color)
+        }
+        // Two faces share the ridge from the tip to the recessed tail.
+        val tip = 0xFFFFF6BD.toInt()
+        val light = 0xFFFFDE72.toInt()
+        val gold = 0xFFFFAC32.toInt()
+        point(0f, -6.5f, tip)
+        point(-5.25f, 5f, light)
+        point(0f, 2.5f, light)
+        point(0f, -6.5f, tip)
+        point(0f, -6.5f, light)
+        point(0f, 2.5f, gold)
+        point(5.25f, 5f, gold)
+        point(0f, -6.5f, light)
+        pose.popPose()
+    }
+
     fun register() {
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> target = null }
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
@@ -99,12 +125,7 @@ internal object TownNavigation {
             pose.scale(scale, scale, 1f)
             DexDraw.roundRect(g, 0, 0, w, 18, 0xE7152C42.toInt(), 6f)
             g.drawString(font, text, 20, 5, -1, false)
-            pose.translate(10f, 9f, 0f)
-            pose.mulPose(Axis.ZP.rotationDegrees(angle))
-            for (i in 0..9) {
-                val half = if (i < 6) i * 4 / 5 else 1
-                g.fill(-half, i - 5, half + 1, i - 4, 0xFFFFD567.toInt())
-            }
+            drawDirection(g, angle)
             pose.popPose()
         }
     }
