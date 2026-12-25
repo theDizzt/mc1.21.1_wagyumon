@@ -52,8 +52,6 @@ internal object CenterRegistration {
             FormField("width", "가로", "number", "15"),
             FormField("depth", "세로 (정문 방향)", "number", "15"),
             FormField("height", "높이", "number", "6"),
-            FormField("style", "공중날기 스팟 표시", "choice", "marker",
-                listOf(listOf("marker", "조형물과 바닥 표시"), listOf("floor", "바닥 표시만"))),
             FormField("", "착륙점 · 비우면 정문 앞 자동 계산", "header", ""),
             FormField("x", "X", "number", ""), FormField("y", "Y", "number", ""), FormField("z", "Z", "number", "")
         ).map { f -> draft.values[f.key]?.let { f.copy(value = it) } ?: f }
@@ -87,7 +85,7 @@ internal object CenterRegistration {
             if (input.isEmpty()) return fallback
             return input.toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("착륙 좌표를 확인하세요.")
         }
-        val fly = auto.copy(name = name, floorOnly = v["style"] == "floor", x = coordinate("x", auto.x), y = coordinate("y", auto.y), z = coordinate("z", auto.z))
+        val fly = auto.copy(name = name, floorOnly = true, x = coordinate("x", auto.x), y = coordinate("y", auto.y), z = coordinate("z", auto.z))
         fly.validate()
         val music = v["music"].orEmpty()
         require(music.isEmpty() || RegionModule.musicTracks().any { it.id == music }) { "등록된 음악을 선택하세요." }

@@ -9,11 +9,17 @@ import com.wagyumon.core.module.ModuleManager
 import com.wagyumon.core.module.WagyumonModule
 import com.wagyumon.core.network.WagyumonNetwork
 import com.wagyumon.feature.region.RegionEvents
+import com.wagyumon.feature.region.RegionDefinition
 import com.wagyumon.feature.region.RegionModule
+import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.core.Registry
+import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
@@ -31,6 +37,7 @@ import java.util.UUID
 object TownMapModule : WagyumonModule {
     override val id = "town_map"
     private var config = TownMapConfig()
+    private var checkpoints = emptyList<RegionDefinition>()
     /** The townMap section as written in region.json, before regions are merged in (change detection). */
     private var source = TownMapConfig()
     private var regionRevision = -1L
@@ -73,7 +80,41 @@ object TownMapModule : WagyumonModule {
         val configured = config.places.map { it.region }.toSet()
         val flags = PlayerDataStore[player].flags
         val added = regions.filter { it in configured && flags["townmap.visited.$it"] != "true" }
-        if (added.isNotEmpty()) PlayerDataStore.edit(player) { data -> added.forEach { data.flags["townmap.visited.$it"] = "true" } }
+        if (added.isEmpty()) return
+        PlayerDataStore.edit(player) { data ->
+            added.forEach { data.flags["townmap.visited.$it"] = "true" }
+        }
+    }
+
+    private fun checkFooting(player: ServerPlayer) {
+        if (!player.isAlive || player.isSpectator || player.isPassenger || player.abilities.flying ||
+            !player.onGround() || player.level().dimension().location().toString() != config.dimension) return
+
+        val spots = checkpoints.filter { region ->
+            val fly = requireNotNull(region.fly)
+            val dx = player.x - fly.x
+            val dz = player.z - fly.z
+            // Match the outer edge of the blue floor ring, including its center.
+            kotlin.math.abs(player.y - fly.y) <= 0.1 && dx * dx + dz * dz <= 0.8 * 0.8 &&
+                !TownMapFlight.activated(player, region.id)
+        }
+        if (spots.isEmpty()) return
+        PlayerDataStore.edit(player) { data ->
+            for (spot in spots) {
+                data.flags["townmap.checkpoint.${spot.id}"] = "true"
+                data.flags["townmap.visited.${spot.id}"] = "true"
+            }
+        }
+
+        player.serverLevel().sendParticles(player, ParticleTypes.END_ROD, true,
+            player.x, player.y + 0.8, player.z, 32, 0.65, 0.45, 0.65, 0.04)
+        player.playNotifySound(SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.65f, 1.35f)
+        for (spot in spots) {
+            val name = spot.fly?.name.orEmpty().trim().ifBlank { placeOf(spot.id)?.name.orEmpty() }
+                .ifBlank { spot.name.ifBlank { spot.id } }
+            player.sendSystemMessage(Component.literal("공중날기 스팟 활성화! ").withStyle(ChatFormatting.AQUA)
+                .append(Component.literal(name).withStyle(ChatFormatting.YELLOW)))
+        }
     }
     override fun onServerStarted(server: MinecraftServer) { reload() }
     override fun onReload() { reload() }
@@ -85,6 +126,7 @@ object TownMapModule : WagyumonModule {
         rendering = false
         TownMapFlight.clear()
         pending.clear(); opened.clear(); image = byteArrayOf(); config = TownMapConfig()
+        checkpoints = emptyList()
         imageWidth = 0; imageHeight = 0; hash = ""
     }
     override fun onServerStopping(server: MinecraftServer) { onDisabled(); image = byteArrayOf(); config = TownMapConfig() }
@@ -133,6 +175,10 @@ object TownMapModule : WagyumonModule {
         } else if (mode != null && server != null) saveMode(server, mode)
         // In-flight transfers own immutable PNG snapshots, including during a metadata-only refresh.
         source = written; config = next
+        val mapped = config.places.map { it.region }.toSet()
+        checkpoints = RegionModule.definitions().filter {
+            it.dimension == config.dimension && it.fly?.enabled == true && it.id in mapped
+        }
         regionRevision = RegionModule.revision
         TownWeatherLayer.invalidate()
         TownMapFlight.clear()
@@ -310,6 +356,9 @@ object TownMapModule : WagyumonModule {
     override fun onServerTick(server: MinecraftServer) {
         FlightMonuments.tick(server)
         if (server.tickCount % 20 == 0 && regionRevision != RegionModule.revision) reload()
+        if (checkpoints.isNotEmpty() && regionRevision == RegionModule.revision) {
+            server.playerList.players.forEach(::checkFooting)
+        }
         updateSatellite(server)
         // At most four 16 KiB chunks per tick, rotating recipients to avoid starving later players.
         pending.keys.take(4).forEach { uuid ->

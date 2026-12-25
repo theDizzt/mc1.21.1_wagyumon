@@ -74,7 +74,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private var pins = emptyList<TownNavigation.Pin>()
     private var facilityMarkers: List<Marker>? = null
     private var drawOrder = emptyList<Int>()
-    private var flightOrder = emptyList<Int>()
+    private var visibleFlightPins = emptyList<Int>()
+    private var replacedMarkers = emptySet<Int>()
     private var habitatIndex = DexHabitatClient.index
     private var habitatPlaces = emptyList<MapPlace>()
     private val facilityNames = mutableMapOf<String, String>()
@@ -186,7 +187,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
         // 선택한 장소를 마지막에 그린다. 날씨 유무는 서버 갱신에 맞춰 별도로 확인한다.
         drawOrder = places.indices.sortedBy { it == selected }
-        flightOrder = drawOrder.filter { places[it].region in data.flyTargets }
         habitatPlaces = places.filter { it.region in habitats }
         labels = mapLabels()
 
@@ -329,7 +329,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private fun flyReason(place: MapPlace?): String = when {
         place == null -> "이동할 장소를 고르세요."
         place.region !in data.flyTargets -> "공중날기 도착 지점이 없는 장소입니다."
-        place.region !in data.visited -> "먼저 직접 방문해야 합니다."
         place.region in data.flyLocks -> data.flyLocks.getValue(place.region)
         else -> data.flyReason
     }
@@ -483,7 +482,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         // 마커 위에 이름표, 고른 마커는 이웃보다 위에. 번호 있는 도로는 마커 대신 번호를 가운데에.
         drawOrder.forEach { index ->
             val place = places[index]
-            if (index in numberedRoutes) return@forEach
+            if (index in numberedRoutes || index in replacedMarkers) return@forEach
             val x = markerX(place); val y = markerY(place)
             if (!onMap(x, y)) return@forEach
             marker(g, place, index == selected)
@@ -543,17 +542,12 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             }
         }
         if (!editing) {
-            for (index in pinOrder()) {
+            for (index in visibleFlightPins) {
                 val place = places[index]
                 val (x, y) = pinPoint(place)
                 if (!onMap(x, y)) continue
-                drawPin(g, x, y, flyReason(place).isEmpty(), index == selected)
-                if (place.center) {
-                    DexDraw.disc(g, x, y - 10, 4, 0xFFC13959.toInt())
-                    g.fill(x - 3, y - 11, x + 4, y - 9, -1)
-                    g.fill(x - 1, y - 13, x + 1, y - 6, -1)
-                }
-                if (hitPin(x, y, mouseX.toDouble(), mouseY.toDouble())) hover = describe(place)
+                drawPin(g, x, y, place.region !in data.flyLocks, index == selected)
+                if (hitPin(x, y, mouseX.toDouble(), mouseY.toDouble(), index == selected)) hover = describe(place)
             }
         }
         if (showWeather) for (index in weatherOrder()) {
@@ -594,7 +588,32 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val dy = my - markerY(place) + 9
         return dx * dx + dy * dy <= 49
     }
-    private fun pinOrder() = if (showWeather) emptyList() else flightOrder
+    private val pinRadius get() = if (zoom < 2f) 2 else 3
+
+    // Recompute with map labels so rendering and hit testing use the same pins.
+    private fun layoutFlightPins(): List<MapLabel> {
+        val pins = mutableListOf<MapLabel>()
+        val replaced = mutableSetOf<Int>()
+        val r = pinRadius
+        if (!editing && !showWeather) {
+            val order = drawOrder.filter { places[it].region in data.flyTargets }
+                .sortedWith(compareBy<Int>({ it != selected }, { places[it].region in data.flyLocks }))
+            for (index in order) {
+                val place = places[index]
+                val (x, y) = pinPoint(place)
+                if (!onMap(x, y)) continue
+                if (kotlin.math.abs(markerX(place) - x) <= r + 4 &&
+                    kotlin.math.abs(markerY(place) - y) <= r + 4) replaced += index
+                val radius = if (index == selected) r + 1 else r
+                val size = radius * 2 + 1
+                val box = MapLabel(index, "", x - radius, y - radius, size, size)
+                if (pins.none { box.overlap(it) > 0 }) pins += box
+            }
+        }
+        replacedMarkers = replaced
+        visibleFlightPins = pins.asReversed().map { it.index }
+        return pins
+    }
 
     private fun pinPoint(place: MapPlace): Pair<Int, Int> {
         val pin = place.flightPin ?: return markerX(place) to markerY(place)
@@ -602,20 +621,20 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             top + (pin.y * (contentH - 1) - panY).roundToInt()
     }
 
-    private fun hitPin(x: Int, y: Int, mx: Double, my: Double) =
-        mx >= x - 6 && mx <= x + 6 && my >= y - 16 && my <= y
+    private fun hitPin(x: Int, y: Int, mx: Double, my: Double, chosen: Boolean): Boolean {
+        val r = pinRadius + if (chosen) 1 else 0
+        return mx >= x - r && mx < x + r + 1 && my >= y - r && my < y + r + 1
+    }
 
     private fun drawPin(g: GuiGraphics, x: Int, y: Int, ready: Boolean, chosen: Boolean) {
-        val ink = if (ready) 0xFF1764CF.toInt() else 0xFF56677B.toInt()
-        val rim = if (chosen) 0xFFFFCF42.toInt() else -1
-        for (i in 0..7) {
-            val r = (i + 1) / 2
-            g.fill(x - r, y - i, x + r + 1, y - i + 1, rim)
-            if (r > 0) g.fill(x - r + 1, y - i, x + r, y - i + 1, ink)
+        val r = pinRadius + if (chosen) 1 else 0
+        val rim = if (chosen) 0xFFFFD45C.toInt() else if (ready) -1 else 0xFF34475C.toInt()
+        val fill = if (ready) 0xFF1764CF.toInt() else 0xFFB5C4D3.toInt()
+        for (dy in -r..r) {
+            val w = r - kotlin.math.abs(dy)
+            g.fill(x - w, y + dy, x + w + 1, y + dy + 1, rim)
+            if (w > 0) g.fill(x - w + 1, y + dy, x + w, y + dy + 1, fill)
         }
-        DexDraw.disc(g, x, y - 10, 6, rim)
-        DexDraw.disc(g, x, y - 10, 5, ink)
-        DexDraw.disc(g, x, y - 10, 2, -1)
     }
 
     private val compassY get() = if (panels) 76 else 33
@@ -692,7 +711,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val y = height - 36
         val limit = panelX - 12
         if (data.flyTargets.isNotEmpty()) {
-            drawPin(g, x + 6, y + 13, true, false)
+            drawPin(g, x + 6, y + 4, true, false)
             g.drawString(font, "공중날기", x + 16, y, LightTheme.TEXT, false)
             x += font.width("공중날기") + 26
         }
@@ -891,9 +910,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val labels = mutableListOf<MapLabel>()
         val h = (font.lineHeight * LABEL_SCALE).roundToInt() + 2
         // 1) 도로 번호 (가운데)
-        val markers = places.mapIndexedNotNull { index, place ->
-            if (routeNumber(place) != null) null else MapLabel(index, "", markerX(place) - 4, markerY(place) - 4, 9, 9)
+        val markers = layoutFlightPins() + places.mapIndexedNotNull { index, place ->
+            if (index in replacedMarkers || routeNumber(place) != null) null
+            else MapLabel(index, "", markerX(place) - 4, markerY(place) - 4, 9, 9)
         }
+        val wildLabels = mutableListOf<MapLabel>()
         val routeScale = (0.60f + 0.10f * zoom).coerceAtMost(1f)
         places.forEachIndexed { index, place ->
             val number = routeNumber(place) ?: return@forEachIndexed
@@ -904,9 +925,33 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             val rh = (font.lineHeight * routeScale).roundToInt() + (if (wild) 5 else 2)
             val route = MapLabel(index, number, (x - w / 2).coerceIn(left, maxOf(left, left + mapWidth - w)),
                 (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, routeScale, route = true)
+            if (wild) {
+                wildLabels += route
+                return@forEachIndexed
+            }
             if (index == selected) labels.removeAll { route.overlap(it) > 0 }
             if (labels.none { route.overlap(it) > 0 } &&
                 (index == selected || markers.none { route.overlap(it) > 0 })) labels += route
+        }
+        // 와일드존 번호는 숨기지 않고 주변의 가장 가까운 빈자리로 옮긴다.
+        val offsets by lazy {
+            (-2..2).flatMap { dy -> (-2..2).map { dx -> dx to dy } }
+                .filterNot { (dx, dy) -> dx == 0 && dy == 0 }
+                .sortedBy { (dx, dy) -> dx * dx + dy * dy }
+        }
+        for (badge in wildLabels) {
+            val candidates = sequence {
+                yield(badge)
+                for ((dx, dy) in offsets) {
+                    val x = badge.x + dx * (badge.w + 1)
+                    val y = badge.y + dy * (badge.h + 1)
+                    if (x >= left && x + badge.w <= left + mapWidth &&
+                        y >= top && y + badge.h <= top + mapHeight) yield(badge.copy(x = x, y = y))
+                }
+            }
+            fun score(candidate: MapLabel) = labels.sumOf { candidate.overlap(it) } * 4 +
+                markers.sumOf { candidate.overlap(it) }
+            labels += candidates.firstOrNull { score(it) == 0 } ?: candidates.minBy { score(it) }
         }
         // 2) 이름 (축척에 맞는 종류만, 우선순위 순)
         val order = places.indices.filter { routeNumber(places[it]) == null }
@@ -932,7 +977,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 val best = options.minBy { candidate ->
                     labels.sumOf { candidate.overlap(it) } * 4 + markers.sumOf { candidate.overlap(it) }
                 }
-                labels.removeAll { best.overlap(it) > 0 }
+                labels.removeAll { best.overlap(it) > 0 && !WILD_NUMBER.containsMatchIn(places[it.index].name) }
                 labels += best
             } else {
                 // 일반 지명은 겹치면 표시하지 않으므로 첫 빈 자리에서 탐색을 끝낸다.
@@ -941,7 +986,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 }?.let { labels += it }
             }
         }
-        return labels
+        return labels.sortedBy { it.route && WILD_NUMBER.containsMatchIn(places[it.index].name) }
     }
 
     // ---------- 줌·이동 ----------
@@ -1044,9 +1089,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             select(it)
             return true
         }
-        if (!editing) pinOrder().asReversed().forEach { index ->
+        if (!editing) visibleFlightPins.asReversed().forEach { index ->
             val (x, y) = pinPoint(places[index])
-            if (hitPin(x, y, mouseX, mouseY)) {
+            if (hitPin(x, y, mouseX, mouseY, index == selected)) {
                 select(index)
                 return true
             }
@@ -1063,7 +1108,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
         }?.let { select(it.index); if (editing) draggingMarker = it.index; return true }
         places.forEachIndexed { index, place ->
-            if (index in numberedRoutes) return@forEachIndexed
+            if (index in numberedRoutes || index in replacedMarkers) return@forEachIndexed
             val x = markerX(place); val y = markerY(place)
             if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) {
                 select(index); if (editing) draggingMarker = index; return true

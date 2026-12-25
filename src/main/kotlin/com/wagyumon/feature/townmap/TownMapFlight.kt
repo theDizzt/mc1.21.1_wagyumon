@@ -61,11 +61,19 @@ object TownMapFlight {
             (p.moveSet.getMoves().any { it.name == "fly" } || p.benchedMoves.any { it.moveTemplate.name == "fly" }) } -> "공중날기를 배운 기절하지 않은 파티 포켓몬이 필요합니다."
         else -> ""
     }
+    private const val STEP_REQUIRED = "공중날기 체크포인트를 직접 밟아 활성화하세요."
+    internal fun activated(player: ServerPlayer, id: String) =
+        PlayerDataStore[player].flags["townmap.checkpoint.$id"] == "true"
+
     fun badgeLocks(player: ServerPlayer, config: TownMapConfig): Map<String, String> {
         val owned = UserDatabase.badges(player.uuid).map { it.id }.toSet()
         val places = config.places.map { it.region }.toSet()
         return buildMap {
             RegionModule.definitions().filter { it.id in places && it.fly?.enabled == true }.forEach { region ->
+                if (!activated(player, region.id)) {
+                    put(region.id, STEP_REQUIRED)
+                    return@forEach
+                }
                 val reason = Badges.missingMessage(owned, config.requiredFlyBadges + requireNotNull(region.fly).requiredBadges)
                     .ifEmpty { com.wagyumon.feature.quest.QuestModule.regionLock(player, region.id).orEmpty() }
                 if (reason.isNotEmpty()) put(region.id, reason)
@@ -80,7 +88,7 @@ object TownMapFlight {
             if (player.server.tickCount - s.last < 10) return
             s.last = player.server.tickCount
             require(request.region in s.regions) { "공중날기가 허용되지 않은 장소입니다." }
-            require(PlayerDataStore[player].flags["townmap.visited.${request.region}"] == "true") { "먼저 직접 방문한 장소만 이동할 수 있습니다." }
+            require(activated(player, request.region)) { STEP_REQUIRED }
             val reason = unavailable(player); require(reason.isEmpty()) { reason }
             val region = requireNotNull(RegionModule.definitions().firstOrNull { it.id == request.region }) { "비활성 영역입니다." }
             val destination = requireNotNull(region.fly)

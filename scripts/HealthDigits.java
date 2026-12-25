@@ -14,19 +14,19 @@ class HealthDigits {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         var digits = font.createGlyphVector(g.getFontRenderContext(), "0123456789");
         var bounds = digits.getVisualBounds();
-        double widest = 0;
-        for (int i=0; i<10; i++)
-            widest = Math.max(widest, digits.getGlyphVisualBounds(i).getBounds2D().getWidth());
+        var widths = new java.util.StringJoiner(", ");
         for (int i=0; i<12; i++) {
             var glyph = font.createGlyphVector(g.getFontRenderContext(), "0123456789/%".substring(i,i+1)).getOutline();
             var b = glyph.getBounds2D();
             if (b.isEmpty()) throw new IllegalStateException();
+            var line = i < 10 ? bounds : b;
+            // Keep the percent sign inside the square sampled by the HUD.
+            double ratio = i == 11 ? .9 : b.getWidth() / line.getHeight();
+            widths.add(Float.toString((float)ratio) + "f");
             for (int h=1; h<=48; h++) {
-                // Use one scale for all digits, retaining the narrow stem of 1.
-                var line = i < 10 ? bounds : b;
-                double width = (i == 11 ? .9 : i == 10 ? .44 : i == 1 ? .38 : .64) * h;
+                double width = ratio * h;
                 var t = AffineTransform.getTranslateInstance(i*64+8+width/2, (h-1)*64+8);
-                t.scale(width/(i < 10 && i != 1 ? widest : b.getWidth()), h/line.getHeight());
+                t.scale(width/b.getWidth(), h/line.getHeight());
                 t.translate(-b.getCenterX(), -line.getY());
                 var shape = t.createTransformedShape(glyph);
                 g.setStroke(new BasicStroke(Math.max(1.5f,h*.15f),BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
@@ -37,6 +37,7 @@ class HealthDigits {
             }
         }
         g.dispose();
+        System.out.println(widths);
         ImageIO.write(image,"png",new File(assets+"textures/health_digits.png"));
     }
 }

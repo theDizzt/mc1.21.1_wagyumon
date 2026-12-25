@@ -60,7 +60,7 @@ internal object FlightMonuments {
             revision = RegionModule.revision
             spots = RegionModule.definitions().filter { it.fly?.enabled == true }.groupBy({ it.dimension }) { region ->
                 val fly = requireNotNull(region.fly)
-                FlightMonument(fly.x, fly.y, fly.z, fly.name.trim().ifBlank { region.name.ifBlank { region.id } }.take(256), fly.floorOnly)
+                FlightMonument(fly.x, fly.y, fly.z, fly.name.trim().ifBlank { region.name.ifBlank { region.id } }.take(256), floorOnly = true)
             }
         }
         for (player in server.playerList.players) {

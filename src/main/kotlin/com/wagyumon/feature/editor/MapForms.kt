@@ -94,8 +94,6 @@ object MapForms {
             fields += FormField("markerY", "마커 세로 위치 (0~1)", "number", place?.y?.let(::n).orEmpty(), hint = "타운맵 편집에서 끌어 옮길 수도 있음")
             fields += FormField("", "공중날기 도착점 (플레이어 발 위치, 영역 안)", "header", "")
             fields += FormField("flyEnabled", "공중날기 목적지", "toggle", (fly?.enabled == true).toString())
-            fields += FormField("flyStyle", "스팟 표시", "choice", if (fly?.floorOnly == true) "floor" else "marker",
-                listOf(listOf("marker", "조형물과 바닥 표시"), listOf("floor", "바닥 표시만")))
             fields += FormField("flyName", "공중날기 스팟 이름", "text", fly?.name.orEmpty(), hint = "비우면 지역 이름", maxLength = 40)
             fields += FormField("flyBadges", "필요한 배지 (쉼표 구분)", "text", fly?.requiredBadges.orEmpty().joinToString(", "), maxLength = 1600)
             fields += FormField("flyX", "X", "number", fly?.let { n(it.x) }.orEmpty())
@@ -231,7 +229,7 @@ object MapForms {
                     // Fly destination: written when enabled or when coordinates were given.
                     if (flyCoords.all { it != null }) o.add("fly", JsonObject().apply {
                         addProperty("enabled", flyEnabled)
-                        addProperty("floorOnly", v["flyStyle"] == "floor")
+                        addProperty("floorOnly", true)
                         text("flyName").takeIf { it.isNotBlank() }?.let { addProperty("name", it) }
                         addProperty("x", flyCoords[0]); addProperty("y", flyCoords[1]); addProperty("z", flyCoords[2])
                         addProperty("yaw", yaw); addProperty("pitch", pitch)
@@ -265,7 +263,7 @@ object MapForms {
                         addProperty("x", Math.round(player.x * 100) / 100.0); addProperty("y", Math.round(player.y * 100) / 100.0)
                         addProperty("z", Math.round(player.z * 100) / 100.0)
                         addProperty("yaw", Math.round(player.yRot * 10) / 10.0); addProperty("pitch", Math.round(player.xRot * 10) / 10.0)
-                        addProperty("floorOnly", v["flyStyle"]?.let { it == "floor" } ?: old?.get("floorOnly")?.asBoolean ?: false)
+                        addProperty("floorOnly", true)
                         (v["flyName"] ?: old?.get("name")?.asString).orEmpty().trim().takeIf { it.isNotEmpty() }?.let { addProperty("name", it) }
                         old?.get("requiredBadges")?.let { add("requiredBadges", it.deepCopy()) }
                     })

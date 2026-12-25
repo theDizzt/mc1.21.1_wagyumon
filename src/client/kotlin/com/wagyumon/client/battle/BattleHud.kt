@@ -46,6 +46,12 @@ object BattleHud {
     const val LOG_X = 6
     const val LOG_Y = 3
     private val healthDigits = ResourceLocation.fromNamespaceAndPath("wagyumon", "textures/health_digits.png")
+    // Visual width / height, printed by scripts/HealthDigits.java in atlas order.
+    private const val healthChars = "0123456789/%"
+    private val healthWidths = floatArrayOf(
+        0.50893754f, 0.29323158f, 0.5372565f, 0.50391644f, 0.55412734f, 0.49889535f,
+        0.5091384f, 0.50391644f, 0.5246033f, 0.5091384f, 0.4231508f, 0.9f
+    )
 
     private val height get() = Minecraft.getInstance().window.guiScaledHeight
     private val width get() = Minecraft.getInstance().window.guiScaledWidth
@@ -176,25 +182,23 @@ object BattleHud {
         val label = if (flatHealth) "$main/$maxHealth" else "$main%"
         val h = ((if (compact) 4f else 5.25f) * gui).roundToInt().coerceIn(1, 48)
         val suffixH = (h * 0.90f).roundToInt().coerceAtLeast(1)
-        fun advance(c: Char, size: Int) = (size * when (c) {
-            '1' -> .58f
-            '/' -> .66f
-            '%' -> 1.08f
-            else -> .84f
-        }).roundToInt()
+        fun advance(column: Int, size: Int): Int {
+            val stroke = maxOf(1.5f, size * .15f)
+            return (healthWidths[column] * size + stroke + size * .05f).roundToInt()
+        }
         val baseline = ((barY + barH / 2f) * gui + h / 2f).roundToInt()
         var x = if (flatHealth) ((barX + 3) * gui).roundToInt()
-            else ((barX + barW - 3) * gui).roundToInt() - label.sumOf { advance(it, h) }
+            else ((barX + barW - 3) * gui).roundToInt() - label.sumOf { advance(healthChars.indexOf(it), h) }
         g.pose().pushPose()
         g.pose().scale(1f / gui, 1f / gui, 1f)
         RenderSystem.enableBlend()
         RenderSystem.setShaderColor(1f, 1f, 1f, opacity.coerceIn(0f, 1f))
         for ((index, c) in label.withIndex()) {
             val size = if (flatHealth && index >= main.length) suffixH else h
-            val column = "0123456789/%".indexOf(c)
+            val column = healthChars.indexOf(c)
             g.blit(healthDigits, x - 8, baseline - size - 8, column * 64f, (size - 1) * 64f,
                 size + 16, size + 16, 768, 3072)
-            x += advance(c, size)
+            x += advance(column, size)
         }
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
         g.pose().popPose()
