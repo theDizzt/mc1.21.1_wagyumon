@@ -71,6 +71,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private val controlsTop get() = if (panels && controlsRight - 80 < titleWidth + 14) 54 else 12
     /** 관리자 편집: 마커를 끌어 옮긴 위치(아직 저장 전)까지 반영한 장소 목록. */
     private var places = data.config.places
+    private val regionIndices = places.indices.associateBy { places[it].region }
+    private val parentRegions = places.mapNotNull { it.parentRegion }.toSet()
     private var pins = emptyList<TownNavigation.Pin>()
     private var facilityMarkers: List<Marker>? = null
     private var drawOrder = emptyList<Int>()
@@ -546,7 +548,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 val place = places[index]
                 val (x, y) = pinPoint(place)
                 if (!onMap(x, y)) continue
-                drawPin(g, x, y, place.region !in data.flyLocks, index == selected)
+                drawPin(g, x, y, data.checkpointActive(place.region), index == selected,
+                    place.parentRegion?.let { colorOf(place) })
                 if (hitPin(x, y, mouseX.toDouble(), mouseY.toDouble(), index == selected)) hover = describe(place)
             }
         }
@@ -597,7 +600,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val r = pinRadius
         if (!editing && !showWeather) {
             val order = drawOrder.filter { places[it].region in data.flyTargets }
-                .sortedWith(compareBy<Int>({ it != selected }, { places[it].region in data.flyLocks }))
+                .sortedWith(compareBy<Int>({ it != selected }, { !data.checkpointActive(places[it].region) }))
             for (index in order) {
                 val place = places[index]
                 val (x, y) = pinPoint(place)
@@ -626,10 +629,10 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         return mx >= x - r && mx < x + r + 1 && my >= y - r && my < y + r + 1
     }
 
-    private fun drawPin(g: GuiGraphics, x: Int, y: Int, ready: Boolean, chosen: Boolean) {
+    private fun drawPin(g: GuiGraphics, x: Int, y: Int, ready: Boolean, chosen: Boolean, areaColor: Int? = null) {
         val r = pinRadius + if (chosen) 1 else 0
         val rim = if (chosen) 0xFFFFD45C.toInt() else if (ready) -1 else 0xFF34475C.toInt()
-        val fill = if (ready) 0xFF1764CF.toInt() else 0xFFB5C4D3.toInt()
+        val fill = areaColor ?: if (ready) 0xFF1764CF.toInt() else 0xFFB5C4D3.toInt()
         for (dy in -r..r) {
             val w = r - kotlin.math.abs(dy)
             g.fill(x - w, y + dy, x + w + 1, y + dy + 1, rim)
@@ -644,26 +647,32 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private fun compass(g: GuiGraphics) {
         val x = 33
         val y = compassY
-        DexDraw.disc(g, x, y, 23, 0xCC142A42.toInt())
-        DexDraw.disc(g, x, y, 21, 0xF5F3FAFF.toInt())
-        fun letter(s: String, dx: Int, dy: Int, color: Int = LightTheme.TEXT) {
-            g.drawString(font, s, x + dx - font.width(s) / 2, y + dy - 4, color, false)
+        DexDraw.disc(g, x, y, 23, 0xFF11293F.toInt())
+        DexDraw.disc(g, x, y, 22, 0xFFA9DADF.toInt())
+        DexDraw.discGradient(g, x, y, 21, 0xFF25455E.toInt(), 0xFF10263C.toInt())
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate(x + .5f, y + .5f, 0f)
+        CompassArt.ticks(g, 21f)
+        fun letter(s: String, dx: Int, dy: Int, color: Int = -1) {
+            pose.pushPose()
+            pose.translate(dx.toFloat(), dy.toFloat(), 0f)
+            pose.scale(.78f, .78f, 1f)
+            pose.translate(-font.width(s) * .5f, -4f, 0f)
+            g.drawString(font, s, 0, 0, color, false)
+            pose.popPose()
         }
-        letter("N", 0, -15, 0xFFC03432.toInt())
-        letter("E", 16, 0)
+        letter("N", 0, -15, 0xFFFF887F.toInt())
+        letter("E", 15, 0)
         letter("S", 0, 15)
-        letter("W", -16, 0)
-        val yaw = minecraft?.player?.yRot ?: return
-        g.pose().pushPose()
-        g.pose().translate(x.toFloat(), y.toFloat(), 0f)
-        g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(yaw + 180f))
-        for (i in 0..9) {
-            val half = i / 3
-            g.fill(-half, i - 10, half + 1, i - 9, 0xFFE0524A.toInt())
-            g.fill(-half, 9 - i, half + 1, 10 - i, 0xFF54708B.toInt())
-        }
-        g.pose().popPose()
-        DexDraw.disc(g, x, y, 2, -1)
+        letter("W", -15, 0)
+        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees((minecraft?.player?.yRot ?: 0f) + 180f))
+        CompassArt.needle(g, 10.5f, 3f, 0xFFFF7667.toInt(), 0xFFE03D43.toInt())
+        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(180f))
+        CompassArt.needle(g, 10.5f, 3f, 0xFFC5E0EA.toInt(), 0xFF789EB9.toInt())
+        pose.popPose()
+        DexDraw.disc(g, x, y, 2, 0xFF13283C.toInt())
+        DexDraw.disc(g, x, y, 1, -1)
     }
 
     private fun project(dest: TownNavigation.Target): Pair<Int, Int>? {
@@ -763,15 +772,26 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 index % 2 == 1 -> g.fill(panelX, y, right, y + ROW_H - 2, 0x50FFFFFF)
             }
             val kind = kindOf(place)
-            g.fill(panelX + 6, y + 5, panelX + 12, y + 11, if (visited(place)) colorOf(place) else 0xFFC4CAD1.toInt())
+            val child = place.parentRegion != null
+            val areaColor = colorOf(place)
+            val nameX = panelX + if (child) 25 else 16
+            if (child) {
+                val continues = places.getOrNull(index + 1)?.parentRegion == place.parentRegion
+                g.fill(panelX + 8, y - 2, panelX + 9, y + if (continues) ROW_H else 9, areaColor)
+                g.fill(panelX + 9, y + 8, panelX + 15, y + 9, areaColor)
+                g.fill(panelX + 15, y + 6, panelX + 20, y + 11, areaColor)
+            } else {
+                g.fill(panelX + 6, y + 5, panelX + 12, y + 11,
+                    if (visited(place) || place.region in parentRegions) areaColor else 0xFFC4CAD1.toInt())
+            }
             val outbreak = OutbreakClient.active(place.region)
             val habitat = !editing && place.region in habitats
             val localWeather = if (showWeather) weather.local(place.region) else null
             val chip = localWeather?.label ?: if (habitat) "서식지" else if (outbreak != null) "대량발생" else if (visited(place)) "방문" else "미방문"
             val chipW = font.width(DexDraw.bold(chip)) + 12
-            val nameW = right - chipW - 6 - (panelX + 16)
+            val nameW = (right - chipW - 6 - nameX).coerceAtLeast(0)
             val name = DexDraw.bold(font.plainSubstrByWidth(nameOf(place), nameW))
-            g.drawString(font, name, panelX + 16, y + 4, if (visited(place)) LightTheme.TEXT else LightTheme.TEXT_FAINT, false)
+            g.drawString(font, name, nameX, y + 4, if (visited(place)) LightTheme.TEXT else LightTheme.TEXT_FAINT, false)
             DexDraw.softChip(g, font, chip, right - chipW - 2, y + 2, if (habitat) habitatColor else if (outbreak != null) 0xFFDA6525.toInt() else if (visited(place)) accent else 0xFF9AA0A8.toInt())
             if (over) hover = Component.literal("${nameOf(place)} · ${kind.label}" + guide(place) +
                 (outbreak?.let { "\n대량발생 · ${OutbreakClient.description(it)} 남음" } ?: ""))
@@ -839,8 +859,10 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun kindOf(place: MapPlace) = MapKind.of(place.kind) ?: MapKind.guess(place.name)
     /** 장소 색: 마을은 서버가 정한 분위기 색, 나머지는 종류 색. */
-    private fun colorOf(place: MapPlace): Int =
-        (place.color.takeIf { it.length == 6 }?.toIntOrNull(16) ?: kindOf(place).color) or 0xFF000000.toInt()
+    private fun colorOf(place: MapPlace): Int {
+        val area = place.parentRegion?.let { regionIndices[it] }?.let { places[it] } ?: place
+        return (area.color.takeIf { it.length == 6 }?.toIntOrNull(16) ?: kindOf(area).color) or 0xFF000000.toInt()
+    }
     private fun markerX(place: MapPlace) = left + (place.x * (contentW - 1) - panX).roundToInt()
     private fun markerY(place: MapPlace) = top + (place.y * (contentH - 1) - panY).roundToInt()
     private fun onMap(x: Int, y: Int) = x in left - 8..left + mapWidth + 8 && y in top - 8..top + mapHeight + 8

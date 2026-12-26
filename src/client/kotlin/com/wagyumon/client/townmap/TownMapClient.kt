@@ -24,6 +24,7 @@ object TownMapClient {
 
     fun register() {
         TownNavigation.register()
+        MinimapHud.register()
         FlightMonumentRenderer.register()
         WagyumonClientNetwork.receive(TownWeatherPayload.TYPE) { packet, client ->
             (client.screen as? TownMapScreen)?.weather?.receive(packet)

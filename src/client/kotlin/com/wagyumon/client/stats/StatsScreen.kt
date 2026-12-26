@@ -137,9 +137,9 @@ class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("�
         }
         val cy = body + 14
         DexDraw.disc(g, l + 6, cy, 6, mint)
-        g.fill(l, cy - 1, l + 13, cy + 1, navy)
+        g.fill(l, cy, l + 13, cy + 1, navy)
         DexDraw.disc(g, l + 6, cy, 3, navy)
-        DexDraw.disc(g, l + 6, cy, 1, -1)
+        DexDraw.disc(g, l + 6, cy, 2, -1)
         text(g, data.name, l + 17, body + 9, w - 17, -1, 1.12f)
         g.fill(l, at(.14f), l + w, at(.14f) + 1, 0x404FBAFF)
         text(g, "플레이 시간", l, at(.17f), w, muted)

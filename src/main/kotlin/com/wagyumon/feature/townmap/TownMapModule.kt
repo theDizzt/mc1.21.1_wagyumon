@@ -84,6 +84,7 @@ object TownMapModule : WagyumonModule {
         PlayerDataStore.edit(player) { data ->
             added.forEach { data.flags["townmap.visited.$it"] = "true" }
         }
+        PlayerDataStore.flush(player.uuid, evict = false)
     }
 
     private fun checkFooting(player: ServerPlayer) {
@@ -105,6 +106,7 @@ object TownMapModule : WagyumonModule {
                 data.flags["townmap.visited.${spot.id}"] = "true"
             }
         }
+        PlayerDataStore.flush(player.uuid, evict = false)
 
         player.serverLevel().sendParticles(player, ParticleTypes.END_ROD, true,
             player.x, player.y + 0.8, player.z, 32, 0.65, 0.45, 0.65, 0.04)
@@ -226,7 +228,8 @@ object TownMapModule : WagyumonModule {
     /** Marker style on the client follows the region's map category. */
     private fun withKinds(map: TownMapConfig): TownMapConfig {
         val regions = RegionModule.allRegions().associateBy { it.id }
-        return map.copy(places = map.places.map { place ->
+        val mapped = map.places.map { it.region }.toSet()
+        val places = map.places.map { place ->
             val region = regions[place.region]
             val kind = region?.let { TownMapArtwork.kind(it) } ?: MapKind.guess(place.name)
             val color = if (kind == MapKind.TOWN && region != null) "%06X".format(TownMapArtwork.townColor(region)) else ""
@@ -236,8 +239,21 @@ object TownMapModule : WagyumonModule {
             }
             val facilities = region?.properties?.get("mapFacilities")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?.asString.orEmpty().trim().take(96)
-            place.copy(kind = kind.id, color = color, flightPin = pin, facilities = facilities,
+            // Use the landing point, independent of manually moved map labels.
+            val parent = region?.fly?.takeIf { it.enabled && region.dimension == map.dimension }?.let { fly ->
+                RegionModule.regionsAt(map.dimension, fly.x, fly.y, fly.z).firstOrNull {
+                    it.id in mapped && it.fly?.enabled != true
+                }?.id
+            }
+            place.copy(kind = kind.id, color = color, flightPin = pin, facilities = facilities, parentRegion = parent,
                 flightName = region?.fly?.name.orEmpty().trim(), center = region?.isCenter() == true)
+        }
+        val children = places.groupBy { it.parentRegion }
+        return map.copy(places = buildList {
+            for (place in children[null].orEmpty()) {
+                add(place)
+                addAll(children[place.region].orEmpty())
+            }
         })
     }
 
@@ -307,7 +323,11 @@ object TownMapModule : WagyumonModule {
         if (!force && opened[player.uuid]?.let { tick - it < 20 } == true) return 0
         opened[player.uuid] = tick
         record(player, RegionModule.current(player).map { it.id })
-        val visited = config.places.map { it.region }.filter { PlayerDataStore[player].flags["townmap.visited.$it"] == "true" }.toSet()
+        val flags = PlayerDataStore[player].flags
+        // A checkpoint proves a visit, but a region visit alone never unlocks flight.
+        val visited = config.places.map { it.region }.filter {
+            flags["townmap.visited.$it"] == "true" || TownMapFlight.activated(player, it)
+        }.toSet()
         val token = UUID.randomUUID()
         val flyTargets = TownMapFlight.open(player, token, config)
         if (!WagyumonNetwork.send(player, TownMapPayload(token, config, visited, image.size, imageWidth, imageHeight, hash, flyTargets, TownMapFlight.unavailable(player), TownMapFlight.badgeLocks(player, config), editing))) {

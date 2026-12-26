@@ -42,7 +42,8 @@ data class MapPlace(val region: String = "", val name: String = "", val x: Doubl
                     val kind: String = "",
                     /** 마을 분위기 색 `RRGGBB` (서버가 채움, 마을이 아니면 빈 문자열). */
                     val color: String = "",
-                    val flightPin: FlightPin? = null, val facilities: String = "", val flightName: String = "", val center: Boolean = false)
+                    val flightPin: FlightPin? = null, val facilities: String = "", val flightName: String = "", val center: Boolean = false,
+                    val parentRegion: String? = null)
 data class TownMapConfig(
     val title: String = "타운맵", val dimension: String = "minecraft:overworld",
     val minX: Double = -2048.0, val maxX: Double = 2048.0,
@@ -69,8 +70,13 @@ data class TownMapPayload(val token: UUID, val config: TownMapConfig, val visite
                           val imageSize: Int, val imageWidth: Int, val imageHeight: Int, val hash: String,
                           val flyTargets: Set<String> = emptySet(), val flyReason: String = "",
                           val flyLocks: Map<String, String> = emptyMap(), val editing: Boolean = false) : CustomPacketPayload {
+    // Badge and quest restrictions affect travel, not the saved checkpoint.
+    fun checkpointActive(region: String) =
+        region in flyTargets && region in visited && flyLocks[region] != STEP_REQUIRED
+
     override fun type() = TYPE
     companion object {
+        const val STEP_REQUIRED = "공중날기 체크포인트를 직접 밟아 활성화하세요."
         val TYPE = WagyumonNetwork.type<TownMapPayload>("town_map")
         private val gson = GsonBuilder().create()
         val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, TownMapPayload> {

@@ -171,6 +171,9 @@ object SignBoardLibrary : WagyumonModule {
                 val imageId = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(64)
                 if (imageId.isNotEmpty() && specs.none { it.id == imageId } && specs.size < 32) specs += Spec(id = imageId, image = name)
             }
+        for (preset in FacilitySigns.designs) {
+            if (specs.none { it.id == preset.id }) specs += preset.copy()
+        }
         val result = specs.flatMap { spec ->
             val base = try { rasterize(spec) } catch (e: Exception) {
                 Wagyumon.LOGGER.warn("간판 디자인 {} 제외: {}", spec.id, e.message); return@flatMap emptyList()
@@ -194,7 +197,7 @@ object SignBoardLibrary : WagyumonModule {
         }
     }.getOrDefault(emptyList())
     fun fonts() = files("fonts", setOf("ttf", "otf"))
-    fun images() = files("images", setOf("png", "jpg", "jpeg"))
+    fun images() = (FacilitySigns.designs.map { it.image } + files("images", setOf("png", "jpg", "jpeg"))).distinct()
 
     /**
      * Saves one design from the edit GUI. It is rendered first on the loader thread (the same checks as a
@@ -330,7 +333,13 @@ object SignBoardLibrary : WagyumonModule {
         try {
             val g = raster.createGraphics()
             try {
-                if (s.image.isNotEmpty()) {
+                if (FacilitySigns.designs.any { it.image == s.image }) {
+                    if (rotate) {
+                        g.translate(0.0, height.toDouble())
+                        g.rotate(-PI / 2)
+                        FacilitySigns.draw(g, s.image, height, width)
+                    } else FacilitySigns.draw(g, s.image, width, height)
+                } else if (s.image.isNotEmpty()) {
                     val file = safeFile("images", s.image)
                     require(Files.size(file) <= 8 * 1024 * 1024) { "이미지 최대 8 MiB" }
                     FileImageInputStream(file.toFile()).use { input ->

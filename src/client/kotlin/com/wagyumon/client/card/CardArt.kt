@@ -280,10 +280,7 @@ object CardArt {
     private fun isLight(rgb: Int) = ((rgb shr 16 and 255) * 299 + (rgb shr 8 and 255) * 587 + (rgb and 255) * 114) / 1000 > 160
 
     fun disc(g: GuiGraphics, cx: Int, cy: Int, r: Int, color: Int) {
-        for (dy in -r..r) {
-            val h = kotlin.math.sqrt((r * r - dy * dy).toDouble() + r * 0.8).toInt()
-            g.fill(cx - h, cy + dy, cx + h + 1, cy + dy + 1, color)
-        }
+        com.wagyumon.client.pokedex.DexDraw.disc(g, cx, cy, r, color)
     }
 
     /**

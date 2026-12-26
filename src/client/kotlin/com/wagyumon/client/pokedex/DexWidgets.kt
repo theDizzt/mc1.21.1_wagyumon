@@ -125,14 +125,7 @@ object DexDraw {
     /** 원을 위→아래 그라데이션으로 (top..bottom 은 [gTop]..[gBottom] 높이 기준, 기본은 원 자체). */
     fun discGradient(g: GuiGraphics, cx: Int, cy: Int, r: Int, top: Int, bottom: Int,
                      gTop: Int = cy - r, gBottom: Int = cy + r, clipTop: Int = Int.MIN_VALUE) {
-        if (top == bottom) { disc(g, cx, cy, r, top, clipTop); return }
-        val span = (gBottom - gTop).coerceAtLeast(1).toFloat()
-        for (dy in -r..r) {
-            val y = cy + dy
-            if (y < clipTop) continue
-            val h = kotlin.math.sqrt((r * r - dy * dy).toDouble()).toInt()
-            g.fill(cx - h, y, cx + h + 1, y + 1, mix(top, bottom, split((y - gTop) / span)))
-        }
+        circle(g, cx, cy, r, top, bottom, gTop, gBottom, clipTop, Int.MAX_VALUE)
     }
 
     /** 가로 그라데이션 사각형 (왼쪽 [left] → 오른쪽 [right]). */
@@ -191,11 +184,43 @@ object DexDraw {
     }
 
     fun disc(g: GuiGraphics, cx: Int, cy: Int, r: Int, color: Int, clipTop: Int = Int.MIN_VALUE, clipBottom: Int = Int.MAX_VALUE) {
-        for (dy in -r..r) {
-            val y = cy + dy
-            if (y < clipTop || y >= clipBottom) continue
-            val h = kotlin.math.sqrt((r * r - dy * dy).toDouble()).toInt()
-            g.fill(cx - h, y, cx + h + 1, y + 1, color)
+        circle(g, cx, cy, r, color, color, cy - r, cy + r, clipTop, clipBottom)
+    }
+
+    private val circleRows = Array(65) { n ->
+        FloatArray(n + 1) { i -> if (n == 0) 0f else ((1 - kotlin.math.cos(Math.PI * i / n)) * .5).toFloat() }
+    }
+
+    // The old bounds cover 2r+1 GUI units. Keep the same pixel center at every scale.
+    private fun circle(g: GuiGraphics, cx: Int, cy: Int, r: Int, top: Int, bottom: Int,
+                       gTop: Int, gBottom: Int, clipTop: Int, clipBottom: Int) {
+        if (r < 0 || cy + r < clipTop || cy - r >= clipBottom) return
+        val radius = r + .5f
+        val x = cx + .5f
+        val y = cy + .5f
+        val lo = maxOf(-radius, clipTop.toFloat() - y)
+        val hi = minOf(radius, clipBottom.toFloat() - y)
+        if (hi <= lo) return
+        val pose = g.pose().last().pose()
+        val out = g.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui())
+        val steps = (r * 2 + 6).coerceIn(8, 64)
+        val span = (gBottom - gTop).coerceAtLeast(1)
+        fun shade(d: Float) = if (top == bottom) top else mix(top, bottom, split((cy + d - gTop) / span))
+        fun half(d: Float) = kotlin.math.sqrt(maxOf(0f, radius * radius - d * d))
+        var a = lo
+        var w = half(a)
+        var c = shade(a)
+        for (i in 1..steps) {
+            val b = lo + (hi - lo) * circleRows[steps][i]
+            val v = half(b)
+            val color = shade(b)
+            out.addVertex(pose, x - w, y + a, 0f).setColor(c)
+            out.addVertex(pose, x - v, y + b, 0f).setColor(color)
+            out.addVertex(pose, x + v, y + b, 0f).setColor(color)
+            out.addVertex(pose, x + w, y + a, 0f).setColor(c)
+            a = b
+            w = v
+            c = color
         }
     }
 
