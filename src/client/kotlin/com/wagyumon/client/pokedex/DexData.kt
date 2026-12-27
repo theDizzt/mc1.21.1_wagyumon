@@ -56,7 +56,10 @@ object DexData {
 
     /** 폼 이름 (Cobblemon 도감 번역 키가 있으면 그 이름, normal = 기본). */
     fun formLabel(f: com.cobblemon.mod.common.api.pokedex.entry.PokedexForm?): String {
-        val name = f?.displayForm ?: return "기본"
+        return formName(f?.displayForm ?: return "기본")
+    }
+
+    fun formName(name: String): String {
         if (name.equals("normal", true)) return "기본"
         when (name.lowercase()) {
             "hisui" -> return "히스이의 모습"

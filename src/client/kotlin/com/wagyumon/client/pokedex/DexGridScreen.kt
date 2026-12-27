@@ -106,8 +106,11 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         cell = ((leftW - gridX - 16) / COLUMNS).coerceIn(26, 56)
         visibleRows = ((height - gridY - 10) / cell).coerceAtLeast(1)
 
-        addRenderableWidget(DexButton(10, 4, 66, 15, "기술 도감", { accent }, filled = true) {
+        addRenderableWidget(DexButton(10, 4, 53, 15, "기술 도감", { accent }, filled = true) {
             minecraft?.setScreen(MoveDexScreen(this))
+        })
+        addRenderableWidget(DexButton(67, 4, 53, 15, "특성 도감", { accent }, filled = true) {
+            minecraft?.setScreen(AbilityDexScreen(this))
         })
         // 오른쪽 위 구석: 나가기 (큰 도감 번호는 그 아래)
         addRenderableWidget(DexButton(width - 50, 6, 44, 14, "✕ 나가기", { accent }, accent2 = { accent2 }) { onClose() })
