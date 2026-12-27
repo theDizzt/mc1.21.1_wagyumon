@@ -83,6 +83,8 @@ object SpeciesOverrides {
 
     /** 마지막 반영 때 덮어쓰기 직전의 값 (= 이 서버 수정이 없을 때의 값). */
     private val originals = HashMap<String, SpeciesData>()
+    // Preserve the pre-mainland comparison separately from the editor's reset point.
+    private var dexBase: Map<String, SpeciesData> = emptyMap()
     @Volatile internal var dexPatches: List<DexPatch> = emptyList()
         private set
 
@@ -192,8 +194,50 @@ object SpeciesOverrides {
                 Wagyumon.LOGGER.error("[종 편집] {} 에 적용하지 못했습니다", id, e)
             }
         }
-        dexPatches = before.mapNotNull { (id, base) -> live(id)?.let { DexPatch.compare(id, base, it) } }
+        dexBase = before
+        refreshPatches()
         if (count > 0) Wagyumon.LOGGER.info("[종 편집] 서버 전용 종 데이터 {}종을 적용했습니다", count)
+    }
+
+    private fun refreshPatches() {
+        dexPatches = (originals + dexBase).mapNotNull { (id, base) ->
+            live(id)?.let { DexPatch.compare(id, base, it) }
+        }
+    }
+
+    // Cobblemon 1.8.4 normally loads SpeciesAdditions only once per server.
+    // Reconcile just the edited groups, keeping existing species and form references alive.
+    internal fun reloadEdits(): List<SpeciesSavePayload> {
+        check(load()) { "species_overrides.json을 읽지 못했습니다." }
+        val updates = mutableListOf<SpeciesSavePayload>()
+        for (id in status().pending) {
+            val species = species(id) ?: continue
+            val current = dataOf(species)
+            val base = originals.getOrPut(id) { current }
+            val edit = saved[id]
+            val target = edit?.over(base) ?: base
+            val delta = Override.diff(current, target)
+            if (!delta.isEmpty()) {
+                val errors = validate(target)
+                if (errors.isNotEmpty()) {
+                    Wagyumon.LOGGER.warn("[종 편집] {} 반영 실패: {}", id, errors)
+                    continue
+                }
+                applyTo(species, delta)
+                updates += SpeciesSavePayload(id, dataOf(species))
+            }
+            if (edit == null) applied.remove(id) else applied[id] = edit
+        }
+        if (updates.isNotEmpty()) {
+            refreshPatches()
+            SpeciesAccess.refreshShowdownSpecies()
+        }
+        return updates
+    }
+
+    fun syncClient(id: String, data: SpeciesData) {
+        val current = species(id) ?: return
+        applyTo(current, Override.diff(dataOf(current), data))
     }
 
     // Apply the bundled CSV differences first, so server edits retain priority.
@@ -291,18 +335,28 @@ object SpeciesOverrides {
 
     // ------------------------------------------------------------------ 파일
 
-    private fun load() {
-        saved.clear()
-        if (!Files.exists(file)) return
+    private fun load(): Boolean {
+        if (!Files.exists(file)) {
+            saved.clear()
+            return true
+        }
+        val next = hashMapOf<String, Override>()
         try {
             val root = Files.newBufferedReader(file).use { JsonParser.parseReader(it).asJsonObject }
             for ((id, element) in root.entrySet()) {
                 runCatching { fromJson(element.asJsonObject) }
-                    .onSuccess { if (!it.isEmpty()) saved[id] = it }
-                    .onFailure { Wagyumon.LOGGER.error("[종 편집] {} 항목을 읽지 못했습니다: {}", id, it.message) }
+                    .onSuccess { if (!it.isEmpty()) next[id] = it }
+                    .onFailure {
+                        Wagyumon.LOGGER.error("[종 편집] {} 항목을 읽지 못했습니다: {}", id, it.message)
+                        saved[id]?.let { old -> next[id] = old }
+                    }
             }
+            saved.clear()
+            saved.putAll(next)
+            return true
         } catch (e: Exception) {
             Wagyumon.LOGGER.error("[종 편집] species_overrides.json 을 읽지 못했습니다. 서버 전용 종 데이터를 적용하지 않습니다.", e)
+            return false
         }
     }
 

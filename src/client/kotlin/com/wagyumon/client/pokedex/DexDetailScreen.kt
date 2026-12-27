@@ -77,7 +77,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
     private val known get() = progress != PokedexEntryProgress.UNREGISTERED
     private val owned get() = progress == PokedexEntryProgress.OWNED
     private val form: PokedexForm? get() = forms.getOrNull(formIndex)
-    private val formData: FormData get() = formOf(row.species, form)
+    private val formData: FormData get() = formOf(PokemonSpecies.getByIdentifier(row.species.resourceIdentifier) ?: row.species, form)
     private val accent: Int get() = if (known) DexData.color(formData.primaryType) else 0xFF8A909A.toInt()
     /** 두 번째 타입 색 (배경 그라데이션: 위 = 타입 1, 아래 = 타입 2) */
     private val accent2: Int get() = if (known) DexData.color2(formData.primaryType, formData.secondaryType) else accent

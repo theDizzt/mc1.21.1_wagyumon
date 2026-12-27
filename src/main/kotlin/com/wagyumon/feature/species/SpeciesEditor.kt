@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerPlayer
 /**
  * 관리자용 종 데이터 편집기 (서버 쪽). 개체 편집기와 별개로, 그 종 전체(모든 플레이어의 모든 개체)에 적용된다.
  *
- * 흐름: [저장] → species_overrides.json 에 기록 → [반영] (= /reload) → [SpeciesOverrides] 가 종 데이터에 덮어씀.
+ * 흐름: [저장] → species_overrides.json 에 기록 → [반영] → 변경된 종과 도감을 동기화.
  */
 object SpeciesEditor {
     fun register() {
@@ -76,17 +76,17 @@ object SpeciesEditor {
         sendDetail(admin, id, message, true)
     }
 
-    /** /reload 와 같다. 끝나면 결과를 보낸다. */
     private fun reload(admin: ServerPlayer, focus: String) {
-        val server = admin.server
-        Wagyumon.LOGGER.info("[종 편집] {} 이(가) 서버 전용 종 데이터를 반영합니다 (데이터 리로드)", admin.gameProfile.name)
-        server.reloadResources(server.packRepository.selectedIds).whenComplete { _, error ->
-            server.execute {
-                val player = server.playerList.getPlayer(admin.uuid) ?: return@execute
-                val ok = error == null
-                val message = if (ok) "반영했습니다. 모든 플레이어에게 적용됩니다." else "반영하지 못했습니다: ${error?.message}"
-                if (focus.isNotEmpty()) sendDetail(player, focus, message, ok) else open(player, "")
-            }
+        val error = runCatching {
+            DexPatchPayload.applyEdits(admin.server)
+            val pending = SpeciesOverrides.status().pending
+            check(pending.isEmpty()) { "미반영 종 ${pending.size}개 · ${pending.take(3).joinToString()}" }
+        }.exceptionOrNull()
+        if (error != null) Wagyumon.LOGGER.error("[종 편집] 반영 실패", error)
+        val message = if (error == null) "종 스펙과 도감을 갱신했습니다." else "반영 오류 · ${error.message}"
+        if (focus.isNotEmpty()) sendDetail(admin, focus, message, error == null) else {
+            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal(message))
+            open(admin, "")
         }
     }
 

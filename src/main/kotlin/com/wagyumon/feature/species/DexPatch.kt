@@ -68,14 +68,22 @@ data class DexPatchPayload(val first: Boolean, val last: Boolean, val part: Stri
         private fun send(player: ServerPlayer) {
             for (packet in packets) WagyumonNetwork.send(player, packet)
         }
+        internal fun applyEdits(server: net.minecraft.server.MinecraftServer) {
+            // Send actual data first. The comparison packet invalidates open dex views.
+            for (update in SpeciesOverrides.reloadEdits()) WagyumonNetwork.broadcast(server, update)
+            refresh()
+            server.playerList.players.forEach(::send)
+        }
         fun register() {
             WagyumonNetwork.s2c(TYPE, codec)
+            WagyumonNetwork.s2c(SpeciesSavePayload.TYPE, SpeciesSavePayload.CODEC)
             ServerLifecycleEvents.SERVER_STARTED.register { refresh() }
             ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> send(handler.player) }
             ServerLifecycleEvents.END_DATA_PACK_RELOAD.register { server, _, success ->
                 if (success) server.execute {
-                    refresh()
-                    server.playerList.players.forEach(::send)
+                    runCatching { applyEdits(server) }.onFailure {
+                        com.wagyumon.Wagyumon.LOGGER.error("[종 편집] 리로드 후 도감 동기화 실패", it)
+                    }
                 }
             }
         }

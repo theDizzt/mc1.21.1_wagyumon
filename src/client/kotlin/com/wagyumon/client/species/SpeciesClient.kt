@@ -4,6 +4,8 @@ import com.wagyumon.client.editor.OptionPickerScreen
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.species.SpeciesDetailPayload
 import com.wagyumon.feature.species.SpeciesOpenPayload
+import com.wagyumon.feature.species.SpeciesOverrides
+import com.wagyumon.feature.species.SpeciesSavePayload
 import com.wagyumon.feature.species.DexPatch
 import com.wagyumon.feature.species.DexPatchPayload
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
@@ -15,6 +17,9 @@ object SpeciesClient {
         private set
 
     fun register() {
+        WagyumonClientNetwork.receive(SpeciesSavePayload.TYPE) { packet, _ ->
+            SpeciesOverrides.syncClient(packet.species, packet.data)
+        }
         val parts = StringBuilder()
         WagyumonClientNetwork.receive(DexPatchPayload.TYPE) { packet, _ ->
             if (packet.first) parts.clear()

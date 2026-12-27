@@ -164,7 +164,7 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
         val bottom = height - 26
         addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(width - 56, bottom, 50, 20).build())
         addRenderableWidget(Button.builder(Component.literal("§6반영")) { reload() }
-            .tooltip(Tooltip.create(Component.literal("저장한 수정을 서버에 적용합니다 (/reload 와 같음). 잠깐 멈출 수 있습니다.")))
+            .tooltip(Tooltip.create(Component.literal("저장한 종 스펙을 서버에 적용하고 접속 중인 플레이어의 도감을 즉시 갱신합니다.")))
             .bounds(width - 110, bottom, 50, 20).build())
         val d = draft ?: return
         val base = original ?: return

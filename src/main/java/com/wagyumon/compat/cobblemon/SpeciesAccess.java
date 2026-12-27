@@ -18,6 +18,16 @@ public final class SpeciesAccess {
     private SpeciesAccess() {
     }
 
+    public static void refreshShowdownSpecies() {
+        var entries = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.INSTANCE.allShowdownSpecies$common();
+        com.cobblemon.mod.common.Cobblemon.INSTANCE.getShowdownThread().queue(service -> {
+            service.resetRegistryData("species");
+            service.sendRegistryData(entries, "species");
+            service.indicateSpeciesInitialized();
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
     // During afterAdditions, FormData's inherited getters cannot yet resolve its species.
     public static void setFormStats(Species species, FormData form, List<? extends com.cobblemon.mod.common.api.pokemon.stats.Stat> keys, List<Integer> values) {
         var own = form.get_baseStats$common();
