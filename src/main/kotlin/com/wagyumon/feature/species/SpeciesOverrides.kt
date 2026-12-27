@@ -1,6 +1,8 @@
 package com.wagyumon.feature.species
 
 import com.cobblemon.mod.common.api.abilities.Abilities
+import com.cobblemon.mod.common.api.abilities.AbilityPool
+import com.wagyumon.mixin.FormDataAccessor
 import com.cobblemon.mod.common.api.abilities.CommonAbility
 import com.cobblemon.mod.common.api.moves.MoveTemplate
 import com.cobblemon.mod.common.api.moves.Moves
@@ -173,7 +175,7 @@ object SpeciesOverrides {
         applied.clear()
         load()
         var count = 0
-        val patches = mutableListOf<DexPatch>()
+        val before = applyMainland()
         for ((id, override) in saved) {
             val species = species(id)
             if (species == null) {
@@ -184,14 +186,60 @@ object SpeciesOverrides {
                 originals[id] = dataOf(species)
                 applyTo(species, override)
                 applied[id] = override
-                DexPatch.compare(id, originals.getValue(id), dataOf(species))?.let(patches::add)
+                before.putIfAbsent(id, originals.getValue(id))
                 count++
             } catch (e: Exception) {
                 Wagyumon.LOGGER.error("[종 편집] {} 에 적용하지 못했습니다", id, e)
             }
         }
-        dexPatches = patches
+        dexPatches = before.mapNotNull { (id, base) -> live(id)?.let { DexPatch.compare(id, base, it) } }
         if (count > 0) Wagyumon.LOGGER.info("[종 편집] 서버 전용 종 데이터 {}종을 적용했습니다", count)
+    }
+
+    // Apply the bundled CSV differences first, so server edits retain priority.
+    private fun applyMainland(): MutableMap<String, SpeciesData> {
+        val before = linkedMapOf<String, SpeciesData>()
+        val rows = checkNotNull(javaClass.getResourceAsStream("/hoehwa_a_species.json"))
+            .bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
+        for ((key, value) in rows.entrySet()) {
+            val id = "cobblemon:" + key.substringBefore('/')
+            val species = species(id) ?: continue
+            val form = if ('/' in key) {
+                species.forms.find { it.name.equals(key.substringAfter('/'), true) } ?: continue
+            } else null
+            val row = value.asJsonObject
+            val additions = row.remove("moves")?.asJsonArray
+            val edits = fromJson(row).copy(stats = row.getAsJsonArray("stats")?.map { it.asInt })
+            if (form == null) {
+                before[id] = dataOf(species)
+                applyTo(species, edits)
+            } else {
+                val access = form as FormDataAccessor
+                edits.types?.let { (primary, secondary) ->
+                    access.wagyumonSetPrimary(requireNotNull(ElementalTypes.get(primary)))
+                    access.wagyumonSetSecondary(secondary.takeIf { it.isNotEmpty() }?.let { ElementalTypes.get(it) })
+                }
+                edits.stats?.let { stats ->
+                    SpeciesAccess.setFormStats(form, STATS, stats)
+                }
+                edits.abilities?.let { (common, hidden) ->
+                    val pool = AbilityPool()
+                    replaceAbilities(pool, common, hidden)
+                    access.wagyumonSetAbilities(pool)
+                }
+            }
+            if (additions != null) {
+                val moves = if (form == null) species.moves else SpeciesAccess.copyMoves(form.moves).also {
+                    (form as FormDataAccessor).wagyumonSetMoves(it)
+                }
+                for (entry in additions) {
+                    val move = Moves.getByName(entry.asString)
+                    if (move != null) SpeciesAccess.addRecallMove(moves, move)
+                    else Wagyumon.LOGGER.warn("[회화본토] {} 기술 없음: {}", key, entry)
+                }
+            }
+        }
+        return before
     }
 
     private fun applyTo(species: Species, override: Override) {
@@ -202,35 +250,40 @@ object SpeciesOverrides {
         }
         override.stats?.let { stats -> STATS.forEachIndexed { i, stat -> species.baseStats[stat] = stats[i] } }
         override.abilities?.let { (common, hidden) ->
-            val pool = species.abilities
-            // 조건부 특성 같은 다른 종류는 그대로 둔다.
-            val kept = pool.filter { it !is CommonAbility && it !is HiddenAbility }
-            pool.clear()
-            common.forEach { name -> CommonAbility(Abilities.get(name) ?: error("없는 특성: $name")).let { pool.add(it.priority, it) } }
-            hidden.forEach { name -> HiddenAbility(Abilities.get(name) ?: error("없는 특성: $name")).let { pool.add(it.priority, it) } }
-            kept.forEach { pool.add(it.priority, it) }
+            replaceAbilities(species.abilities, common, hidden)
         }
-        override.moves?.let { moves ->
-            val learnset = species.moves
-            fun template(name: String): MoveTemplate = Moves.getByName(name) ?: error("없는 기술: $name")
+        override.moves?.let { moves -> replaceMoves(species, moves) }
+    }
 
+    private fun replaceAbilities(pool: AbilityPool, common: List<String>, hidden: List<String>) {
+        // 조건부 특성 같은 다른 종류는 그대로 둔다.
+        val kept = pool.filter { it !is CommonAbility && it !is HiddenAbility }
+        pool.clear()
+        common.forEach { name -> CommonAbility(Abilities.get(name) ?: error("없는 특성: $name")).let { pool.add(it.priority, it) } }
+        hidden.forEach { name -> HiddenAbility(Abilities.get(name) ?: error("없는 특성: $name")).let { pool.add(it.priority, it) } }
+        kept.forEach { pool.add(it.priority, it) }
+    }
+
+    private fun replaceMoves(species: Species, moves: SpeciesData) {
+        val learnset = species.moves
+        fun template(name: String): MoveTemplate = Moves.getByName(name) ?: error("없는 기술: $name")
+
+        @Suppress("UNCHECKED_CAST")
+        val levelUp = learnset.levelUpMoves as MutableMap<Int, MutableList<MoveTemplate>>
+        levelUp.clear()
+        moves.levelUp.sortedBy { it.level }.forEach { levelUp.getOrPut(it.level) { ArrayList() } += template(it.move) }
+        fun replace(list: List<MoveTemplate>, names: List<String>) {
             @Suppress("UNCHECKED_CAST")
-            val levelUp = learnset.levelUpMoves as MutableMap<Int, MutableList<MoveTemplate>>
-            levelUp.clear()
-            moves.levelUp.sortedBy { it.level }.forEach { levelUp.getOrPut(it.level) { ArrayList() } += template(it.move) }
-            fun replace(list: List<MoveTemplate>, names: List<String>) {
-                @Suppress("UNCHECKED_CAST")
-                val target = list as MutableList<MoveTemplate>
-                target.clear()
-                names.forEach { target += template(it) }
-            }
-            replace(learnset.tmMoves, moves.tm)
-            replace(learnset.eggMoves, moves.egg)
-            replace(learnset.tutorMoves, moves.tutor)
-            replace(learnset.legacyMoves, moves.legacy)
-            replace(learnset.specialMoves, moves.other.filter { it.startsWith("special:") }.map { it.substringAfter(':') })
-            replace(learnset.formChangeMoves, moves.other.filter { it.startsWith("form_change:") }.map { it.substringAfter(':') })
+            val target = list as MutableList<MoveTemplate>
+            target.clear()
+            names.forEach { target += template(it) }
         }
+        replace(learnset.tmMoves, moves.tm)
+        replace(learnset.eggMoves, moves.egg)
+        replace(learnset.tutorMoves, moves.tutor)
+        replace(learnset.legacyMoves, moves.legacy)
+        replace(learnset.specialMoves, moves.other.filter { it.startsWith("special:") }.map { it.substringAfter(':') })
+        replace(learnset.formChangeMoves, moves.other.filter { it.startsWith("form_change:") }.map { it.substringAfter(':') })
     }
 
     // ------------------------------------------------------------------ 파일

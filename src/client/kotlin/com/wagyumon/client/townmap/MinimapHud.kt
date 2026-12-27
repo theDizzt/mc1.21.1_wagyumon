@@ -159,7 +159,7 @@ internal object MinimapHud {
         val u = (p.x - originX).toFloat()
         val v = (p.z - originZ).toFloat()
         if (u !in RANGE.toFloat()..(SIZE - RANGE).toFloat() || v !in RANGE.toFloat()..(SIZE - RANGE).toFloat()) return
-        val r = minOf(g.guiHeight() / 7, g.guiWidth() / 9).coerceIn(24, 44)
+        val r = (minOf(g.guiHeight() / 7, g.guiWidth() / 9).coerceIn(24, 44) * .9f).roundToInt()
         val x = g.guiWidth() - r - 12
         val bottom = if (x - r - 8 < g.guiWidth() / 2 + 100) 58 else 12
         val y = g.guiHeight() - r - bottom

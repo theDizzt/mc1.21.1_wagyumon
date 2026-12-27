@@ -91,7 +91,7 @@ object MoveOverrides {
             error = "기술 스펙 변경은 기본 Graal 배틀 엔진에서만 지원됩니다."
             applied = emptyMap(); revision++; return base
         }
-        if (valid.isNotEmpty()) {
+        if (supported) {
             val scripts = valid.mapValues { (id, spec) ->
                 // Numeric input and JSON-escaped registry IDs only; never execute user supplied scripts.
                 val patch = JsonObject().apply {
@@ -101,7 +101,9 @@ object MoveOverrides {
                 }
                 "Object.assign({}, Dex.mod(Cobblemon.modId).moves.get(${gson.toJson(id)}), ${patch})"
             }
-            service.sendRegistryData(scripts, type)
+            val shock = scripts["doubleshock"] ?: "Dex.mod(Cobblemon.modId).moves.get('doubleshock')"
+            val punch = "(m => Object.assign({}, m, {flags: Object.assign({}, m.flags, {punch: 1})}))($shock)"
+            service.sendRegistryData(scripts + ("doubleshock" to punch), type)
         }
         val result = if (valid.isEmpty()) base else service.getRegistryData(type)
         // Refuse to report success unless the engine reports all requested values back.
