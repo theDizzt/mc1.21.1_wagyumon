@@ -5,6 +5,7 @@ import com.cobblemon.mod.common.battles.runner.graal.GraalShowdownService
 import com.google.gson.*
 import com.wagyumon.Wagyumon
 import com.wagyumon.core.config.ConfigManager
+import com.wagyumon.feature.tm.TmTraits
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
@@ -89,6 +90,7 @@ object MoveOverrides {
         val valid = saved.filterKeys { it in originals }
         if (valid.isNotEmpty() && !supported) {
             error = "기술 스펙 변경은 기본 Graal 배틀 엔진에서만 지원됩니다."
+            TmTraits.refresh(base)
             applied = emptyMap(); revision++; return base
         }
         if (supported) {
@@ -105,10 +107,11 @@ object MoveOverrides {
             val punch = "(m => Object.assign({}, m, {flags: Object.assign({}, m.flags, {punch: 1})}))($shock)"
             service.sendRegistryData(scripts + ("doubleshock" to punch), type)
         }
-        val result = if (valid.isEmpty()) base else service.getRegistryData(type)
+        val result = if (supported) service.getRegistryData(type) else base
         // Refuse to report success unless the engine reports all requested values back.
         val actual = result.associate { val o = it.asJsonObject; o["id"].asString to MoveSpec.engine(o) }
         check(valid.all { (id, spec) -> actual[id] == spec }) { "배틀 엔진의 기술 수치 확인에 실패했습니다." }
+        TmTraits.refresh(result)
         applied = valid.toMap()
         revision++
         return result

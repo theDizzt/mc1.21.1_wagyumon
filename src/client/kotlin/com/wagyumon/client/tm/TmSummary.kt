@@ -119,8 +119,9 @@ object TmSummary {
             g.drawString(font, label, x + 3, y + 1, 0xFFFFFF, false)
             if (mx in side.rowLeft..side.rowRight && my in top..top + 26 && side.isMouseOver(mx.toDouble(), my.toDouble())) {
                 val count = owned(d.number)
-                hoverText = listOf(
+                hoverText = listOfNotNull(
                     Component.literal(d.label()),
+                    *TechnicalMachines.clientTraits[d.move]?.lines().orEmpty().map { Component.literal(it).withStyle(net.minecraft.ChatFormatting.AQUA) }.toTypedArray(),
                     Component.literal("보유 ${count}개 (가방 ${inventoryCounts[d.number] ?: 0} · 케이스 ${caseCounts[d.number] ?: 0})"),
                     Component.literal(if (isArmed) "한 번 더 클릭하면 1개를 사용해 배웁니다" else "클릭: 기술머신 1개를 사용해 배우기"),
                 )

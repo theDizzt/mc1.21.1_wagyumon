@@ -62,14 +62,14 @@ class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기�
         button("새로 추가", left + 12 + (sidebar - 12) / 2, top + 50, (sidebar - 12) / 2) {
             discard { reset(null); rebuildWidgets() }
         }
-        val filtered = view.machines.filter { search.isBlank() || it.label().contains(search.trim(), true) || it.move.contains(search.trim(), true) }
+        val filtered = view.machines.filter { search.isBlank() || it.label().contains(search.trim(), true) || it.move.contains(search.trim(), true) || matchesTmTags(view.traits[it.move], search.trim()) }
         val rows = ((h - 122) / 22).coerceAtLeast(1)
         val pages = ((filtered.size + rows - 1) / rows).coerceAtLeast(1)
         listPage = listPage.coerceIn(0, pages - 1)
         filtered.drop(listPage * rows).take(rows).forEachIndexed { i, d ->
             button(font.plainSubstrByWidth(d.label(), sidebar - 16), left + 8, top + 75 + i * 22, sidebar - 8) {
                 discard { reset(d); rebuildWidgets() }
-            }.also { it.setTooltip(Tooltip.create(Component.literal(d.label()))) }
+            }.also { it.setTooltip(Tooltip.create(Component.literal(d.label() + view.traits[d.move]?.let { tags -> "\n$tags" }.orEmpty()))) }
         }
         button("<", left + 8, top + h - 44, 24) { listPage--; rebuildWidgets() }.active = listPage > 0 && !waiting
         button(">", left + sidebar - 24, top + h - 44, 24) { listPage++; rebuildWidgets() }.active = listPage < pages - 1 && !waiting

@@ -68,7 +68,8 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
             (partyMode && d.number == view.selected) || (!partyMode &&
                 (filter == 0 || owned(d.number) == (filter == 1)) &&
                 (type.isEmpty() || type == d.type) &&
-                (d.label().contains(term, true) || d.move.contains(term, true)))
+                (d.label().contains(term, true) || d.move.contains(term, true) ||
+                    matchesTmTags(TechnicalMachines.clientTraits[d.move], term)))
         }
         if (reset) scroll = 0
         scroll = scroll.coerceIn(0, maxScroll)
@@ -108,7 +109,7 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
         search.setMaxLength(64)
         search.value = query
         search.setEditable(!waiting)
-        search.setHint(Component.literal("번호·이름 검색"))
+        search.setHint(Component.literal("번호·이름·#태그"))
         search.setResponder { query = it; refresh(true) }
         val ownership = button(filters[filter], split - 103, 23, 40) {
             filter = (filter + 1) % filters.size
@@ -266,18 +267,31 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
             g.fill(x, gridY, x + 3, gridY + h, 0xFFDBDFE6.toInt())
             g.fill(x, y, x + 3, y + thumb, accent)
         }
-        if (hovered != null) hover = "${hovered.label()} · 케이스 ${saved(hovered.number)} / 가방 ${carried(hovered.number)}"
+        if (hovered != null) hover = "${hovered.label()} · 케이스 ${saved(hovered.number)} / 가방 ${carried(hovered.number)}" +
+            TechnicalMachines.clientTraits[hovered.move]?.let { "\n$it" }.orEmpty()
     }
 
     private fun detail(g: GuiGraphics, d: TmDefinition, mx: Int, my: Int, delta: Float) {
         val x = split + 8
         val w = width - split - 16
-        val y = height - 154
+        val tags = TechnicalMachines.clientTraits[d.move]
+        val rows = tags?.lines().orEmpty().flatMap { line ->
+            val words = line.split(" ")
+            val cut = (2 until words.size).minByOrNull { i ->
+                kotlin.math.abs(font.width(DexDraw.bold(words.take(i).joinToString(" "))) -
+                    font.width(DexDraw.bold(words.drop(i).joinToString(" "))))
+            }
+            val parts = if (cut != null && font.width(DexDraw.bold(line)) * .75f > w - 20)
+                listOf(words.take(cut).joinToString(" "), words.drop(cut).joinToString(" ")) else listOf(line)
+            parts.map { it to line.startsWith("성능") }
+        }
+        val extra = rows.size * 13
+        val y = height - 154 - extra
         val size = minOf(y - 28, w / 2, 108)
         val cx = x + w / 2
         DexDraw.disc(g, cx, y - size / 2 - 3, size / 2, 0x44FFFFFF)
         disc(g, d, cx - size / 2, y - size - 3, size)
-        DexDraw.roundRect(g, x, y, w, 110, 0xFAFFFFFF.toInt(), 4f)
+        DexDraw.roundRect(g, x, y, w, 110 + extra, 0xFAFFFFFF.toInt(), 4f)
         val name = d.label()
         val k = minOf(1.28f, (w - 14f) / font.width(DexDraw.bold(name)))
         DexDraw.outlined(g, font, name, x + 7f, y + 6f, k, -1, ink)
@@ -285,17 +299,31 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
         g.drawString(font, DexDraw.bold("${typeName(d.type)} · ${d.category}"), x + 20, y + 21, accent, false)
         val stats = DexDraw.bold("위력 ${d.power}   명중 ${d.accuracy}   PP ${d.pp}")
         DexDraw.scaled(g, font, stats, x + 6f, y + 34f, minOf(1f, (w - 12f) / font.width(stats)), ink)
+        rows.forEachIndexed { index, (line, effect) ->
+            val top = y + 45 + index * 13
+            val text = DexDraw.bold(line)
+            val scale = minOf(.9f, (w - 20f) / font.width(text))
+            val color = when {
+                "#선공" in line -> 0xFF137553
+                "#후공" in line -> 0xFFAB5016
+                effect -> 0xFF5846A1
+                else -> 0xFF2964A0
+            }
+            DexDraw.roundRect(g, x + 5, top, w - 10, 12, (if (effect) 0xFFF1EEFF else 0xFFE5F1FF).toInt(), 4f)
+            DexDraw.scaled(g, font, text, x + 10f, top + 6f - 4f * scale, scale, color.toInt())
+            if (mx in x + 5 until x + w - 5 && my in top until top + 12) hover = tags
+        }
         val desc = Component.literal(d.description.ifBlank { "등록된 설명이 없습니다." })
         val lines = font.split(desc, w - 12)
-        lines.take(3).forEachIndexed { i, line -> g.drawString(font, line, x + 6, y + 46 + i * 9, ink, false) }
-        if (mx in x until x + w && my in y + 45 until y + 74) hover = desc.string
+        lines.take(3).forEachIndexed { i, line -> g.drawString(font, line, x + 6, y + extra + 46 + i * 9, ink, false) }
+        if (mx in x until x + w && my in y + extra + 45 until y + extra + 74) hover = desc.string
         val counts = DexDraw.bold("케이스 ${saved(selected)}   가방 ${carried(selected)}")
-        DexDraw.scaled(g, font, counts, x + 6f, y + 75f, minOf(.92f, (w - 12f) / font.width(counts)), accent)
+        DexDraw.scaled(g, font, counts, x + 6f, y + extra + 75f, minOf(.92f, (w - 12f) / font.width(counts)), accent)
         val slot = minOf(23, (w - 8) / 6)
-        if (party.isEmpty()) g.drawString(font, "파티가 비어 있습니다", x + 6, y + 91, ink, false)
+        if (party.isEmpty()) g.drawString(font, "파티가 비어 있습니다", x + 6, y + extra + 91, ink, false)
         party.forEachIndexed { i, p ->
             val px = cx - slot * 3 + i * slot
-            val py = y + 86
+            val py = y + extra + 86
             val ok = reasons[i].isEmpty()
             g.fill(px, py, px + slot - 1, py + slot - 1, if (ok) 0xFFD2F6E6.toInt() else 0xFFE3E6EB.toInt())
             g.enableScissor(px, py, px + slot - 1, py + slot - 1)
@@ -324,5 +352,18 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
         g.drawString(font, font.plainSubstrByWidth(status, width - 20), 10, height - 14, ink, false)
         if (my >= height - 20) hover = status
         hover?.let { g.renderTooltip(font, font.split(Component.literal(it), minOf(250, width - 20)), mx, my) }
+    }
+}
+
+internal fun matchesTmTags(tags: String?, query: String): Boolean {
+    if (tags.isNullOrEmpty() || query.isBlank()) return false
+    val names = tags.split(' ', '\n').filter { it.startsWith("#") }.map { it.drop(1) }
+    return query.split(' ').filter { it.isNotEmpty() }.all { token ->
+        val key = token.removePrefix("#")
+        when (key) {
+            "탄환", "구슬", "폭탄" -> "구슬·폭탄" in names
+            "선공기", "후공기" -> names.any { it.startsWith(key.dropLast(1)) }
+            else -> key.isNotEmpty() && names.any { it.startsWith(key) }
+        }
     }
 }

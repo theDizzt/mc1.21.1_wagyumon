@@ -23,12 +23,17 @@ object TmClient {
         ItemProperties.register(TechnicalMachines.ITEM, Wagyumon.id("tm_type")) { stack, _, _, _ ->
             spriteTypes.indexOf(TechnicalMachines.spriteType(stack)).coerceAtLeast(0) / 32f
         }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> TechnicalMachines.clientEntries = null }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+            TechnicalMachines.clientEntries = null
+            TechnicalMachines.clientTraits = emptyMap()
+        }
         TmSummary.register()
         WagyumonClientNetwork.receive(TmViewPayload.TYPE) { packet, client ->
             if (client.player == null || client.level == null) return@receive
             val view = TmCatalog.gson.fromJson(packet.json, TmView::class.java)
-            if (view.mode in listOf("sync", "editor", "case_open", "case", "case_party") && TechnicalMachines.clientEntries != view.machines) {
+            val catalog = view.mode in listOf("sync", "editor", "case_open", "case", "case_party")
+            if (catalog) TechnicalMachines.clientTraits = view.traits
+            if (catalog && TechnicalMachines.clientEntries != view.machines) {
                 TechnicalMachines.clientEntries = view.machines
                 val level = client.level ?: return@receive
                 val parameters = CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), client.player!!.canUseGameMasterBlocks(), level.registryAccess())
@@ -92,8 +97,14 @@ private class TmUseScreen(private val view: TmView) : Screen(Component.literal(v
     }
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.render(g, mx, my, delta)
-        g.drawString(font, font.plainSubstrByWidth(title.string, w - 28), x + 14, y + 12, 0xFFFFFF, false)
-        g.drawString(font, font.plainSubstrByWidth(message, w - 28), x + 14, y + 30, 0xE7C48C, false)
-        if (my in y + 28..y + 43) g.renderTooltip(font, font.split(Component.literal(message), w - 28), mx, my)
+        val tags = view.traits[view.machines.first().move]
+        g.drawString(font, font.plainSubstrByWidth(title.string, w - 28), x + 14, y + if (tags == null) 12 else 7, 0xFFFFFF, false)
+        tags?.lines()?.forEachIndexed { i, line ->
+            val text = Component.literal(line)
+            com.wagyumon.client.pokedex.DexDraw.scaled(g, font, text, x + 14f, y + 17f + i * 10f,
+                minOf(.95f, (w - 28f) / font.width(text)), (if (line.startsWith("성능")) 0xFFD4C5FF else 0xFF94DEFF).toInt())
+        }
+        g.drawString(font, font.plainSubstrByWidth(message, w - 28), x + 14, y + 38, 0xE7C48C, false)
+        if (my in y + 37..y + 48) g.renderTooltip(font, font.split(Component.literal(message), w - 28), mx, my)
     }
 }

@@ -40,6 +40,7 @@ object TechnicalMachines {
             val d = display(number(stack)) ?: return
             lines += Component.translatable("cobblemon.type.${d.type}").append(" · ${d.category}")
             lines += Component.literal("참고 위력 ${d.power} / 명중 ${d.accuracy} / PP ${d.pp}")
+            clientTraits[d.move]?.lines()?.forEach { lines += Component.literal(it).withStyle(net.minecraft.ChatFormatting.AQUA) }
             d.description.chunked(32).forEach { lines += Component.literal(it) }
             lines += Component.literal("우클릭: 파티 선택 · 성공 시 1개 소모")
             lines += Component.literal("실제 효과·수치는 연결된 기술 기준")
@@ -56,6 +57,7 @@ object TechnicalMachines {
     }
     // Set only by the client entry point. Dedicated servers do not reference client classes.
     var clientEntries: List<TmDefinition>? = null
+    var clientTraits: Map<String, String> = emptyMap()
     private fun display(number: Int) = (clientEntries ?: TmCatalog.entries.ifEmpty { TmCatalog.defaults }).firstOrNull { it.number == number }
     @JvmStatic fun creativeStacks(): List<ItemStack> = (clientEntries ?: TmCatalog.defaults).map { stack(it.number) }
     fun spriteType(stack: ItemStack) = display(number(stack))?.type ?: "normal"
@@ -92,6 +94,9 @@ object TechnicalMachines {
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
             try { TmCatalog.load(); sync(server) }
             catch (e: Exception) { Wagyumon.LOGGER.error("기술머신 설정을 불러오지 못했습니다", e) }
+        }
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register { server, _, success ->
+            if (success) server.execute { sync(server) }
         }
         ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
             send(handler.player, TmView(machines = TmCatalog.entries, revision = TmCatalog.revision))
