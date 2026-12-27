@@ -10,7 +10,7 @@ data class TmView(val mode: String = "sync", val machines: List<TmDefinition> = 
     val selected: Int = 0, val message: String = "", val success: Boolean = true,
     val token: String = "", val party: List<TmPartyEntry> = emptyList(),
     val caseCounts: Map<Int, Int> = emptyMap(), val inventoryCounts: Map<Int, Int> = emptyMap(),
-    val traits: Map<String, String> = TmTraits.forMachines(machines))
+    val traits: Map<String, String> = if (mode == "sync") TmTraits.all() else TmTraits.forMachines(machines))
 data class TmRequest(val action: String = "open", val number: Int = 0, val revision: String = "",
     val definition: TmDefinition? = null, val token: String = "", val pokemon: String = "", val amount: Int = 1,
     /** summary_learn: the move to replace (blank = add to a free slot or the bench). */

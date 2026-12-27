@@ -110,6 +110,8 @@ internal object TmTraits {
                 "octolock", "anchorshot", "spiritshackle", "thousandwaves", "snaptrap")) add("상대교체불가")
     }.distinct()
 
+    fun all(): Map<String, String> = registry
+
     fun forMachines(machines: List<TmDefinition>): Map<String, String> {
         val source = registry
         return buildMap {

@@ -106,6 +106,9 @@ class DexGridScreen : Screen(Component.literal("도감")) {
         cell = ((leftW - gridX - 16) / COLUMNS).coerceIn(26, 56)
         visibleRows = ((height - gridY - 10) / cell).coerceAtLeast(1)
 
+        addRenderableWidget(DexButton(10, 4, 66, 15, "기술 도감", { accent }, filled = true) {
+            minecraft?.setScreen(MoveDexScreen(this))
+        })
         // 오른쪽 위 구석: 나가기 (큰 도감 번호는 그 아래)
         addRenderableWidget(DexButton(width - 50, 6, 44, 14, "✕ 나가기", { accent }, accent2 = { accent2 }) { onClose() })
         // 폼 버튼: 타입 표기 바로 위 가운데. 입력만 등록하고 그리기는 모델 뒤에 직접 (모델이 가리지 않게)

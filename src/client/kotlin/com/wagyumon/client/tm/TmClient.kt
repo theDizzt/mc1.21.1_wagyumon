@@ -32,7 +32,8 @@ object TmClient {
             if (client.player == null || client.level == null) return@receive
             val view = TmCatalog.gson.fromJson(packet.json, TmView::class.java)
             val catalog = view.mode in listOf("sync", "editor", "case_open", "case", "case_party")
-            if (catalog) TechnicalMachines.clientTraits = view.traits
+            if (view.mode == "sync") TechnicalMachines.clientTraits = view.traits
+            else if (catalog && TechnicalMachines.clientTraits.isEmpty()) TechnicalMachines.clientTraits = view.traits
             if (catalog && TechnicalMachines.clientEntries != view.machines) {
                 TechnicalMachines.clientEntries = view.machines
                 val level = client.level ?: return@receive
