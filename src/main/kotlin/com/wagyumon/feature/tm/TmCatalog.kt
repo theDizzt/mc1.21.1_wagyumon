@@ -8,7 +8,7 @@ import java.security.MessageDigest
 import java.util.HexFormat
 
 data class TmDefinition(
-    val number: Int = 133, val name: String = "새 기술머신", val move: String = "falseswipe",
+    val number: Int = 148, val name: String = "새 기술머신", val move: String = "falseswipe",
     val type: String = "normal", val category: String = "물리", val power: String = "40",
     val accuracy: String = "100", val pp: Int = 40, val description: String = "",
 ) {
