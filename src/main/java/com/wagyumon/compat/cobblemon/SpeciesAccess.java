@@ -18,8 +18,10 @@ public final class SpeciesAccess {
     private SpeciesAccess() {
     }
 
-    public static void setFormStats(FormData form, List<? extends com.cobblemon.mod.common.api.pokemon.stats.Stat> keys, List<Integer> values) {
-        var stats = new java.util.LinkedHashMap<>(form.getBaseStats());
+    // During afterAdditions, FormData's inherited getters cannot yet resolve its species.
+    public static void setFormStats(Species species, FormData form, List<? extends com.cobblemon.mod.common.api.pokemon.stats.Stat> keys, List<Integer> values) {
+        var own = form.get_baseStats$common();
+        var stats = new java.util.LinkedHashMap<>(own != null ? own : species.getBaseStats());
         for (int i = 0; i < keys.size(); i++) stats.put(keys.get(i), values.get(i));
         form.set_baseStats$common(stats);
     }

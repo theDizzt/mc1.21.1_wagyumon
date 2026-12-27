@@ -12,5 +12,6 @@ public interface FormDataAccessor {
     @Accessor("_primaryType") void wagyumonSetPrimary(ElementalType type);
     @Accessor("_secondaryType") void wagyumonSetSecondary(ElementalType type);
     @Accessor("_abilities") void wagyumonSetAbilities(AbilityPool pool);
+    @Accessor("_moves") Learnset wagyumonGetMoves();
     @Accessor("_moves") void wagyumonSetMoves(Learnset moves);
 }

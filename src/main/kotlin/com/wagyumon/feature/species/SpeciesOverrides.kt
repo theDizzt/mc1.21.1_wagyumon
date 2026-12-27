@@ -220,7 +220,7 @@ object SpeciesOverrides {
                     access.wagyumonSetSecondary(secondary.takeIf { it.isNotEmpty() }?.let { ElementalTypes.get(it) })
                 }
                 edits.stats?.let { stats ->
-                    SpeciesAccess.setFormStats(form, STATS, stats)
+                    SpeciesAccess.setFormStats(species, form, STATS, stats)
                 }
                 edits.abilities?.let { (common, hidden) ->
                     val pool = AbilityPool()
@@ -229,8 +229,11 @@ object SpeciesOverrides {
                 }
             }
             if (additions != null) {
-                val moves = if (form == null) species.moves else SpeciesAccess.copyMoves(form.moves).also {
-                    (form as FormDataAccessor).wagyumonSetMoves(it)
+                val moves = if (form == null) species.moves else {
+                    val access = form as FormDataAccessor
+                    SpeciesAccess.copyMoves(access.wagyumonGetMoves() ?: species.moves).also {
+                        access.wagyumonSetMoves(it)
+                    }
                 }
                 for (entry in additions) {
                     val move = Moves.getByName(entry.asString)
