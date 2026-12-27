@@ -813,6 +813,20 @@
             603
           ],
           "intersectPlayer": true
+        },
+        {
+          "type": "cuboid",
+          "min": [
+            -1179,
+            72,
+            108
+          ],
+          "max": [
+            -1131,
+            87,
+            152
+          ],
+          "intersectPlayer": true
         }
       ],
       "properties": {
