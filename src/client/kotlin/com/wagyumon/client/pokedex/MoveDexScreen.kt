@@ -8,6 +8,7 @@ import com.wagyumon.feature.tm.TechnicalMachines
 import com.wagyumon.feature.tm.TmCatalog
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.resources.language.I18n
 import net.minecraft.network.chat.Component
 
 internal class MoveDexScreen(parent: Screen) : CatalogDexScreen<MoveTemplate>(
@@ -32,6 +33,12 @@ internal class MoveDexScreen(parent: Screen) : CatalogDexScreen<MoveTemplate>(
         }
     }
 
+    // Some add-on language packs supply only the English move name.
+    private fun moveName(move: MoveTemplate): String {
+        val key = "wagyumon.dex.move.${move.name}"
+        return if (I18n.exists(key)) I18n.get(key) else move.displayName.string
+    }
+
     override fun results(): List<MoveTemplate> {
         val terms = query.trim().split(' ').filter { it.isNotBlank() }
         val result = entries.filter { m ->
@@ -41,7 +48,7 @@ internal class MoveDexScreen(parent: Screen) : CatalogDexScreen<MoveTemplate>(
                     when {
                         term.startsWith("#") -> matchesTmTags(tags[m.name], term)
                         term.toIntOrNull() != null -> m.num == term.toInt()
-                        else -> m.displayName.string.contains(term, true) || m.name.contains(term, true) ||
+                        else -> moveName(m).contains(term, true) || m.name.contains(term, true) ||
                             DexData.typeName(m.elementalType).contains(term) || MoveVisuals.categoryName(m).contains(term) ||
                             machines[m.name].orEmpty().any { it.label().contains(term, true) } ||
                             matchesTmTags(tags[m.name], term)
@@ -49,7 +56,7 @@ internal class MoveDexScreen(parent: Screen) : CatalogDexScreen<MoveTemplate>(
                 }
         }
         return when (sort) {
-            1 -> result.sortedBy { it.displayName.string }
+            1 -> result.sortedBy { moveName(it) }
             2 -> result.sortedByDescending { it.power }
             3 -> result.sortedByDescending { it.accuracy }
             4 -> result.sortedByDescending { it.pp }
@@ -70,7 +77,7 @@ internal class MoveDexScreen(parent: Screen) : CatalogDexScreen<MoveTemplate>(
         g.drawString(font, m.num.toString().padStart(3, '0'), 12, y + 5, if (active) -1 else muted, false)
         MoveVisuals.typeIcon(g, m, 38, y + 5, true)
         MoveVisuals.categoryIcon(g, m, split - 25, y + 4)
-        val name = DexDraw.bold(m.displayName.string)
+        val name = DexDraw.bold(moveName(m))
         DexDraw.scaled(g, font, name, 51f, y + 5f, minOf(1f, (split - 79f) / font.width(name)), if (active) -1 else ink)
     }
 
@@ -81,7 +88,7 @@ internal class MoveDexScreen(parent: Screen) : CatalogDexScreen<MoveTemplate>(
         DexDraw.roundRect(g, x, 56, w, height - 64, -1, 7f)
         DexDraw.roundRect(g, x + 4, 60, w - 8, 42, DexDraw.lighten(accent, .78f), 5f)
         MoveVisuals.typeIcon(g, m, x + 12, 71, false)
-        val name = DexDraw.bold(m.displayName.string)
+        val name = DexDraw.bold(moveName(m))
         DexDraw.scaled(g, font, name, x + 37f, 66f, minOf(1.45f, (w - 48f) / font.width(name)), ink)
         MoveVisuals.categoryIcon(g, m, x + 37, 85)
         val caption = "${DexData.typeName(m.elementalType)} · ${MoveVisuals.categoryName(m)}"

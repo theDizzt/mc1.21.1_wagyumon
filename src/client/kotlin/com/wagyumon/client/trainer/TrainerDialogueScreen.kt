@@ -3,7 +3,8 @@ package com.wagyumon.client.trainer
 import com.mojang.blaze3d.platform.NativeImage
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
-import com.wagyumon.client.pokedex.DexButton
+import net.minecraft.client.gui.Font
+import net.minecraft.client.gui.narration.NarrationElementOutput
 import com.wagyumon.client.pokedex.DexDraw
 import com.wagyumon.feature.trainer.DialogueLine
 import com.wagyumon.feature.trainer.DialogueLines
@@ -19,7 +20,7 @@ import com.wagyumon.feature.trainer.TrainerTalkPayload
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
-import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.AbstractButton
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.renderer.texture.DynamicTexture
@@ -73,6 +74,60 @@ object PortraitTextures {
     }
 }
 
+private val gold = 0xFFFFD477.toInt()
+private val jade = 0xFF58E6BB.toInt()
+private val dialogueInk = 0xFF092126.toInt()
+
+/** A continuous divider, with the speaker's name interrupting the line. */
+private fun dialogueFrame(g: GuiGraphics, font: Font, width: Int, height: Int, y: Int,
+                          left: Int, right: Int, name: String, alignRight: Boolean = false) {
+    g.fillGradient(0, maxOf(0, y - 34), width, y, 0x00061118, 0x98061118.toInt())
+    g.fillGradient(0, y, width, height, 0xB3061118.toInt(), 0xED041519.toInt())
+    val text = DexDraw.bold(name)
+    val size = minOf(1.28f, (right - left - 54f) / font.width(text).coerceAtLeast(1))
+    val span = kotlin.math.ceil(font.width(text) * size).toInt()
+    val x = if (alignRight) right - 22 - span else left + 22
+    fun rule(from: Int, to: Int) {
+        fun tint(pos: Int) = DexDraw.mix(gold, jade, (pos - left).toFloat() / (right - left))
+        DexDraw.hGradient(g, from, y, to, y + 1, tint(from), tint(to))
+    }
+    if (name.isBlank()) rule(left, right) else {
+        rule(left, x - 6)
+        rule(x + span + 6, right)
+        DexDraw.scaled(g, font, text, x.toFloat(), y + .5f - 4f * size, size, if (alignRight) jade else gold, true)
+    }
+    for (end in 0..1) {
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate((if (end == 0) left else right).toFloat(), y + .5f, 0f)
+        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(45f))
+        g.fill(-2, -2, 2, 2, if (end == 0) gold else jade)
+        g.fill(-1, -1, 1, 1, dialogueInk)
+        pose.popPose()
+    }
+}
+
+private class DialogueButton(x: Int, y: Int, w: Int, h: Int, label: String,
+                             private val tint: Int, private val compact: Boolean = false,
+                             private val action: () -> Unit) :
+    AbstractButton(x, y, w, h, Component.literal(label)) {
+    override fun onPress() = action()
+    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+    override fun renderWidget(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        val hover = active && isHoveredOrFocused
+        val color = if (active) tint else 0xFF899B9B.toInt()
+        if (!compact || hover) {
+            DexDraw.roundRect(g, x, y, width, height, if (hover) color else 0xD4123035.toInt(), 4f)
+            if (!compact && !hover) DexDraw.roundRect(g, x + 3, y + 4, 2, height - 8, color, 1f)
+        }
+        val font = Minecraft.getInstance().font
+        val text = DexDraw.bold(message.string)
+        val scale = minOf(if (compact) .84f else 1f, (width - 10f) / font.width(text).coerceAtLeast(1))
+        DexDraw.scaled(g, font, text, x + (width - font.width(text) * scale) / 2,
+            y + height / 2f - 4f * scale, scale, if (hover) dialogueInk else color)
+    }
+}
+
 /**
  * [18] Visual-novel dialogue: text box at the bottom, speaker name plate, typewriter text (click to finish the line),
  * portrait (image file, else the NPC / player model) on the speaker's side, auto mode, skip, and a backlog (L).
@@ -92,18 +147,17 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private var backlogScroll = 0
     private val animated = HashSet<Int>()
     private var boxX = 0
-    private val boxY get() = height - boxH - 10
+    private val boxY get() = height - boxH
     private var boxW = 0
     private var rewardLines = emptyList<FormattedCharSequence>()
-    private var boxH = 74
+    private var boxH = 82
     private var infoRows = 1
     private var infoPage = 0
     private val infoPages get() = (rewardLines.size + infoRows - 1) / infoRows
     private val infoY get() = boxY + 10 + 4 * (font.lineHeight + 4)
     private val challengeRow get() = view.mode == "challenge" && last
-    private val challengeY get() = boxY + boxH - 25
-    private val buttons = mutableListOf<DexButton>()
-    private val accent = 0xFF416CA8.toInt()
+    private val challengeY get() = height - 42
+    private val buttons = mutableListOf<DialogueButton>()
 
     private val replay get() = view.mode == "replay"
     private val current get() = pages.getOrNull(page)
@@ -119,7 +173,7 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             view.opponentLine()?.let { font.split(it, textW) }.orEmpty()
         if (view.mode == "challenge") {
             // Reserve four dialogue rows and the action buttons on every page. Keep the header on screen.
-            val baseHeight = 10 + 4 * (font.lineHeight + 4) + 30
+            val baseHeight = 10 + 4 * (font.lineHeight + 4) + 48
             val available = (height - 30 - baseHeight).coerceAtLeast(0)
             val rowHeight = font.lineHeight + 2
             val needsPaging = rewardLines.size * rowHeight > available
@@ -135,6 +189,10 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             val rows = font.splitter.splitLines(line.text, textW, Style.EMPTY).map { it.string }.ifEmpty { listOf("") }
             rows.chunked(linesPerPage).map { Page(line, i, it) }
         }.ifEmpty { listOf(Page(DialogueLine(""), 0, listOf(""))) }
+        if (view.mode != "challenge") {
+            // Keep the divider steady while advancing through a conversation.
+            boxH = 30 + pages.maxOf { it.text.size }.coerceAtLeast(2) * (font.lineHeight + 4)
+        }
         page = page.coerceIn(0, pages.lastIndex)
         layoutButtons()
         enterPage()
@@ -143,18 +201,18 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private fun layoutButtons() {
         buttons.forEach(::removeWidget); buttons.clear()
         fun small(label: String, x: Int, tip: String, action: () -> Unit) {
-            val b = DexButton(x, boxY - 16, 34, 14, label, { accent }, onPress = action)
+            val b = DialogueButton(x, height - 18, 36, 14, label, if (auto && label.startsWith("자동")) gold else jade, true, action)
             b.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(tip))
             buttons += addRenderableWidget(b)
         }
-        val right = boxX + boxW
-        small("기록", right - 108, "지난 대사 보기 (L)") { backlog = !backlog; backlogScroll = 0 }
-        small(if (auto) "자동■" else "자동", right - 72, "다 나오면 잠시 뒤 자동으로 넘깁니다 (A)") { auto = !auto; layoutButtons() }
+        val right = width / 2 + 56
+        small("기록", right - 112, "지난 대사 보기 (L)") { backlog = !backlog; backlogScroll = 0 }
+        small(if (auto) "자동■" else "자동", right - 74, "다 나오면 잠시 뒤 자동으로 넘깁니다 (A)") { auto = !auto; layoutButtons() }
         small("끝으로", right - 36, "남은 대사를 건너뜁니다") { skipToEnd() }
         if (challengeRow && !typing()) {
             if (infoPages > 1) {
-                val pager = DexButton(boxX + 14, challengeY - 17, boxW - 28, 14,
-                    "안내 ${infoPage + 1}/$infoPages  ▶", { accent }) {
+                val pager = DialogueButton(boxX + 14, challengeY - 17, boxW - 28, 14,
+                    "안내 ${infoPage + 1}/$infoPages  ▶", jade) {
                     infoPage = (infoPage + 1) % infoPages
                     layoutButtons()
                 }
@@ -162,10 +220,10 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             }
             val w = (boxW - 36) / 2
             val y = challengeY
-            val accept = DexButton(boxX + 14, y, w, 18, "배틀 도전", { accent }, filled = true) { answer(true) }
+            val accept = DialogueButton(boxX + 14, y, w, 18, "배틀 도전", gold) { answer(true) }
             accept.active = view.canChallenge
             buttons += addRenderableWidget(accept)
-            buttons += addRenderableWidget(DexButton(boxX + 22 + w, y, w, 18, "다음에 할게요", { accent }) { answer(false) })
+            buttons += addRenderableWidget(DialogueButton(boxX + 22 + w, y, w, 18, "다음에 할게요", jade) { answer(false) })
         }
     }
 
@@ -199,6 +257,7 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     }
 
     override fun tick() {
+        if (backlog) return
         val p = current ?: return
         if (typing()) {
             shown += 1.6f
@@ -233,6 +292,10 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     override fun isPauseScreen() = false
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (backlog) {
+            if (button == 0) backlog = false
+            return true
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) return true
         if (button == 0) { advance(); return true }
         return false
@@ -259,9 +322,10 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
 
     /** No blur: the world (and the NPC) stays visible behind the text box. */
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        g.fillGradient(0, height / 2, width, height, 0x00000000, 0xA0000000.toInt())
-        DexDraw.roundRect(g, boxX, boxY, boxW, boxH, 0xFFB4C9E1.toInt())
-        DexDraw.roundRect(g, boxX + 1, boxY + 1, boxW - 2, boxH - 2, 0xFFF6F9FD.toInt())
+        val line = current?.line
+        if (!backlog && line != null) portrait(g, line, mouseX, mouseY)
+        dialogueFrame(g, font, width, height, boxY, boxX, boxX + boxW,
+            line?.let(::speakerName).orEmpty(), line != null && side(line) == "right")
     }
 
     private fun speakerName(line: DialogueLine): String = when (line.speaker) {
@@ -272,28 +336,19 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private fun side(line: DialogueLine) = line.side.ifEmpty { if (line.speaker == "player") "right" else "left" }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.render(g, mouseX, mouseY, partialTick) // background gradient + buttons above the box
+        super.render(g, mouseX, mouseY, partialTick)
         val p = current
-        if (!backlog && p != null) portrait(g, p.line, mouseX, mouseY)
-        // Text box.
         if (p != null) {
-            val pageLabel = if (pages.size > 1) "${page + 1}/${pages.size}" else ""
-            val headerRight = boxX + boxW - 112
-            val pageX = headerRight - font.width(pageLabel)
-            val name = font.plainSubstrByWidth(speakerName(p.line), (pageX - boxX - 28).coerceAtLeast(0))
-            if (name.isNotEmpty()) {
-                val w = font.width(name) + 16
-                val x = if (side(p.line) == "right") pageX - 4 - w else boxX + 8
-                DexDraw.roundRect(g, x, boxY - 14, w, 14, accent)
-                g.drawString(font, name, x + 8, boxY - 11, -1, false)
+            if (pages.size > 1) {
+                val counter = DexDraw.bold("${page + 1} / ${pages.size}")
+                DexDraw.scaled(g, font, counter, boxX + 14f, height - 14f, .8f, 0xFFB4D6CE.toInt())
             }
-            if (pageLabel.isNotEmpty()) g.drawString(font, pageLabel, pageX, boxY - 12, 0xFFFFFFFF.toInt(), false)
             var left = shown.toInt()
             var y = boxY + 10
             for (row in p.text) {
                 if (left <= 0) break
                 val visible = if (left >= row.length) row else row.substring(0, left)
-                g.drawString(font, visible, boxX + 14, y, if (p.line.speaker == "narrator") 0xFF50657B.toInt() else 0xFF253449.toInt(), false)
+                g.drawString(font, visible, boxX + 14, y, if (p.line.speaker == "narrator") 0xFFBEEBD9.toInt() else -1, false)
                 left -= row.length
                 y += font.lineHeight + 4
             }
@@ -301,10 +356,10 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
                 if (view.mode == "challenge" && last) {
                     val start = infoPage * infoRows
                     for (index in start until minOf(start + infoRows, rewardLines.size)) {
-                        g.drawString(font, rewardLines[index], boxX + 14, infoY + (index - start) * (font.lineHeight + 2), if (view.canChallenge) accent else 0xFF944622.toInt(), false)
+                        g.drawString(font, rewardLines[index], boxX + 14, infoY + (index - start) * (font.lineHeight + 2), if (view.canChallenge) jade else 0xFFFFB189.toInt(), false)
                     }
                 } else if ((System.currentTimeMillis() / 400) % 2 == 0L) {
-                    g.drawString(font, if (last) "■" else "▼", boxX + boxW - 16, boxY + boxH - 14, 0xFFEDC36A.toInt(), false)
+                    g.drawString(font, if (last) "■" else "▼", boxX + boxW - 20, height - 15, jade, false)
                 }
             }
         }
@@ -321,7 +376,7 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
             val hash = view.portraits[id]
             if (hash != null || replay) PortraitTextures.get(id, hash.orEmpty()) else null
         }
-        val bottom = boxY - 20
+        val bottom = if (tex == null) boxY - 10 else minOf(height, boxY + 38)
         val maxH = (bottom - 4).coerceAtMost(200)
         if (maxH <= 0) return
         if (tex != null) {
@@ -348,7 +403,8 @@ class TrainerTalkScreen(private val view: TalkView, private val parent: Screen? 
     private fun renderBacklog(g: GuiGraphics) {
         val w = min(width - 40, 560)
         val x = (width - w) / 2
-        g.drawCenteredString(font, "지난 대사 (휠·L로 닫기)", width / 2, 12, 0xFFEDC36A.toInt())
+        g.drawCenteredString(font, "지난 대사  ·  휠로 이동  ·  클릭 또는 L로 닫기", width / 2, 12, gold)
+        DexDraw.hGradient(g, x, 24, x + w, 25, gold, jade)
         // Lines read so far (including this page), newest at the bottom.
         val rows = ArrayList<Pair<FormattedCharSequence, Int>>()
         var lastIndex = -1
@@ -385,12 +441,15 @@ class TrainerChoiceScreen(private val choice: TrainerChoicePayload) : Screen(Com
         panelWidth = min(width - 24, 480).coerceAtLeast(120)
         lines = font.split(Component.literal(choice.question), panelWidth - 32)
         val questionHeight = lines.size.coerceAtMost(8) * (font.lineHeight + 3)
-        panelHeight = min(height - 20, 54 + questionHeight + choice.options.size * 24).coerceAtLeast(100)
-        left = (width - panelWidth) / 2; top = (height - panelHeight) / 2
+        panelHeight = min(height - 20, 30 + questionHeight + choice.options.size * 24).coerceAtLeast(94)
+        left = (width - panelWidth) / 2; top = height - panelHeight
         val first = top + panelHeight - 10 - choice.options.size * 24
         choice.options.forEachIndexed { i, option ->
-            addRenderableWidget(Button.builder(Component.literal("${i + 1}. $option")) { answer(i) }
-                .bounds(left + 16, first + i * 24, panelWidth - 32, 20).build())
+            val label = "${i + 1}. $option"
+            val button = DialogueButton(left + 16, first + i * 24, panelWidth - 32, 20, label,
+                DexDraw.mix(gold, jade, i.toFloat() / choice.options.lastIndex.coerceAtLeast(1))) { answer(i) }
+            button.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal(option))
+            addRenderableWidget(button)
         }
     }
     private fun answer(index: Int) {
@@ -408,15 +467,11 @@ class TrainerChoiceScreen(private val choice: TrainerChoicePayload) : Screen(Com
     }
     override fun isPauseScreen() = false
     override fun renderBackground(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick)
-        graphics.fill(0, 0, width, height, 0x88000000.toInt())
-        graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xF018202B.toInt())
-        graphics.fill(left, top, left + 3, top + panelHeight, 0xFFEDC36A.toInt())
+        dialogueFrame(graphics, font, width, height, top, left, left + panelWidth, choice.name)
     }
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(graphics, mouseX, mouseY, partialTick)
-        graphics.drawString(font, font.plainSubstrByWidth(choice.name, panelWidth - 32), left + 16, top + 15, 0xFFEDC36A.toInt(), false)
-        var y = top + 33
+        var y = top + 12
         lines.take(8).forEach { line ->
             graphics.drawString(font, line, left + 16, y, 0xFFE9EEF5.toInt(), false)
             y += font.lineHeight + 3

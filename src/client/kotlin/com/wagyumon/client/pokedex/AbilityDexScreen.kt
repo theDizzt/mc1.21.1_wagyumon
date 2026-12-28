@@ -5,6 +5,7 @@ import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.cobblemon.mod.common.pokemon.abilities.HiddenAbility
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.resources.language.I18n
 import net.minecraft.network.chat.Component
 
 internal class AbilityEntry(val id: String, val name: String, val effect: String) {
@@ -14,8 +15,9 @@ internal class AbilityEntry(val id: String, val name: String, val effect: String
 
 private fun abilityIndex(): List<AbilityEntry> {
     val byId = Abilities.all().associate { ability ->
-        val name = Component.translatable(ability.displayName).string
-        val effect = Component.translatable(ability.description).string
+        val key = "cobblemon.ability.${ability.name}"
+        val name = if (I18n.exists(key)) I18n.get(key) else Component.translatable(ability.displayName).string
+        val effect = if (I18n.exists("$key.desc")) I18n.get("$key.desc") else Component.translatable(ability.description).string
         ability.name to AbilityEntry(ability.name,
             name.takeUnless { it.isBlank() || it == ability.displayName } ?: ability.name,
             effect.takeUnless { it.isBlank() || it == ability.description }.orEmpty())
