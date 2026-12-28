@@ -35,6 +35,9 @@ object RegionModule : WagyumonModule {
     private var tracks = emptyMap<String, MusicTrack>()
     internal class State(val dimension: String, val regions: List<RegionDefinition>,
                          var position: net.minecraft.world.phys.Vec3, var bounds: AABB) {
+        val titleRegion = titleArea(regions)
+        // null means normal movement. An empty list means a flight from outside any region.
+        var flightOrigin: List<RegionDefinition>? = null
         var track: MusicTrack? = null
         var delivered = false
 
@@ -48,6 +51,16 @@ object RegionModule : WagyumonModule {
 
     @JvmStatic fun afterTeleport(player: ServerPlayer) {
         if (player.uuid in states) arrivals.add(player.uuid)
+    }
+
+    internal fun afterFlight(player: ServerPlayer, origin: List<RegionDefinition>) {
+        val state = states[player.uuid] ?: return
+        if (state.flightOrigin == null) state.flightOrigin = origin
+        afterTeleport(player)
+    }
+
+    private fun titleArea(regions: List<RegionDefinition>) = regions.firstOrNull { region ->
+        region.properties.get("flightPad")?.takeIf { it.isJsonPrimitive }?.asBoolean != true
     }
     private val states = mutableMapOf<UUID, State>()
 
@@ -217,10 +230,12 @@ object RegionModule : WagyumonModule {
     private fun update(player: ServerPlayer, force: Boolean = false) {
         val dimension = player.serverLevel().dimension().location().toString()
         val previous = states[player.uuid]
-        if (!force && previous?.unchanged(dimension, player.position(), player.boundingBox) == true) return
+        val origin = previous?.flightOrigin
+        previous?.flightOrigin = null
+        if (!force && origin == null && previous?.unchanged(dimension, player.position(), player.boundingBox) == true) return
         val active = ModuleManager.isEnabled(this) && config.enabled
         val regions = if (!active) emptyList() else index.all(dimension, player.x, player.y, player.z, player.boundingBox)
-        if (!force && previous != null && previous.dimension == dimension && previous.regions == regions) {
+        if (!force && origin == null && previous != null && previous.dimension == dimension && previous.regions == regions) {
             previous.position = player.position()
             previous.bounds = player.boundingBox
             return
@@ -239,8 +254,9 @@ object RegionModule : WagyumonModule {
         next.delivered = (!force && previous?.canReuseMusic(dimension, track) == true) ||
             ServerAudioLibrary.send(player, "region", track)
         sendCatalog(player, if (force) "reset" else "order")
-        val top = regions.firstOrNull()
-        if (config.showTitles && top != null && top.announce && top.id != previous?.regions?.firstOrNull()?.id) {
+        val top = next.titleRegion
+        val from = if (origin != null) titleArea(origin) else previous?.titleRegion
+        if (config.showTitles && top != null && top.announce && top.id != from?.id) {
             announce(player, top, track)
         }
     }

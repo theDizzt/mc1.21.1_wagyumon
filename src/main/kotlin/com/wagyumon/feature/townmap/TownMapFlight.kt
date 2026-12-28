@@ -111,7 +111,9 @@ object TownMapFlight {
             val hazards = setOf(Blocks.LAVA, Blocks.FIRE, Blocks.SOUL_FIRE, Blocks.MAGMA_BLOCK, Blocks.CACTUS,
                 Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE, Blocks.POWDER_SNOW, Blocks.SWEET_BERRY_BUSH, Blocks.WITHER_ROSE)
             require(BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1)).none { level.getBlockState(it).block in hazards }) { "도착 위치 주변에 위험한 블록이 있습니다." }
+            val origin = RegionModule.regionsAt(region.dimension, player.x, player.y, player.z)
             check(player.teleportTo(level, destination.x, destination.y, destination.z, emptySet(), destination.yaw, destination.pitch)) { "이동하지 못했습니다." }
+            RegionModule.afterFlight(player, origin)
             player.fallDistance = 0f; player.deltaMovement = Vec3.ZERO
             sessions.remove(player.uuid)
             WagyumonNetwork.send(player, TownFlyResult(request.token, true, "${destination.name.trim().ifBlank { region.name.ifBlank { region.id } }}(으)로 이동했습니다."))

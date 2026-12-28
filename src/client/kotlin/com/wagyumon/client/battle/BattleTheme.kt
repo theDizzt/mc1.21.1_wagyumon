@@ -182,8 +182,8 @@ object BattleTheme {
                     }
                     opacity = 1f // 남은 체력은 불투명
                 } else if (col <= trail) {
-                    color = mix(0xFFCB55, 0xFFFFFF, motion.flash)
-                    opacity = 0.85f
+                    color = mix(0xAAAAAA, 0xDCDCDC, motion.flash)
+                    opacity = 0.55f
                 } else {
                     // Lost HP: see-through, a faint dark tint keeps the empty part readable over bright scenes.
                     color = 0x1B2430

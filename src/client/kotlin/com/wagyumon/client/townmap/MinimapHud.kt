@@ -38,13 +38,14 @@ internal object CompassArt {
         val pose = g.pose()
         val out = g.bufferSource().getBuffer(RenderType.gui())
         pose.pushPose()
-        val count = if (light) 4 else 32
+        val count = if (light) 12 else 32
+        val majorStep = if (light) 3 else 4
         repeat(count) { i ->
-            val major = light || i % 4 == 0
+            val major = i % majorStep == 0
             val color = if (light) {
-                LightTheme.ACCENT_TEXT
+                if (major) LightTheme.ACCENT_TEXT else LightTheme.ACCENT
             } else if (major) 0xFFE0F4FF.toInt() else 0xAA87ADBF.toInt()
-            val inner = -radius + if (light) 1.7f else if (major) 2.5f else 1f
+            val inner = -radius + if (!major) 1f else if (light) 1.7f else 2.5f
             val w = if (major) .55f else .32f
             val matrix = pose.last().pose()
             out.addVertex(matrix, -w, -radius, 0f).setColor(color)
@@ -238,6 +239,16 @@ internal object MinimapHud {
         cos(angle).toFloat() to sin(angle).toFloat()
     }
 
+    private fun badgeNumber(value: Int, color: Int, prefix: String = "", suffix: String = ""): net.minecraft.network.chat.Component {
+        val digits = value.toString()
+        val label = DexDraw.bold(prefix).copy()
+        if (digits.length < 3) {
+            val muted = DexDraw.lighten(color, .46f) and 0xFFFFFF
+            label.append(DexDraw.bold("0".repeat(3 - digits.length)).copy().withStyle { it.withColor(muted) })
+        }
+        return label.append(DexDraw.bold(digits + suffix))
+    }
+
     private fun experience(g: GuiGraphics, mc: Minecraft, player: Player, r: Int) {
         val matrix = g.pose().last().pose()
         val out = g.bufferSource().getBuffer(RenderType.gui())
@@ -258,31 +269,32 @@ internal object MinimapHud {
                 out.addVertex(matrix, dx * inner, dy * inner, 0f).setColor(color)
                 out.addVertex(matrix, dx * outer, dy * outer, 0f).setColor(color)
             }
-        }
-        arc(r + 3f, r + 6f, 1f, track)
-        if (progress > 0f) {
-            arc(r + 3.5f, r + 5.5f, progress, green)
+            val radius = (inner + outer) / 2f
+            // DexDraw.disc with radius 2 spans five GUI units.
+            val scale = (outer - inner) / 5f
             fun cap(fraction: Float) {
                 val angle = Math.toRadians(120.0 + 300.0 * fraction)
-                val radius = r + 4.5f
                 val pose = g.pose()
                 pose.pushPose()
                 pose.translate(radius * cos(angle).toFloat(), radius * sin(angle).toFloat(), 0f)
-                pose.scale(.4f, .4f, 1f)
+                pose.scale(scale, scale, 1f)
                 pose.translate(-.5f, -.5f, 0f)
-                DexDraw.disc(g, 0, 0, 2, green)
+                DexDraw.disc(g, 0, 0, 2, color)
                 pose.popPose()
             }
             cap(0f)
-            cap(progress)
+            cap(amount)
         }
-        val label = DexDraw.bold("Lv.$level")
+        arc(r + 3f, r + 6f, 1f, track)
+        if (progress > 0f) arc(r + 3.5f, r + 5.5f, progress, green)
+        val levelColor = 0xFF26723B.toInt()
+        val label = badgeNumber(level, levelColor, prefix = "Lv.")
         val width = mc.font.width(label)
         val scale = minOf(.76f, (minOf(r, 27) - 5f) / width)
         val half = ceil(width * scale / 2).toInt() + 3
         DexDraw.roundRect(g, -half, r - 1, half * 2, 10, track, 5f)
         DexDraw.roundRect(g, 1 - half, r, half * 2 - 2, 8, -1, 4f)
-        DexDraw.scaled(g, mc.font, label, -width * scale / 2, r + 4f - 4f * scale, scale, 0xFF26723B.toInt())
+        DexDraw.scaled(g, mc.font, label, -width * scale / 2, r + 4f - 4f * scale, scale, levelColor)
     }
 
     private fun draw(g: GuiGraphics, mc: Minecraft, partial: Float) {
@@ -303,13 +315,15 @@ internal object MinimapHud {
 
     private fun drawScaled(g: GuiGraphics, mc: Minecraft, player: Player, partial: Float, settings: HudSettings, scale: Float) {
         val r = (minOf(g.guiHeight() / 7, g.guiWidth() / 9).coerceIn(24, 44) * .9f).roundToInt()
-        val x = g.guiWidth() - r - 13
+        val x = g.guiWidth() - r - 16
         val clockRight = x - r + 2
         val clockWidth = minOf(30, r)
-        val span = if (settings.clock) g.guiWidth() - clockRight + clockWidth else 2 * r + 20
+        val span = if (settings.clock) g.guiWidth() - clockRight + clockWidth else 2 * r + 23
         val bottom = if (span * scale > g.guiWidth() / 2 - 100) ceil(56f / scale).toInt() else 4
         val badgeBottom = g.guiHeight() - bottom
-        val y = badgeBottom - 10 - r
+        // Small maps need extra clearance between the degree badge and the XP arc.
+        val clearance = if (settings.heading && settings.xp) maxOf(0, 28 - r) else 0
+        val y = badgeBottom - 10 - r - clearance
         if (settings.clock) ClockHud.draw(g, clockRight, badgeBottom, clockWidth)
         if (!ready || world !== mc.level) return
         val p = player.getPosition(partial)
@@ -357,9 +371,9 @@ internal object MinimapHud {
         pose.popPose()
 
         if (!settings.heading) return
-        val label = DexDraw.bold("${heading.roundToInt() % 360}°")
-        val labelX = x + r
-        val labelY = y + r - 3
+        val label = badgeNumber(heading.roundToInt() % 360, LightTheme.ACCENT_TEXT, suffix = "°")
+        val labelX = x + r + 3
+        val labelY = badgeBottom - 5
         DexDraw.roundRect(g, labelX - 10, labelY - 5, 21, 10, LightTheme.ACCENT_BORDER, 5f)
         DexDraw.roundRect(g, labelX - 9, labelY - 4, 19, 8, -1, 4f)
         val size = minOf(.68f, 16f / mc.font.width(label))

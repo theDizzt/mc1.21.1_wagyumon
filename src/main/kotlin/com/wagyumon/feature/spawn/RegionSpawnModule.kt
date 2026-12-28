@@ -128,7 +128,6 @@ object RegionSpawnModule : WagyumonModule {
         SpawnEditorGui.register()
         AirSpawns.register()
         SpawnPopulation.register()
-        WildBoss.register()
         com.wagyumon.feature.region.RegionEvents.CHANGE.register { player, previous, current ->
             for (region in current) if (previous.none { it.id == region.id }) {
                 live[region.id]?.let { notifyOutbreak(player, it) }

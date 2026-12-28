@@ -207,6 +207,11 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         g.fill(0, 0, W, H, 0xFFF6F3EC.toInt())
         val theme = CardArt.theme(data.design)
         g.fillGradient(0, 0, W, 22, theme.base, theme.stripes[2])
+        g.fillGradient(0, 0, W, 22, 0x33000000, 0x66000000)
+        for (i in 0..2) {
+            val x = W - 16 - i * 7
+            g.fill(x, 18, x + 5, 20, theme.line)
+        }
         g.fill(0, 22, W, 24, theme.stripes[3])
         g.drawString(font, bold("TRAINER CARD"), 7, 7, 0xFFFFFFFF.toInt(), true)
         val id = "IDNo. " + if (data.tag in 1..9999) data.tag.toString().padStart(4, '0') else "----"
@@ -225,7 +230,9 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
             "통신 교환" to "${data.trades}회",
         )
         var y = 29
-        rows.forEach { (label, value) ->
+        rows.forEachIndexed { index, (label, value) ->
+            if (index % 2 == 0) g.fill(4, y - 1, W - 4, y + 10, 0x66FFFFFF)
+            g.fill(4, y + 1, 6, y + 7, theme.stripes[2])
             g.drawString(font, label, 8, y, 0xFF7C7A86.toInt(), false)
             val v = font.plainSubstrByWidth(value, W - 24 - font.width(label))
             g.drawString(font, v, W - 8 - font.width(v), y, 0xFF2A2833.toInt(), false)

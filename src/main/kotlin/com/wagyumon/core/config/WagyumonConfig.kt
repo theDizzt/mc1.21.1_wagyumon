@@ -26,9 +26,7 @@ data class WagyumonConfig(
 
 data class WildBossConfig(
     /** Percent among ordinary regional spawns. Explicit boss entries remain bosses. */
-    var chancePercent: Double = 1.0,
-    var goldCapPercent: Double = 5.0,
-    var rewards: Boolean = true,
+    var chancePercent: Double = 0.5,
     var scale: Float = 1.35f,
 )
 

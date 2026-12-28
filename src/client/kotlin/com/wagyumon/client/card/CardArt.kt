@@ -203,6 +203,31 @@ object CardArt {
         pose.popPose()
     }
 
+    fun drawJersey(g: GuiGraphics, font: Font, label: Component, theme: CardTheme, scale: Float) {
+        val pose = g.pose()
+        pose.pushPose()
+        pose.scale(scale, scale, 1f)
+        fun layer(x: Float, y: Float, color: Int) {
+            pose.pushPose()
+            pose.translate(x, y, 0f)
+            g.drawString(font, label, 0, 0, color, false)
+            pose.popPose()
+        }
+        val edge = darken(theme.bandBottom, 0.58f)
+        val stroke = maxOf(0.32f, 0.5f / scale)
+        for (i in -1..1) {
+            layer(i * stroke, -stroke, edge)
+            layer(i * stroke, stroke, edge)
+            layer(i * stroke + 0.18f, stroke + 0.46f, edge)
+        }
+        layer(-stroke, 0f, edge)
+        layer(stroke, 0f, edge)
+        layer(0.16f, 0.46f, lighten(theme.line, 0.18f))
+        layer(0f, 0.2f, darken(theme.bandBottom, 0.25f))
+        layer(0f, 0f, -1)
+        pose.popPose()
+    }
+
     /** 앞면 전체. [ticks] 는 배경·프레임 효과용 시간 (파트너는 움직이지 않는 사진으로 그린다). */
     fun front(g: GuiGraphics, font: Font, f: CardFront, ticks: Float) {
         val t = theme(f.design)
@@ -226,6 +251,14 @@ object CardArt {
             pose.mulPose(Axis.ZP.rotationDegrees(-7f))
             g.fill(-30, -3, W + 40, 0, t.line)
             g.fillGradient(-30, 0, W + 40, 80, t.bandTop, t.bandBottom)
+            g.fill(-30, 1, W + 40, 2, 0x66FFFFFF)
+            pose.translate(96f, 5f, 0f)
+            pose.mulPose(Axis.ZP.rotationDegrees(26f))
+            for (i in 0..2) {
+                val x = i * 12
+                g.fill(x, 0, x + 8, 64, 0x1FFFFFFF)
+                g.fill(x, 0, x + 8, 2, t.line)
+            }
             pose.popPose()
         }
 
@@ -240,12 +273,17 @@ object CardArt {
 
         pose.pushPose()
         pose.translate(PAD.toFloat(), H - PAD - 24f, 0f)
-        pose.scale(3f, 3f, 1f)
-        // 등번호 글꼴 (K리그 베이직, 고해상도라 3배 확대에도 선명)
-        g.drawString(font, jerseyLabel(f.jersey), 0, 0, -1, true)
+        val label = jerseyLabel(f.jersey)
+        drawJersey(g, font, label, t, minOf(3f, 56f / font.width(label).coerceAtLeast(1)))
         pose.popPose()
-        val name = font.plainSubstrByWidth(f.name, 68)
-        g.drawString(font, bold(name), W - PAD - font.width(bold(name)), H - PAD - 8, -1, true)
+        val name = bold(font.plainSubstrByWidth(f.name, 68))
+        val nameWidth = font.width(name).coerceAtLeast(1)
+        val nameScale = minOf(1f, 68f / nameWidth)
+        pose.pushPose()
+        pose.translate(W - PAD - nameWidth * nameScale, H - PAD - 8f, 0f)
+        pose.scale(nameScale, nameScale, 1f)
+        g.drawString(font, name, 0, 0, -1, true)
+        pose.popPose()
         // 개발자/기여자: 이름 위 오른쪽 끝에 작은 아이콘
         if (f.role != com.wagyumon.feature.card.CardRole.NONE) {
             pose.pushPose()

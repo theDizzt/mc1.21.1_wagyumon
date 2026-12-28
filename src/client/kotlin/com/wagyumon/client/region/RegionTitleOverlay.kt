@@ -33,7 +33,8 @@ object RegionTitleOverlay {
     private class Active(val payload: RegionTitlePayload, val start: Long) {
         private val namedZone = wildZone.matches(payload.name.trim()) && payload.description.isNotBlank()
         private val title = if (namedZone) payload.description.trim() else payload.name
-        val badge = DexDraw.bold(if (namedZone) payload.name else "회화지방")
+        val badge = Component.literal(if (namedZone) payload.name else "회화지방")
+            .withStyle { it.withFont(WagyumonFonts.TITLE) }
         val description = if (namedZone || payload.description.isBlank()) null else Component.literal(payload.description)
         val song = payload.song.takeIf { it.isNotBlank() }?.let { Component.literal(it) }
         val letters = title.codePoints().toArray().map {
