@@ -14,7 +14,7 @@
     "SelectionListInvoker",
     "WidgetClickSoundMixin",
     "EntityRendererNameTagInvoker",
-    "CreativeExperienceBarMixin",
+    "TrainerExperienceHudMixin",
     "BakedGlyphMixin",
     "BattleActionSelectionMixin",
     "BattleMessageLineMixin",

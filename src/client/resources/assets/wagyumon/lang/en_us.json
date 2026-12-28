@@ -20,6 +20,7 @@
   "gui.wagyumon.bag.sort": "Sort",
   "gui.wagyumon.bag.sort_hint": "Merge matching stacks and sort all 54 bag slots by item ID.",
   "gui.wagyumon.quick_menu.card": "My Card",
+  "gui.wagyumon.quick_menu.hud": "UI Settings",
   "gui.wagyumon.interact.profile": "Profile Card",
   "gui.wagyumon.interact.exchange": "Exchange Cards",
   "gui.wagyumon.quick_menu.tm": "TMs",

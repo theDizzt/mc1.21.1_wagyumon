@@ -2,6 +2,7 @@ package com.wagyumon.client.editor
 
 import com.wagyumon.client.pokedex.DexButton
 import com.wagyumon.client.pokedex.DexDraw
+import com.wagyumon.client.townmap.HudSettings
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 
@@ -11,14 +12,38 @@ import net.minecraft.client.gui.GuiGraphics
  */
 interface LightEditor : ThemedEditor
 
+internal enum class UiAccent(val label: String, rgb: Int, dark: Int) {
+    BLUE("파랑", 0x5E9FE3, 0x3A78C4),
+    SKY("하늘", 0x43B5ED, 0x096D9E),
+    CYAN("청록", 0x1BB9C6, 0x00737B),
+    MINT("민트", 0x24B797, 0x00765E),
+    GREEN("초록", 0x49AF65, 0x23763D),
+    LIME("연두", 0x95BE39, 0x507305),
+    YELLOW("노랑", 0xF1C438, 0x886200),
+    ORANGE("주황", 0xF89535, 0xA54A00),
+    CORAL("산호", 0xF47D65, 0xB3412B),
+    RED("빨강", 0xE65660, 0xB5283B),
+    PINK("분홍", 0xEE79AC, 0xAD326D),
+    MAGENTA("자홍", 0xD05BC1, 0x9C268D),
+    PURPLE("보라", 0xA77BE8, 0x753FB3),
+    INDIGO("남색", 0x707CE1, 0x464CB6),
+    BROWN("갈색", 0xB68B67, 0x815337),
+    GRAY("회색", 0x8997A6, 0x485768);
+
+    val main = rgb or 0xFF000000.toInt()
+    val text = dark or 0xFF000000.toInt()
+    val border = DexDraw.lighten(main, .56f)
+    val soft = DexDraw.lighten(main, .78f)
+    val pale = DexDraw.lighten(main, .89f)
+}
+
 object LightTheme {
-    /** 버튼·강조 (파스텔 파랑, 흰 바탕에서 읽히는 진하기) */
-    const val ACCENT = 0xFF5E9FE3.toInt()
-    /** 배경 장식용 옅은 파랑 */
-    const val ACCENT_SOFT = 0xFFDCEBFC.toInt()
-    const val ACCENT_PALE = 0xFFEEF5FE.toInt()
-    /** 강조 글자 (흰 바탕 위) */
-    const val ACCENT_TEXT = 0xFF3A78C4.toInt()
+    private val palette get() = HudSettings.current.palette
+    val ACCENT get() = palette.main
+    val ACCENT_SOFT get() = palette.soft
+    val ACCENT_PALE get() = palette.pale
+    val ACCENT_TEXT get() = palette.text
+    val ACCENT_BORDER get() = palette.border
     const val TEXT = 0xFF30343B.toInt()
     const val TEXT_DIM = 0xFF6B7380.toInt()
     const val TEXT_FAINT = 0xFF9AA0A8.toInt()

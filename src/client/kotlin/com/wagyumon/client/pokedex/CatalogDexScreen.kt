@@ -1,6 +1,7 @@
 package com.wagyumon.client.pokedex
 
 import net.minecraft.client.gui.GuiGraphics
+import com.wagyumon.client.editor.LightTheme
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
@@ -11,7 +12,7 @@ internal abstract class CatalogDexScreen<T : Any>(
 ) : Screen(Component.literal(heading)) {
     protected val ink = 0xFF23374D.toInt()
     protected val muted = 0xFF546B82.toInt()
-    protected val blue = 0xFF387BC6.toInt()
+    protected val blue get() = LightTheme.ACCENT_TEXT
     protected var query = ""
         private set
     private var shown = entries
@@ -119,7 +120,7 @@ internal abstract class CatalogDexScreen<T : Any>(
     }
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        g.fillGradient(0, 0, width, height, 0xFFF6FAFF.toInt(), 0xFFE0EDF9.toInt())
+        g.fillGradient(0, 0, width, height, LightTheme.ACCENT_PALE, LightTheme.ACCENT_SOFT)
     }
 
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
@@ -136,7 +137,7 @@ internal abstract class CatalogDexScreen<T : Any>(
             val active = m == selected
             val bg = when {
                 active -> blue
-                mx in 8 until split - 4 && my in y until y + 20 -> 0xFFD3E6FC.toInt()
+                mx in 8 until split - 4 && my in y until y + 20 -> LightTheme.ACCENT_BORDER
                 else -> -1
             }
             DexDraw.roundRect(g, 8, y, split - 14, 18, bg, 4f)

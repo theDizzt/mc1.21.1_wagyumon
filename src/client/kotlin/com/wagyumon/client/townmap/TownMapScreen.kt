@@ -49,7 +49,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private var numberedRoutes: Set<Int> = emptySet()
     private var labels: List<MapLabel> = emptyList()
         set(value) {
-            facilityMarkers = null
             field = value.sortedBy { it.index == selected }
             numberedRoutes = value.filter { it.route }.mapTo(mutableSetOf()) { it.index }
         }
@@ -190,6 +189,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         // 선택한 장소를 마지막에 그린다. 날씨 유무는 서버 갱신에 맞춰 별도로 확인한다.
         drawOrder = places.indices.sortedBy { it == selected }
         habitatPlaces = places.filter { it.region in habitats }
+        pins = if (editing) emptyList() else TownNavigation.pins(data.config, places)
         labels = mapLabels()
 
         addRenderableWidget(DexButton(width - margin - 58, 10, 58, 14, "✕ 나가기", { accent }) { onClose() })
@@ -205,7 +205,6 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 if (turningOn && !weather.enabled) flightMessage = "날씨를 불러올 수 없습니다."
                 rebuildWidgets()
             }).setTooltip(Tooltip.create(Component.literal("실시간 날씨 표시 / 숨기기")))
-            pins = TownNavigation.pins(data.config, places)
             val dest = TownNavigation.target
             addRenderableWidget(DexButton(11, compassY + 62, 52, 15, if (dest == null) "길 안내" else "안내 중",
                 { accent }, filled = dest != null) { navigationMenu() }).setTooltip(Tooltip.create(Component.literal(
@@ -633,11 +632,16 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val r = pinRadius + if (chosen) 1 else 0
         val rim = if (chosen) 0xFFFFD45C.toInt() else if (ready) -1 else 0xFF34475C.toInt()
         val fill = areaColor ?: if (ready) 0xFF1764CF.toInt() else 0xFFB5C4D3.toInt()
-        for (dy in -r..r) {
-            val w = r - kotlin.math.abs(dy)
-            g.fill(x - w, y + dy, x + w + 1, y + dy + 1, rim)
-            if (w > 0) g.fill(x - w + 1, y + dy, x + w, y + dy + 1, fill)
-        }
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate(x + .5f, y + .5f, 0f)
+        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(45f))
+        pose.scale(.25f, .25f, 1f)
+        val half = r * 3 + 2
+        DexDraw.roundRect(g, -half, -half, half * 2, half * 2, rim, 4f)
+        val inner = half - 3
+        DexDraw.roundRect(g, -inner, -inner, inner * 2, inner * 2, fill, 2f)
+        pose.popPose()
     }
 
     private val compassY get() = if (panels) 76 else 33
@@ -878,40 +882,18 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         return ANY_NUMBER.find(place.name)?.value
     }
 
-    /** Chamfered enamel badge. All layers stay inside the label's click and collision bounds. */
     private fun wildBadge(g: GuiGraphics, label: MapLabel, known: Boolean, chosen: Boolean) {
-        val x = label.x
-        val y = label.y
-        val w = label.w
-        val h = label.h
-        val rim = when {
-            chosen -> 0xFFFFD369.toInt()
-            known -> 0xFF71E4DD.toInt()
-            else -> 0xFFCBD4DD.toInt()
+        val (edge, face) = when {
+            chosen -> 0xFFFFD569.toInt() to 0xFF1957A8.toInt()
+            known -> 0xFF86F0DF.toInt() to 0xFF103B50.toInt()
+            else -> 0xFFE2EBF3.toInt() to 0xFF506174.toInt()
         }
-        val face = when {
-            chosen -> 0xFF2056AD.toInt()
-            known -> 0xFF14354C.toInt()
-            else -> 0xFF414F61.toInt()
-        }
-        fun plate(pad: Int, cut: Int, color: Int) {
-            val l = x + pad
-            val r = x + w - pad
-            val t = y + pad
-            val b = y + h - pad
-            g.fill(l, t + cut, r, b - cut, color)
-            for (i in 0 until cut) {
-                g.fill(l + cut - i, t + i, r - cut + i, t + i + 1, color)
-                g.fill(l + cut - i, b - i - 1, r - cut + i, b - i, color)
-            }
-        }
-        plate(0, 3, 0xFF102236.toInt())
-        plate(1, 2, rim)
-        plate(2, 1, face)
-        g.fill(x + 3, y + 2, x + w - 3, y + 3, 0x28FFFFFF)
+        val radius = label.h / 2f
+        DexDraw.roundRect(g, label.x, label.y, label.w, label.h, edge, radius)
+        DexDraw.roundRect(g, label.x + 1, label.y + 1, label.w - 2, label.h - 2, face, radius - 1f)
         val text = DexDraw.bold(label.text)
-        val sx = x + (w - font.width(text) * label.scale) / 2f
-        val sy = y + (h - font.lineHeight * label.scale) / 2f + 0.4f
+        val sx = label.x + (label.w - font.width(text) * label.scale) / 2f
+        val sy = label.y + radius - 4f * label.scale
         DexDraw.scaled(g, font, text, sx, sy, label.scale, -1)
     }
 
@@ -932,7 +914,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val labels = mutableListOf<MapLabel>()
         val h = (font.lineHeight * LABEL_SCALE).roundToInt() + 2
         // 1) 도로 번호 (가운데)
-        val markers = layoutFlightPins() + places.mapIndexedNotNull { index, place ->
+        facilityMarkers = null
+        val facilities = visiblePins().map { MapLabel(it.pin.index, "", it.x - 7, it.y - 7, 15, 15) }
+        val markers = facilities + layoutFlightPins() + places.mapIndexedNotNull { index, place ->
             if (index in replacedMarkers || routeNumber(place) != null) null
             else MapLabel(index, "", markerX(place) - 4, markerY(place) - 4, 9, 9)
         }
@@ -943,10 +927,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             val x = markerX(place); val y = markerY(place)
             if (!onMap(x, y)) return@forEachIndexed
             val wild = WILD_NUMBER.containsMatchIn(place.name)
-            val w = (font.width(DexDraw.bold(number)) * routeScale).roundToInt() + (if (wild) 7 else 4)
-            val rh = (font.lineHeight * routeScale).roundToInt() + (if (wild) 5 else 2)
+            val scale = if (wild) maxOf(.8f, routeScale) else routeScale
+            val w = (font.width(DexDraw.bold(number)) * scale).roundToInt() + (if (wild) 7 else 4)
+            val rh = (font.lineHeight * scale).roundToInt() + (if (wild) 4 else 2)
             val route = MapLabel(index, number, (x - w / 2).coerceIn(left, maxOf(left, left + mapWidth - w)),
-                (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, routeScale, route = true)
+                (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, scale, route = true)
             if (wild) {
                 wildLabels += route
                 return@forEachIndexed

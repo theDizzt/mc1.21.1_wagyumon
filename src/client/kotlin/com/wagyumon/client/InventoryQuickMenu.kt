@@ -7,6 +7,7 @@ import com.wagyumon.client.pokedex.DexGridScreen
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import com.wagyumon.client.economy.MoneyClient
+import com.wagyumon.client.editor.LightTheme
 import com.wagyumon.client.pokedex.DexDraw
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.AbstractButton
@@ -25,74 +26,117 @@ object InventoryQuickMenu {
         PARTY("party", 0xFF80C4FF.toInt()),
         TM("tm", 0xFFC4A3FF.toInt()),
         BAG("bag", 0xFFFFBC69.toInt()),
-        CARD("card", 0xFFF999C9.toInt());
+        CARD("card", 0xFFF999C9.toInt()),
+        HUD("hud", 0xFF79B5D9.toInt());
 
-        fun draw(g: GuiGraphics, x: Int, y: Int, color: Int) {
-            val ink = 0xFF192738.toInt()
-            fun rect(l: Int, t: Int, r: Int, b: Int, c: Int = color) = g.fill(x + l, y + t, x + r, y + b, c)
+        fun draw(g: GuiGraphics, x: Int, y: Int, color: Int, surface: Int) {
+            val pose = g.pose()
+            pose.pushPose()
+            pose.translate(x.toFloat(), y.toFloat(), 0f)
+            pose.scale(.46f, .46f, 1f)
+            fun dot(cx: Int, cy: Int, r: Int, c: Int = color) = DexDraw.disc(g, cx, cy, r, c)
+            fun line(x1: Int, y1: Int, x2: Int, y2: Int, c: Int = color) {
+                val angle = kotlin.math.atan2((y2 - y1).toFloat(), (x2 - x1).toFloat())
+                val length = kotlin.math.hypot((x2 - x1).toFloat(), (y2 - y1).toFloat())
+                pose.pushPose()
+                pose.translate(x1.toFloat(), y1.toFloat(), 0f)
+                pose.mulPose(com.mojang.math.Axis.ZP.rotation(angle))
+                pose.scale(length, 1f, 1f)
+                g.fill(0, -1, 1, 1, c)
+                pose.popPose()
+                dot(x1, y1, 1, c)
+                dot(x2, y2, 1, c)
+            }
             when (this) {
                 MAP -> {
-                    rect(0, 2, 3, 11); rect(4, 1, 7, 10); rect(8, 2, 11, 11)
-                    DexDraw.disc(g, x + 5, y + 4, 3, ink)
-                    DexDraw.disc(g, x + 5, y + 4, 2, color)
-                    rect(5, 4, 6, 5, ink); rect(5, 6, 6, 8)
+                    dot(12, 9, 8)
+                    line(5, 13, 12, 22)
+                    line(19, 13, 12, 22)
+                    dot(12, 9, 3, surface)
                 }
                 DEX -> {
-                    rect(1, 0, 10, 11); rect(3, 2, 8, 6, ink)
-                    rect(3, 8, 6, 9, ink); rect(7, 8, 8, 9, ink)
-                    rect(0, 2, 2, 4); rect(0, 7, 2, 9)
+                    for (side in listOf(-1, 1)) {
+                        val edge = 12 + side * 10
+                        line(12, 6, edge, 3)
+                        line(edge, 3, edge, 18)
+                        line(edge, 18, 12, 21)
+                        line(12 + side * 3, 10, edge - side * 3, 9)
+                    }
+                    line(12, 6, 12, 21)
                 }
                 PARTY -> {
-                    DexDraw.disc(g, x + 5, y + 5, 5, color)
-                    rect(0, 5, 11, 6, ink)
-                    DexDraw.disc(g, x + 5, y + 5, 2, ink)
-                    DexDraw.disc(g, x + 5, y + 5, 1, color)
+                    dot(12, 12, 11)
+                    dot(12, 12, 8, surface)
+                    line(3, 12, 21, 12)
+                    dot(12, 12, 5)
+                    dot(12, 12, 2, surface)
                 }
                 TM -> {
-                    DexDraw.disc(g, x + 5, y + 5, 5, color)
-                    DexDraw.disc(g, x + 5, y + 5, 2, ink)
-                    rect(2, 3, 3, 5, ink); rect(3, 2, 5, 3, ink); rect(7, 7, 9, 8, ink)
+                    dot(12, 12, 11)
+                    dot(12, 12, 4, surface)
+                    line(5, 10, 9, 5, surface)
+                    line(15, 19, 19, 14, surface)
                 }
                 BAG -> {
-                    rect(3, 0, 8, 3); rect(4, 1, 7, 2, ink)
-                    rect(1, 3, 10, 11); rect(2, 2, 9, 4); rect(0, 6, 11, 10)
-                    rect(3, 5, 8, 6, ink); rect(2, 7, 9, 10, ink); rect(3, 8, 8, 10)
+                    DexDraw.roundRect(g, 8, 1, 8, 8, color, 3f)
+                    DexDraw.roundRect(g, 10, 3, 4, 5, surface, 2f)
+                    DexDraw.roundRect(g, 3, 5, 18, 18, color, 6f)
+                    DexDraw.roundRect(g, 6, 13, 12, 7, surface, 2f)
+                    line(8, 16, 16, 16)
                 }
                 CARD -> {
-                    rect(0, 1, 12, 10); rect(2, 3, 5, 6, ink); rect(1, 7, 6, 9, ink)
-                    rect(7, 4, 11, 5, ink); rect(7, 6, 10, 7, ink)
+                    DexDraw.roundRect(g, 0, 4, 24, 16, color, 3f)
+                    dot(7, 10, 3, surface)
+                    DexDraw.roundRect(g, 3, 14, 8, 3, surface, 1.5f)
+                    line(14, 10, 20, 10, surface)
+                    line(14, 14, 18, 14, surface)
+                }
+                HUD -> {
+                    for (i in 0..2) {
+                        val cy = 5 + 7 * i
+                        val cx = if (i == 1) 16 else 8
+                        line(2, cy, 22, cy)
+                        dot(cx, cy, 3)
+                        dot(cx, cy, 1, surface)
+                    }
                 }
             }
+            pose.popPose()
         }
     }
 
     private class MenuButton(val shortcut: Shortcut, val action: () -> Unit) :
-        AbstractButton(0, 0, 90, 18, Component.translatable("gui.wagyumon.quick_menu.${shortcut.key}")) {
+        AbstractButton(0, 0, 76, 15, Component.translatable("gui.wagyumon.quick_menu.${shortcut.key}")) {
         override fun onPress() = action()
         override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
         override fun renderWidget(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
             val hover = active && isHoveredOrFocused
-            val tint = if (active) shortcut.tint else 0xFF778498.toInt()
-            val base = 0xFF1B293D.toInt()
-            val surface = if (hover) DexDraw.mix(base, tint, .22f) else base
-            DexDraw.roundRect(g, x, y, width, height, if (hover) tint else 0xFF101A2A.toInt(), 4f)
-            DexDraw.roundRect(g, x + 1, y + 1, width - 2, height - 2, DexDraw.lighten(surface, .055f), 3f, surface)
+            val tint = if (active) DexDraw.darken(shortcut.tint, .23f) else 0xFF778498.toInt()
+            val base = -1
+            val surface = if (hover) LightTheme.ACCENT_PALE else base
+            DexDraw.roundRect(g, x, y, width, height, if (hover) LightTheme.ACCENT else LightTheme.ACCENT_BORDER, 4f)
+            DexDraw.roundRect(g, x + 1, y + 1, width - 2, height - 2, surface, 3f)
             val wide = width >= 74
-            if (width >= 54) shortcut.draw(g, x + 5, y + 3, tint)
+            if (width >= 54) shortcut.draw(g, x + 4, y + 2, tint, surface)
             val label = DexDraw.bold(message.string)
             val font = net.minecraft.client.Minecraft.getInstance().font
             val textWidth = font.width(label).coerceAtLeast(1)
-            val start = if (width >= 54) 21 else 3
-            val scale = minOf(1f, (width - start - if (wide) 13f else 3f) / textWidth)
+            val start = if (width >= 54) 18 else 3
+            val scale = minOf(.88f, (width - start - if (wide) 13f else 3f) / textWidth)
             val offset = if (width >= 54) start.toFloat() else (width - textWidth * scale) / 2
-            DexDraw.scaled(g, font, label, x + offset, y + 9f - 4f * scale, scale,
-                if (hover || !active) tint else 0xFFF3F7FF.toInt())
+            DexDraw.scaled(g, font, label, x + offset, y + 7.5f - 4f * scale, scale,
+                if (active) 0xFF223B55.toInt() else tint)
             if (wide) {
                 val dx = x + width - if (hover) 8 else 10
                 val c = if (hover) tint else 0xFF8294AA.toInt()
-                for (i in -2..2) {
-                    val px = dx + 2 - kotlin.math.abs(i)
-                    g.fill(px, y + 9 + i, px + 2, y + 10 + i, c)
+                val pose = g.pose()
+                for (angle in intArrayOf(-135, 135)) {
+                    pose.pushPose()
+                    pose.translate(dx + 2f, y + 7.5f, 0f)
+                    pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(angle.toFloat()))
+                    pose.scale(1f, .6f, 1f)
+                    g.fill(0, -1, 4, 1, c)
+                    pose.popPose()
                 }
             }
         }
@@ -110,7 +154,8 @@ object InventoryQuickMenu {
             val tm = MenuButton(Shortcut.TM) { TmClient.send(TmRequest("case_open")) }
             val bag = MenuButton(Shortcut.BAG) { client.connection?.sendCommand("wagyumon bag") }
             val card = MenuButton(Shortcut.CARD) { client.connection?.sendCommand("wagyumon card") }
-            val buttons = listOf(map, dex, party, tm, bag, card)
+            val hud = MenuButton(Shortcut.HUD) { client.setScreen(com.wagyumon.client.townmap.HudSettingsScreen(screen)) }
+            val buttons = listOf(map, dex, party, tm, bag, card, hud)
             Screens.getButtons(screen).addAll(buttons)
 
             var moneyX = 0
@@ -129,20 +174,20 @@ object InventoryQuickMenu {
                 }
                 val under = if (effects == 0) top else top + 36 + minOf(33 * (effects - 1), 132)
                 val balance = MoneyClient.balance != null
-                val header = if (balance) 22 else 0
+                val header = if (balance) 18 else 0
                 val beside = reserved > 0 && room - reserved >= 62
                 val menuTop = if (beside) top else under
                 val space = room - if (beside) reserved else 0
-                val rowsFit = (screen.height - menuTop - header) / 20
+                val rowsFit = (screen.height - menuTop - header) / 17
                 val columns = when {
-                    space >= 56 && rowsFit >= 6 -> 1
-                    space >= 116 && rowsFit >= 3 -> 2
+                    space >= 56 && rowsFit >= buttons.size -> 1
+                    space >= 116 && rowsFit * 2 >= buttons.size -> 2
                     else -> buttons.size
                 }
                 val bar = columns == buttons.size
-                val wallet = if (balance) 68 else 0
+                val wallet = if (balance) 80 else 0
                 val step = if (bar) minOf(64, (screen.width - wallet - 4) / columns)
-                    else minOf(96, (space - 2) / columns)
+                    else minOf(78, (space - 2) / columns)
                 val blockWidth = columns * step - 2
                 val start = if (bar) (screen.width - blockWidth - wallet) / 2 else right + if (beside) reserved else 1
                 moneyX = start
@@ -151,7 +196,7 @@ object InventoryQuickMenu {
                 buttons.forEachIndexed { i, b ->
                     b.width = step - 2
                     b.x = start + (if (bar) wallet else 0) + i % columns * step
-                    b.y = moneyY + (if (bar) 0 else header) + i / columns * 20
+                    b.y = moneyY + (if (bar) 0 else header) + i / columns * 17
                     b.active = menu.carried.isEmpty
                 }
                 party.active = party.active && CobblemonClient.storage.selectedSlot >= 0
