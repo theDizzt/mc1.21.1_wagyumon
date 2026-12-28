@@ -53,7 +53,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             field = value.sortedBy { it.index == selected }
             numberedRoutes = value.filter { it.route }.mapTo(mutableSetOf()) { it.index }
         }
-    /** 줌 배율(1~[MAX_ZOOM])과 확대된 지도 안에서 보이는 칸의 왼쪽 위 (픽셀). */
+    /** 줌 배율과 지도에서 보이는 영역의 왼쪽 위 (픽셀). */
     private var zoom = 1f
     private var panX = 0f; private var panY = 0f
     private var dragging = false
@@ -217,7 +217,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             DexButton(controlsRight - 36, controlsTop, 16, 14, "+", { accent }) { zoomAt(ZOOM_STEP, viewCenter, top + mapHeight / 2.0) }
                 .also { it.active = zoom < MAX_ZOOM },
             DexButton(controlsRight - 16, controlsTop, 16, 14, "−", { accent }) { zoomAt(1 / ZOOM_STEP, viewCenter, top + mapHeight / 2.0) }
-                .also { it.active = zoom > 1f },
+                .also { it.active = zoom > MIN_ZOOM },
         )
         zoomButtons.forEach { addWidget(it) }
         if (!panels) return
@@ -1016,7 +1016,13 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     /** [factor] 배로 확대/축소, ([mx], [my]) 화면 점이 같은 자리에 머물게. */
     private fun zoomAt(factor: Float, mx: Double, my: Double) {
         val old = zoom
-        zoom = (zoom * factor).coerceIn(1f, MAX_ZOOM)
+        val next = old * factor
+        // Avoid two consecutive steps both displaying ×0.5 (0.512 and 0.5).
+        zoom = when {
+            next < MIN_ZOOM + .05f -> MIN_ZOOM
+            old == MIN_ZOOM && factor > 1f -> 1f / (ZOOM_STEP * ZOOM_STEP)
+            else -> next.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        }
         if (zoom == old) return
         val cx = (mx - left).toFloat(); val cy = (my - top).toFloat()
         panX = (panX + cx) * (zoom / old) - cx
@@ -1031,8 +1037,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         // Allow the last marker to clear the panels even at the minimum zoom.
         val extra = if (panels) width - panelX + 10f else 0f
         val vertical = if (panels) 54f else 0f
-        panX = panX.coerceIn(0f, (contentW - mapWidth + extra).coerceAtLeast(0f))
-        panY = panY.coerceIn(-vertical, (contentH - mapHeight).coerceAtLeast(0f) + vertical)
+        val visibleWidth = mapWidth - extra
+        panX = if (contentW < visibleWidth) (contentW - visibleWidth) / 2f
+            else panX.coerceIn(0f, contentW - visibleWidth)
+        panY = if (contentH < mapHeight) (contentH - mapHeight) / 2f
+            else panY.coerceIn(-vertical, contentH - mapHeight + vertical)
     }
 
     private fun overMap(mx: Double, my: Double): Boolean {
@@ -1236,6 +1245,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private companion object {
         const val ROW_H = 18
+        const val MIN_ZOOM = .5f
         const val MAX_ZOOM = 4f
         const val ZOOM_STEP = 1.25f
         /** 이 배율부터 마을·섬 이름 표시 */

@@ -17,7 +17,7 @@ import java.util.Locale
 
 object ClockHud {
     /** Client-side base size; the server's hudScale (clock.json) multiplies on top of this. */
-    private const val BASE_SCALE = 0.72f
+    private const val BASE_SCALE = 0.50f
     private var payload: ClockPayload? = null
     private var received = 0L
     private class Shown(val second: Long, val payload: ClockPayload, val date: Component, val game: Component, val real: Component, val width: Int)
@@ -39,7 +39,7 @@ object ClockHud {
         }
     }
 
-    fun draw(g: GuiGraphics, right: Int, top: Int) {
+    fun draw(g: GuiGraphics, right: Int, bottom: Int, maxHeight: Int) {
         val p = payload ?: return
         val mc = Minecraft.getInstance()
         val millis = p.epochMillis + (Util.getMillis() - received).coerceAtLeast(0)
@@ -61,13 +61,11 @@ object ClockHud {
             Shown(second, p, dateText, gameText, realText, width).also { cached = it }
         }
         val w = shown.width
-        val scale = minOf(p.scale * BASE_SCALE, (right - 3f) / w)
+        val scale = minOf(p.scale * BASE_SCALE, maxHeight / 44f, (right - 3f) / w)
         val pose = g.pose()
         pose.pushPose()
         val left = right - w * scale
-        val safeTop = if (left < g.guiWidth() / 2f + 100f)
-            minOf(top.toFloat(), g.guiHeight() - 55f - 44f * scale) else top.toFloat()
-        pose.translate(left, safeTop.coerceAtLeast(3f), 0f)
+        pose.translate(left, bottom - 44f * scale, 0f)
         pose.scale(scale, scale, 1f)
         DexDraw.roundRect(g, 0, 2, w, 42, 0x401C3956, 7f)
         DexDraw.roundRect(g, 0, 0, w, 42, LightTheme.ACCENT, 7f)

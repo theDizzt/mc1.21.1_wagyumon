@@ -22,6 +22,8 @@ import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.core.BlockPos
+import net.minecraft.tags.FluidTags
+import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
@@ -148,7 +150,9 @@ internal object MinimapHud {
                         val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, wx and 15, z and 15)
                         for (y in top downTo max(level.minBuildHeight, top - 6)) {
                             pos.set(wx, y, z)
-                            val color = chunk.getBlockState(pos).getMapColor(level, pos)
+                            val state = chunk.getBlockState(pos)
+                            val color = if (state.block is SlabBlock && state.fluidState.`is`(FluidTags.WATER))
+                                MapColor.WATER else state.getMapColor(level, pos)
                             if (color == MapColor.NONE) continue
                             heights[index] = y
                             colors[index] = color
@@ -231,9 +235,12 @@ internal object MinimapHud {
         val player = mc.player ?: return
         val r = (minOf(g.guiHeight() / 7, g.guiWidth() / 9).coerceIn(24, 44) * .9f).roundToInt()
         val x = g.guiWidth() - r - 12
-        val bottom = if (x - r - 8 < g.guiWidth() / 2 + 100) 58 else 12
-        val y = g.guiHeight() - r - bottom
-        ClockHud.draw(g, x - r - 10, y - r - 4)
+        // Both badges share a baseline, including when the hotbar is close.
+        val clockRight = x - (r * .72f).roundToInt() - 3
+        val bottom = if (clockRight - 46 < g.guiWidth() / 2 + 100) 56 else 5
+        val badgeBottom = g.guiHeight() - bottom
+        val y = badgeBottom - 13 - r
+        ClockHud.draw(g, clockRight, badgeBottom, 13 + r / 4)
         if (!ready || world !== mc.level) return
         val p = player.getPosition(partial)
         val u = (p.x - originX).toFloat()
@@ -266,8 +273,10 @@ internal object MinimapHud {
         CompassArt.needle(g, 7f, 5f, ink, ink, 5f)
         CompassArt.needle(g, 5.5f, 3.6f, -1, 0xFF75EDFA.toInt(), 3.5f)
         pose.popPose()
-        val nx = x + (s * (r + 2)).roundToInt()
-        val ny = y - (c * (r + 2)).roundToInt()
+        // Ease N inward along its bearing as it passes the bottom badges.
+        val northRadius = r + 2f - 10f * (-c).coerceAtLeast(0f)
+        val nx = x + (s * northRadius).roundToInt()
+        val ny = y - (c * northRadius).roundToInt()
         DexDraw.disc(g, nx, ny, 6, -1)
         DexDraw.disc(g, nx, ny, 5, 0xFFD73845.toInt())
         pose.pushPose()
@@ -277,14 +286,14 @@ internal object MinimapHud {
         g.drawString(mc.font, "N", 0, 0, -1, false)
         pose.popPose()
 
-        // Leave room for the north marker when looking straight north.
         val label = "${heading.roundToInt() % 360}°"
-        val labelY = y - r - 16
-        DexDraw.roundRect(g, x - 13, labelY - 6, 27, 12, LightTheme.ACCENT, 6f)
-        DexDraw.roundRect(g, x - 12, labelY - 5, 25, 10, LightTheme.ACCENT_PALE, 5f)
+        val labelX = x + r - 2
+        val labelY = badgeBottom - 5
+        DexDraw.roundRect(g, labelX - 10, labelY - 5, 21, 10, LightTheme.ACCENT, 5f)
+        DexDraw.roundRect(g, labelX - 9, labelY - 4, 19, 8, LightTheme.ACCENT_PALE, 4f)
         pose.pushPose()
-        pose.translate(x + .5f, labelY.toFloat(), 0f)
-        pose.scale(.75f, .75f, 1f)
+        pose.translate(labelX + .5f, labelY.toFloat(), 0f)
+        pose.scale(.6f, .6f, 1f)
         pose.translate(-mc.font.width(label) * .5f, -4f, 0f)
         g.drawString(mc.font, label, 0, 0, LightTheme.ACCENT_TEXT, false)
         pose.popPose()
