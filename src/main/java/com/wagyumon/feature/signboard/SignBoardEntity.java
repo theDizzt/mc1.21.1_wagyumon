@@ -14,6 +14,20 @@ public final class SignBoardEntity extends BlockEntity {
     private SignBoardLibrary.Spec local;
     private CompoundTag template;
     private String localId;
+    private float offsetX, offsetY, offsetZ;
+    public float offsetX() { return offsetX; }
+    public float offsetY() { return offsetY; }
+    public float offsetZ() { return offsetZ; }
+    private static float offset(float value) {
+        return Float.isFinite(value) && Math.abs(value) <= 1f ? value : 0f;
+    }
+    public void setLocal(SignBoardLibrary.Spec spec, String direction, String mode, int color,
+                         float x, float y, float z) {
+        offsetX = offset(x);
+        offsetY = offset(y);
+        offsetZ = offset(z);
+        setLocal(spec, direction, mode, color);
+    }
     public SignBoardLibrary.Spec localSpec() { return local; }
     public void setLocal(SignBoardLibrary.Spec spec, String direction, String mode, int color) {
         local = spec;
@@ -61,6 +75,9 @@ public final class SignBoardEntity extends BlockEntity {
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries); tag.putString("Design", design); tag.putString("Orientation", orientation);
         tag.putString("Board", board); tag.putInt("BoardColor", boardColor);
+        tag.putFloat("OffsetX", offsetX);
+        tag.putFloat("OffsetY", offsetY);
+        tag.putFloat("OffsetZ", offsetZ);
         if (local != null) {
             tag.put("Style", SignBoardData.INSTANCE.style(local));
             tag.putString("Text", local.getText());
@@ -73,6 +90,9 @@ public final class SignBoardEntity extends BlockEntity {
     }
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        offsetX = offset(tag.getFloat("OffsetX"));
+        offsetY = offset(tag.getFloat("OffsetY"));
+        offsetZ = offset(tag.getFloat("OffsetZ"));
         String id = tag.getString("Design");
         design = id.isEmpty() || id.length() > 64 ? "default" : id;
         localId = null;

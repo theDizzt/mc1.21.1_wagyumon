@@ -87,6 +87,9 @@ object SignBoardLibrary : WagyumonModule {
         }
     }
     private val root get() = ConfigManager.configDir.resolve("signboards")
+    private val fontDir get() = ConfigManager.configDir.resolve("fonts")
+    private val legacyFonts get() = root.resolve("fonts")
+    private val fontExtensions = setOf("ttf", "otf")
     /** Config file name → resource path in the jar. */
     private val bundledFonts = linkedMapOf("a로케트.ttf" to "/data/wagyumon/sign_fonts/rocket.ttf",
         // Same file as the client pole-number font: shipped once, under assets/ (also present in the jar on dedicated servers).
@@ -148,16 +151,24 @@ object SignBoardLibrary : WagyumonModule {
         }
     }
     private fun load(previous: String): Loaded? {
-        Files.createDirectories(root.resolve("fonts")); Files.createDirectories(root.resolve("images"))
+        Files.createDirectories(fontDir)
+        val notice = fontDir.resolve("WAGYUMON-FONT-LICENSES.txt")
+        if (!Files.exists(notice)) {
+            javaClass.getResourceAsStream("/WAGYUMON-FONT-LICENSES.txt")?.use { Files.copy(it, notice) }
+        }
+        Files.createDirectories(root.resolve("images"))
         for ((name, resource) in bundledFonts) {
-            val target = root.resolve("fonts").resolve(name)
+            val target = fontDir.resolve(name)
+            val old = legacyFonts.resolve(name)
+            if (!Files.exists(target) && Files.isRegularFile(old, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                Files.copy(old, target)
+            }
             if (!Files.exists(target)) javaClass.getResourceAsStream(resource)?.use { Files.copy(it, target) }
         }
         val config = root.resolve("designs.json")
         if (!Files.exists(config)) Files.newBufferedWriter(config).use { gson.toJson(Settings(), it) }
-        val paths = listOf(config) + listOf("fonts", "images").flatMap { folder ->
-            Files.list(root.resolve(folder)).use { it.sorted().limit(256).toList() }
-        }
+        val paths = listOf(config) + fontFiles() +
+            Files.list(root.resolve("images")).use { it.sorted().limit(256).toList() }
         val signature = paths.joinToString("|") { "$it:${Files.size(it)}:${Files.getLastModifiedTime(it).toMillis()}" }
         if (signature == previous) return null
         require(Files.size(config) <= 128 * 1024) { "designs.json 최대 128 KiB" }
@@ -196,8 +207,17 @@ object SignBoardLibrary : WagyumonModule {
                 .map { it.fileName.toString() }.sorted().limit(256).toList()
         }
     }.getOrDefault(emptyList())
-    fun fonts() = files("fonts", setOf("ttf", "otf"))
-    fun images() = (FacilitySigns.designs.map { it.image } + files("images", setOf("png", "jpg", "jpeg"))).distinct()
+    private fun fontFiles(): List<Path> = listOf(fontDir, legacyFonts).flatMap { dir ->
+        if (!Files.isDirectory(dir)) emptyList() else Files.list(dir).use { stream ->
+            stream.filter { file ->
+                file.fileName.toString().substringAfterLast('.', "").lowercase() in fontExtensions &&
+                    Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            }.sorted().toList()
+        }
+    }.distinctBy { it.fileName }
+
+    fun fonts() = fontFiles().map { it.fileName.toString() }.sorted()
+    fun images() = (FacilitySigns.designs.map { it.image } + FacilitySigns.icons + files("images", setOf("png", "jpg", "jpeg"))).distinct()
 
     /**
      * Saves one design from the edit GUI. It is rendered first on the loader thread (the same checks as a
@@ -256,8 +276,14 @@ object SignBoardLibrary : WagyumonModule {
         return s.copy(width = w, height = h, vertical = !horizontal, text = text) to false
     }
 
-    private fun safeFile(folder: String, name: String): Path {
-        val base = root.resolve(folder).toRealPath()
+    private fun fontFile(name: String): Path {
+        require(name.isNotBlank() && '/' !in name && '\\' !in name && ':' !in name &&
+            name.substringAfterLast('.', "").lowercase() in fontExtensions) { "TTF/OTF 폰트 파일명을 확인하세요." }
+        val dir = if (Files.isRegularFile(fontDir.resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS)) fontDir else legacyFonts
+        return safeFile(dir, name)
+    }
+    private fun safeFile(folder: Path, name: String): Path {
+        val base = folder.toRealPath()
         val path = base.resolve(name).toRealPath()
         require(path.parent == base && Files.isRegularFile(path)) { "지정 폴더 안의 파일만 사용 가능" }
         return path
@@ -280,14 +306,29 @@ object SignBoardLibrary : WagyumonModule {
             val style = styles[i]
             style.validate()
             val base = fonts.getOrPut(style.font.ifEmpty { s.font }) {
-                val file = safeFile("fonts", style.font.ifEmpty { s.font })
+                val file = fontFile(style.font.ifEmpty { s.font })
                 require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
                 Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
             }
             val flags = (if (style.bold) Font.BOLD else 0) or (if (style.italic) Font.ITALIC else 0)
             val glyphs = base.deriveFont(flags, 100f).createGlyphVector(g.fontRenderContext, line)
             java.awt.geom.Path2D.Double(java.awt.geom.Path2D.WIND_NON_ZERO).apply {
-                append(glyphs.outline, false)
+                if (vertical || style.charSizes.isEmpty()) {
+                    append(glyphs.outline, false)
+                } else {
+                    // Scale around the baseline and advance by the same ratio, including spaces.
+                    var pen = 0.0
+                    for (n in 0 until glyphs.numGlyphs) {
+                        val pos = glyphs.getGlyphPosition(n)
+                        val column = line.codePointCount(0, glyphs.getGlyphCharIndex(n))
+                        val factor = style.charSize(column) / 100.0
+                        val tx = java.awt.geom.AffineTransform.getTranslateInstance(pen, 0.0)
+                        tx.scale(factor, factor)
+                        tx.translate(-pos.x, 0.0)
+                        append(tx.createTransformedShape(glyphs.getGlyphOutline(n)), false)
+                        pen += (glyphs.getGlyphPosition(n + 1).x - pos.x) * factor
+                    }
+                }
                 val b = bounds2D
                 if (style.underline && !b.isEmpty) append(java.awt.geom.Rectangle2D.Double(b.x, b.maxY + 4, b.width, 5.0), false)
             }
@@ -300,7 +341,10 @@ object SignBoardLibrary : WagyumonModule {
         // Start at the whole sign's automatic size. Allow enlarged rows to use spare
         // space, cap each row at its own width, then fit the stack as a unit.
         val auto = min(cell / em, innerW / max(1.0, bounds.maxOf { it.width }))
-        val scales = styles.indices.map { i -> min(auto * styles[i].size / 100.0, innerW / max(1.0, bounds[i].width)) }
+        val scales = styles.indices.map { i ->
+            val factor = if (vertical) styles[i].charSize(i) / 100.0 else 1.0
+            min(auto * styles[i].size / 100.0 * factor, innerW / max(1.0, bounds[i].width))
+        }
         val total = scales.sum() * em
         val fit = min(1.0, innerH / total)
         var y = (height - total * fit) / 2
@@ -333,14 +377,16 @@ object SignBoardLibrary : WagyumonModule {
         try {
             val g = raster.createGraphics()
             try {
-                if (FacilitySigns.designs.any { it.image == s.image }) {
+                if (s.image in FacilitySigns.icons) {
+                    FacilitySigns.icon(g, s.image, width, height, Color(color(s.color), true))
+                } else if (FacilitySigns.designs.any { it.image == s.image }) {
                     if (rotate) {
                         g.translate(0.0, height.toDouble())
                         g.rotate(-PI / 2)
                         FacilitySigns.draw(g, s.image, height, width)
                     } else FacilitySigns.draw(g, s.image, width, height)
                 } else if (s.image.isNotEmpty()) {
-                    val file = safeFile("images", s.image)
+                    val file = safeFile(root.resolve("images"), s.image)
                     require(Files.size(file) <= 8 * 1024 * 1024) { "이미지 최대 8 MiB" }
                     FileImageInputStream(file.toFile()).use { input ->
                         val readers = ImageIO.getImageReaders(input); require(readers.hasNext()) { "지원하지 않는 이미지" }
@@ -364,7 +410,7 @@ object SignBoardLibrary : WagyumonModule {
                     styledText(g, s, width, height)
                 } else {
                     require(s.text.length <= 256) { "문구는 최대 256자" }
-                    val file = safeFile("fonts", s.font)
+                    val file = fontFile(s.font)
                     require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
                     val base = Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
                     val lines = if (s.vertical && !s.text.contains('\n')) s.text.codePoints().toArray().map { String(Character.toChars(it)) } else s.text.split('\n')

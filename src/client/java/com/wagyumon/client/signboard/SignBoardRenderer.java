@@ -28,9 +28,14 @@ public final class SignBoardRenderer implements BlockEntityRenderer<SignBoardEnt
         // it lies wholly behind the camera, and draw only the side faces that face the camera.
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         var pos = entity.getBlockPos();
-        float yaw = entity.getBlockState().getValue(SignBoardBlock.FACING).toYRot();
+        var facing = entity.getBlockState().getValue(SignBoardBlock.FACING);
+        float yaw = facing.toYRot();
+        // Local +X is right when looking at the front, +Z points out of the sign.
+        float dx = facing.getStepZ() * entity.offsetX() + facing.getStepX() * entity.offsetZ();
+        float dz = -facing.getStepX() * entity.offsetX() + facing.getStepZ() * entity.offsetZ();
         Vector3f eye = new Vector3f((float) (camera.getPosition().x - (pos.getX() + 0.5)), (float) (camera.getPosition().y - pos.getY()),
                 (float) (camera.getPosition().z - (pos.getZ() + 0.5)));
+        eye.sub(dx, entity.offsetY(), dz);
         Vector3f look = camera.getLookVector();
         float radius = (float) Math.sqrt(w * w / 4 + h * h / 4) + front + 0.5f;
         float toCentreX = -eye.x(), toCentreY = h / 2 - eye.y(), toCentreZ = -eye.z();
@@ -39,7 +44,7 @@ public final class SignBoardRenderer implements BlockEntityRenderer<SignBoardEnt
         new Quaternionf().rotationY(yaw * ((float) Math.PI / 180f)).transform(eye);
         float ex = eye.x(), ey = eye.y(), ez = eye.z();
         pose.pushPose();
-        pose.translate(0.5, 0, 0.5);
+        pose.translate(0.5 + dx, entity.offsetY(), 0.5 + dz);
         pose.mulPose(Axis.YP.rotationDegrees(-yaw));
         int illumination = d.getEmissive() ? LightTexture.FULL_BRIGHT : light;
         // The block can override the design's backing board (on/off) and its colour.

@@ -70,6 +70,8 @@ IntelliJ 에서는 프로젝트를 Gradle 로 열면 Loom 이 실행 구성(Mine
 
 ## 글꼴
 
+[글꼴별 저작권과 라이선스](font/WAGYUMON-FONT-LICENSES.txt)는 배포 JAR 루트와 서버의 `config/wagyumon/fonts/`에 포함됩니다. `font/LICENSE`는 SUITE 원문입니다. K리그·경남FC·코레일 등 별도 조건이 있는 글꼴은 외부 배포 전에 수정·재배포 허가를 확인하세요.
+
 게임 기본 글꼴을 **Wagyumon Sans** 로 바꿉니다. `font/SUITE-Variable.ttf`(SUNN, SIL OFL 1.1)에서 고정 두께로 잘라낸 글꼴입니다.
 
 | 용도 | 파일 | 두께 (wght) |

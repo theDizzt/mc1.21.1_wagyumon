@@ -1,5 +1,7 @@
 package com.wagyumon.client.editor
 
+import com.wagyumon.feature.signboard.SignBoardData
+
 import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.components.Tooltip
 import com.wagyumon.client.network.WagyumonClientNetwork
@@ -136,8 +138,29 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
             if (field.refresh && value != field.value) send("") else rebuildWidgets()
         }
         when (field.type) {
+            "signOffset" -> {
+                val box = EditBox(font, x + 24, 0, cellW - 94, 18, Component.literal(field.label))
+                box.setMaxLength(16)
+                box.value = current
+                box.setFilter { it.matches(Regex("-?[0-9]*\\.?[0-9]*")) }
+                box.setResponder {
+                    values[field.key] = it
+                    undo.active = !waiting && changed()
+                }
+                fun step(direction: Int) {
+                    val value = box.value.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+                    val next = (value + "0.0625".toBigDecimal() * direction.toBigDecimal())
+                        .coerceIn((-1).toBigDecimal(), 1.toBigDecimal())
+                    box.value = next.stripTrailingZeros().toPlainString()
+                }
+                listed(Button.builder(Component.literal("−")) { step(-1) }.bounds(x, 0, 20, 18).build(), y)
+                listed(box, y)
+                listed(Button.builder(Component.literal("+")) { step(1) }.bounds(x + cellW - 66, 0, 20, 18).build(), y)
+                listed(Button.builder(Component.literal("초기화")) { box.value = "0" }
+                    .bounds(x + cellW - 42, 0, 42, 18).build(), y)
+            }
             "signLines" -> {
-                listed(Button.builder(Component.literal("줄별 편집 · 미리보기")) {
+                listed(Button.builder(Component.literal("줄·글자 편집 및 미리보기")) {
                     minecraft?.setScreen(SignLineScreen(this, form, values.toMap()) { words, styles ->
                         values["text"] = words
                         values[field.key] = styles
@@ -153,7 +176,15 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 val options = field.options.filter { it.size == 2 }
                 val index = options.indexOfFirst { it[0] == current }
                 val label = options.getOrNull(index)?.get(1) ?: current
-                if (options.size > 4) {
+                if (form.kind == "signboard" && field.key in setOf("font", "image", "design")) {
+                    listed(Button.builder(Component.literal("$label ▾")) {
+                        minecraft?.setScreen(SignPickerScreen(this, form, values.toMap(), field.key,
+                            field.label, options.map { Option(it[0], it[1]) }, current) { picked ->
+                            values[field.key] = picked
+                            if (field.refresh && picked != field.value) refreshPending = true
+                        })
+                    }.bounds(x, 0, cellW, 18).build(), y)
+                } else if (options.size > 4) {
                     // Long lists (sign designs, fonts) open the searchable picker.
                     listed(Button.builder(Component.literal("$label ▾")) {
                         minecraft?.setScreen(OptionPickerScreen(this, Component.literal(field.label),
@@ -187,7 +218,20 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 })
                 box.value = current
                 if (field.hint.isNotEmpty()) box.setHint(Component.literal("§7" + field.hint))
-                box.setResponder { values[field.key] = it; undo.active = !waiting && changed() }
+                box.setResponder { text ->
+                    if (field.key == "text" && "lineStyles" in values) {
+                        val before = values["text"].orEmpty().split("\\n")
+                        val after = text.split("\\n")
+                        val rows = SignBoardData.decode(values["lineStyles"].orEmpty())
+                        if (rows.any { it.charSizes.isNotEmpty() }) {
+                            values["lineStyles"] = SignBoardData.encode(rows.mapIndexed { i, row ->
+                                if (i in before.indices && i in after.indices) row.retext(before[i], after[i]) else row
+                            })
+                        }
+                    }
+                    values[field.key] = text
+                    undo.active = !waiting && changed()
+                }
                 if (field.type == "number") box.setFilter { it.isEmpty() || it.matches(Regex("-?[0-9]*\\.?[0-9]*")) }
                 listed(box, y)
             }
@@ -352,6 +396,7 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
         fun register() {
             WagyumonClientNetwork.receive(com.wagyumon.feature.signboard.SignPreview.TYPE) { packet, client ->
                 (client.screen as? SignLineScreen)?.accept(packet)
+                (client.screen as? SignPickerScreen)?.accept(packet)
             }
             WagyumonClientNetwork.receive(BlockFormPayload.TYPE) { payload, client ->
                 if (client.player == null) return@receive

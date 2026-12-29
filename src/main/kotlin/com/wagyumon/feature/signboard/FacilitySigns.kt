@@ -6,6 +6,44 @@ import java.awt.image.BufferedImage
 
 /** Fixed pixel grids keep the logos independent of server fonts and GUI scale. */
 internal object FacilitySigns {
+    val icons = listOf("아이콘_왼쪽", "아이콘_오른쪽", "아이콘_위쪽", "아이콘_아래쪽", "아이콘_안내", "아이콘_위치")
+
+    /** Draw in the final orientation so a direction arrow always points as labelled. */
+    fun icon(g: Graphics2D, image: String, width: Int, height: Int, ink: Color) {
+        val side = minOf(width, height).toDouble()
+        val pen = g.create() as Graphics2D
+        try {
+            pen.translate(width / 2.0, height / 2.0)
+            pen.scale(side / 64.0, side / 64.0)
+            pen.color = ink
+            when (image) {
+                "아이콘_안내" -> {
+                    pen.stroke = java.awt.BasicStroke(5f)
+                    pen.drawOval(-27, -27, 54, 54)
+                    pen.fillOval(-4, -17, 8, 8)
+                    pen.fillRoundRect(-4, -5, 8, 22, 6, 6)
+                }
+                "아이콘_위치" -> {
+                    val pin = java.awt.geom.Area(java.awt.geom.Ellipse2D.Double(-21.0, -29.0, 42.0, 42.0))
+                    pin.add(java.awt.geom.Area(java.awt.Polygon(intArrayOf(-17, 0, 17), intArrayOf(4, 30, 4), 3)))
+                    pin.subtract(java.awt.geom.Area(java.awt.geom.Ellipse2D.Double(-9.0, -17.0, 18.0, 18.0)))
+                    pen.fill(pin)
+                }
+                else -> {
+                    pen.rotate(when (image) {
+                        "아이콘_왼쪽" -> Math.PI
+                        "아이콘_위쪽" -> -Math.PI / 2
+                        "아이콘_아래쪽" -> Math.PI / 2
+                        else -> 0.0
+                    })
+                    pen.stroke = java.awt.BasicStroke(9f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND)
+                    pen.drawLine(-24, 0, 23, 0)
+                    pen.drawPolyline(intArrayOf(5, 25, 5), intArrayOf(-20, 0, 20), 3)
+                }
+            }
+        } finally { pen.dispose() }
+    }
+
     private fun preset(name: String, w: Float, h: Float) = SignBoardLibrary.Spec(
         id = name, text = "", image = "내장_$name", width = w, height = h,
         board = false, emissive = true, vertical = false

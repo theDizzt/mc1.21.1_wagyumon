@@ -97,6 +97,7 @@ tasks.test {
 }
 
 tasks.processResources {
+    from("font/WAGYUMON-FONT-LICENSES.txt")
     from("font") {
         include("GochangPansori.ttf", "부산단디명조B.ttf")
         into("data/wagyumon/sign_fonts")
@@ -178,6 +179,19 @@ fun stripSqliteNatives(jar: File) {
     logger.lifecycle("sqlite-jdbc natives: kept ${sqliteNatives.joinToString()} (-${stripped / 1024} KB)")
 }
 
+// Keep full resources on the development/test classpath. Only the server needs
+// these sign fonts. Rocket is the default and NeoDunggeunmo also draws gates.
+val serverSignFonts = mapOf(
+    "gochang_pansori.ttf" to "GochangPansori.ttf",
+    "busan_dandi_myeongjo_b.ttf" to "부산단디명조B.ttf",
+    "edge.ttf" to "HakgyoansimEdgeTTF.ttf",
+    "kodia.ttf" to "kodia.ttf",
+    "suite.ttf" to "SUITE-Variable.ttf",
+)
+tasks.jar {
+    exclude(serverSignFonts.keys.map { "data/wagyumon/sign_fonts/$it" })
+}
+
 tasks.remapJar {
     archiveFileName.set(releaseJarName)
     doLast { stripSqliteNatives(archiveFile.get().asFile) }
@@ -200,6 +214,10 @@ tasks.register<Copy>("exportJar") {
     description = "빌드 후 설치용 모드 jar 를 dist 로 복사한다."
     dependsOn("build")
     from(tasks.remapJar.flatMap { it.archiveFile })
+    from("font") {
+        include(serverSignFonts.values + listOf("LICENSE", "WAGYUMON-FONT-LICENSES.txt"))
+        into("config/wagyumon/fonts")
+    }
     into(layout.projectDirectory.dir("dist"))
     doLast {
         commitRelease()

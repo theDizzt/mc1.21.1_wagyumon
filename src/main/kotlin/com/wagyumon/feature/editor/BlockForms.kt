@@ -169,7 +169,7 @@ object BlockForms {
                 val ids = SignBoardLibrary.designIds().ifEmpty { listOf(entity.design()) }
                 val designs = (if (entity.design() in ids) ids else listOf(entity.design()) + ids).map { listOf(it, it) }
                 val spec = entity.localSpec() ?: SignBoardLibrary.spec(entity.design()) ?: SignBoardLibrary.Spec(id = entity.design())
-                fun n(v: Float) = if (v % 1f == 0f) v.toInt().toString() else v.toString()
+                fun n(v: Float) = v.toBigDecimal().stripTrailingZeros().toPlainString()
                 fun files(list: List<String>, current: String, none: String? = null) =
                     (listOfNotNull(none?.let { listOf("", it) }) +
                         (if (current.isEmpty() || current in list) list else listOf(current) + list).map { listOf(it, it) })
@@ -184,12 +184,16 @@ object BlockForms {
                         listOf("design", "디자인 설정 따름"), listOf("on", "켜기"), listOf("off", "끄기"))),
                     FormField("blockBoardColor", "배경판 색 (이 간판만, 비우면 디자인 색)", "text",
                         if (entity.boardColor() < 0) "" else String.format("#%06X", entity.boardColor()), hint = "#RRGGBB", maxLength = 7),
+                    FormField("", "위치 조정 · 정면 기준 ±1블록 (한 칸 1/16)", "header", ""),
+                    FormField("offsetX", "좌우 (− 왼쪽 / + 오른쪽)", "signOffset", n(entity.offsetX())),
+                    FormField("offsetY", "높이 (− 아래 / + 위)", "signOffset", n(entity.offsetY())),
+                    FormField("offsetZ", "깊이 (− 뒤로 / + 앞으로)", "signOffset", n(entity.offsetZ())),
                     FormField("", "문구와 서식 · 이 간판에만 적용", "header", ""),
                     FormField("id", "디자인 ID (변경하면 문구 없이 새 서식 등록)", "text", spec.id, hint = "영문/한글/숫자/_/-", maxLength = 64),
                     FormField("text", "문구 (줄바꿈은 \\n)", "text", spec.text.replace("\n", "\\n"), hint = "예: 와규\\n마트", maxLength = 600),
                     FormField("font", "폰트", "choice", spec.font, files(SignBoardLibrary.fonts(), spec.font)),
                     FormField("color", "글자 색", "text", spec.color, hint = "#RRGGBB", maxLength = 7),
-                    FormField("lineStyles", "줄별 서식 · 미리보기", "signLines", SignBoardData.encode(spec.lineStyles)),
+                    FormField("lineStyles", "줄·글자별 서식", "signLines", SignBoardData.encode(spec.lineStyles)),
                     FormField("vertical", "세로쓰기 (줄바꿈 없는 문구)", "toggle", spec.vertical.toString()),
                     FormField("emissive", "발광 (어두운 곳에서도 밝게)", "toggle", spec.emissive.toString()),
                     FormField("", "크기", "header", ""),
@@ -199,7 +203,7 @@ object BlockForms {
                     FormField("", "배경 · 이미지", "header", ""),
                     FormField("board", "배경판", "toggle", spec.board.toString()),
                     FormField("boardColor", "배경판 색", "text", spec.boardColor, hint = "#RRGGBB", maxLength = 7),
-                    FormField("image", "이미지 (고르면 문구 대신 표시)", "choice", spec.image, files(SignBoardLibrary.images(), spec.image, "없음 (문구 사용)")),
+                    FormField("image", "그림·아이콘 (문구 대신 표시)", "choice", spec.image, files(SignBoardLibrary.images(), spec.image, "없음 (문구 사용)")),
                     FormField("keyColor", "투명하게 뺄 색 (비우면 없음)", "text", spec.keyColor, hint = "#RRGGBB", maxLength = 7),
                 ))
             }
@@ -460,6 +464,11 @@ object BlockForms {
                 } ?: entity.boardColor()
                 val mount = v["mount"]
                 if (mount != null && mount !in listOf("wall", "center")) throw Invalid("설치 위치를 고르세요.")
+                fun offset(key: String, current: Float) =
+                    if (key in v) number(key, "간판 위치", -1f, 1f) else current
+                val dx = offset("offsetX", entity.offsetX())
+                val dy = offset("offsetY", entity.offsetY())
+                val dz = offset("offsetZ", entity.offsetZ())
                 val switching = design != entity.design()
                 val spec = if (switching) {
                     val template = SignBoardLibrary.spec(design) ?: throw Invalid("디자인을 불러올 수 없습니다.")
@@ -499,7 +508,7 @@ object BlockForms {
                             return@execute
                         }
                         if (mount != null) level.setBlockAndUpdate(pos, entity.blockState.setValue(SignBoardBlock.WALL, mount == "wall"))
-                        entity.setLocal(spec, orientation, blockBoard, blockBoardColor)
+                        entity.setLocal(spec, orientation, blockBoard, blockBoardColor, dx, dy, dz)
                         reply(player, pos, if (publish) "새 서식 ${spec.id} 저장 완료. 문구는 이 간판에만 적용됩니다."
                             else "이 간판에만 저장했습니다.", true, null)
                     }

@@ -95,7 +95,7 @@ try {
         if ((Test-Path -LiteralPath $destination) -and $destination -notin @($old.FullName)) {
             throw "Destination exists but is not a recognized Wagyumon JAR: $destination"
         }
-        $plans += [pscustomobject]@{ Target=$target; Old=$old; Destination=$destination }
+        $plans += [pscustomobject]@{ Target=$target; Old=$old; Destination=$destination; Server=($path -eq $config.serverMods) }
     }
     # Check every destination for locked JARs before touching any of them, so the server and
     # client never end up on different versions because only one of them could be replaced.
@@ -114,6 +114,31 @@ try {
     foreach ($plan in $plans) {
         Write-Host "Install $name -> $($plan.Target) (replace $($plan.Old.Count) Wagyumon JARs)"
         if ($WhatIf) { continue }
+        # Sign textures are generated on the server. Keep operator-supplied fonts intact.
+        $fontSource = Join-Path $dist 'config\wagyumon\fonts'
+        if ($plan.Server -and [string]::IsNullOrWhiteSpace($JarPath) -and (Test-Path -LiteralPath $fontSource)) {
+            Assert-RegularPath (Get-Item -LiteralPath $fontSource)
+            $fontTarget = Split-Path -Parent $plan.Target
+            foreach ($part in @('config', 'wagyumon', 'fonts')) {
+                $fontTarget = Join-Path $fontTarget $part
+                if (!(Test-Path -LiteralPath $fontTarget)) { [IO.Directory]::CreateDirectory($fontTarget) | Out-Null }
+                Assert-RegularPath (Get-Item -LiteralPath $fontTarget)
+            }
+            foreach ($font in Get-ChildItem -LiteralPath $fontSource -File) {
+                if ($font.Extension -notin '.ttf', '.otf' -and $font.Name -notin 'LICENSE', 'WAGYUMON-FONT-LICENSES.txt') { continue }
+                Assert-RegularPath $font
+                $dest = Join-Path $fontTarget $font.Name
+                if ($font.Name -eq 'WAGYUMON-FONT-LICENSES.txt') {
+                    if (Test-Path -LiteralPath $dest) { Assert-RegularPath (Get-Item -LiteralPath $dest) }
+                    [IO.File]::Copy($font.FullName, $dest, $true)
+                    continue
+                }
+                $legacy = Join-Path (Split-Path -Parent $fontTarget) ('signboards\fonts\' + $font.Name)
+                if (!(Test-Path -LiteralPath $dest) -and !(Test-Path -LiteralPath $legacy)) {
+                    [IO.File]::Copy($font.FullName, $dest, $false)
+                }
+            }
+        }
         $token = [Guid]::NewGuid().ToString('N')
         $stage = Join-Path $plan.Target ".wagyumon-$token.tmp"
         $backupRoot = Join-Path $plan.Target '.wagyumon-backups'

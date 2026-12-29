@@ -33,6 +33,7 @@
     "BattleOverlayLayoutMixin",
     "ClientLevelMarkerMixin",
     "EditBoxImeMixin",
+    "SignSelectionAccessor",
     "FogRendererWeatherMixin",
     "FontPixelSnapMixin",
     "FontTextureMixin",

@@ -5,6 +5,18 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class SignBoardDataTest {
+    @Test fun individualSizesFollowCodePointsAndSurviveSaving() {
+        val row = SignLineStyle(size = 120).resizeRange(1..2, 175)
+        assertEquals(listOf(100, 175, 175), row.charSizes)
+        val shifted = row.retext("가🌸나", "앞가🌸나")
+        assertEquals(listOf(100, 100, 175, 175), shifted.charSizes)
+        assertEquals(row, shifted.retext("앞가🌸나", "가🌸나"))
+        assertEquals(listOf(row), SignBoardData.decode(SignBoardData.encode(listOf(row))))
+        assertEquals(SignLineStyle(size = 120), row.resizeRange(1..2, 100))
+        assertTrue(SignBoardData.decode("""[{"size":120}]""").single().charSizes.isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { row.resizeRange(0..0, 301).validate() }
+    }
+
     @Test fun lineStylesKeepRowPositionsAndDoNotStoreWords() {
         val original = SignBoardLibrary.Spec(text = "\n꽃집")
         val rows = listOf(SignLineStyle(), SignLineStyle(size = 150, color = "#FFFF00", bold = true))

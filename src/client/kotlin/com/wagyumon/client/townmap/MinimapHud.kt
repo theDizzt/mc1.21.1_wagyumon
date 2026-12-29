@@ -292,9 +292,10 @@ internal object MinimapHud {
         val width = mc.font.width(label)
         val scale = minOf(.76f, (minOf(r, 27) - 5f) / width)
         val half = ceil(width * scale / 2).toInt() + 3
-        DexDraw.roundRect(g, -half, r - 1, half * 2, 10, track, 5f)
-        DexDraw.roundRect(g, 1 - half, r, half * 2 - 2, 8, -1, 4f)
-        DexDraw.scaled(g, mc.font, label, -width * scale / 2, r + 4f - 4f * scale, scale, levelColor)
+        val badgeTop = r + 1
+        DexDraw.roundRect(g, -half, badgeTop, half * 2, 10, track, 5f)
+        DexDraw.roundRect(g, 1 - half, badgeTop + 1, half * 2 - 2, 8, -1, 4f)
+        DexDraw.scaled(g, mc.font, label, -width * scale / 2, badgeTop + 5f - 4f * scale, scale, levelColor)
     }
 
     private fun draw(g: GuiGraphics, mc: Minecraft, partial: Float) {
@@ -356,15 +357,15 @@ internal object MinimapHud {
         drawMarkers(g, player, p, partial, r, c, s)
         CompassArt.needle(g, 6f, 4.5f, ink, ink, 4.5f)
         CompassArt.needle(g, 4.6f, 3.2f, -1, -1, 3f)
-        pose.popPose()
-        // Ease N inward along its bearing as it passes the bottom badges.
-        val northRadius = r + 1f - 9f * (-c).coerceAtLeast(0f)
-        val nx = x + (s * northRadius).roundToInt()
-        val ny = y - (c * northRadius).roundToInt()
-        DexDraw.disc(g, nx, ny, 5, -1)
-        DexDraw.disc(g, nx, ny, 4, 0xFFE34454.toInt())
+        // Keep the outer edge tangent to the map without rounding the center to GUI pixels.
+        val markerRadius = 5
+        val northRadius = r - markerRadius
+        pose.translate(s * northRadius, -c * northRadius, 0f)
         pose.pushPose()
-        pose.translate(nx + .5f, ny + .5f, 0f)
+        pose.translate(-.5f, -.5f, 0f)
+        DexDraw.disc(g, 0, 0, markerRadius, -1)
+        DexDraw.disc(g, 0, 0, markerRadius - 1, 0xFFE34454.toInt())
+        pose.popPose()
         pose.scale(.78f, .78f, 1f)
         pose.translate(-mc.font.width("N") * .5f, -4f, 0f)
         g.drawString(mc.font, "N", 0, 0, -1, false)

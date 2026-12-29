@@ -14,7 +14,7 @@ import net.minecraft.network.chat.Component
  * @param preferred 추천 목록(이 종의 특성, 배울 수 있는 기술 등). 있으면 ★ 를 붙여 위에 보여 주고,
  *                  [추천만] 버튼으로 추천만 볼 수 있다.
  */
-class OptionPickerScreen(
+open class OptionPickerScreen(
     private val parent: Screen,
     title: Component,
     private val all: List<Option>,
@@ -30,9 +30,11 @@ class OptionPickerScreen(
     private lateinit var search: EditBox
     private lateinit var list: OptionList
     private var preferredOnly = preferred.isNotEmpty()
+    protected open val previewHeight: Int get() = 0
+    protected val selectedOption: Option? get() = list.selected?.option
 
     override fun init() {
-        val listTop = 52
+        val listTop = 52 + previewHeight
         search = EditBox(font, width / 2 - 150, 26, 300, 18, Component.literal("검색"))
         search.setHint(Component.literal("이름 또는 ID 로 검색"))
         search.setTextColor(LightTheme.TEXT)

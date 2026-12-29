@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.systems.RenderSystem
 import com.wagyumon.Wagyumon
 import com.wagyumon.client.network.WagyumonClientNetwork
+import com.wagyumon.client.mixin.SignSelectionAccessor
 import com.wagyumon.client.pokedex.DexButton
 import com.wagyumon.client.pokedex.DexDraw
 import com.wagyumon.feature.editor.BlockForm
@@ -43,6 +44,20 @@ internal class SignLineScreen(
     private var status = ""
     private var sizeText = ""
     private var colorText = ""
+    private lateinit var words: EditBox
+    private var percent = "150"
+
+    private fun selection(): IntRange {
+        val text = words.value
+        if (text.isEmpty()) return IntRange.EMPTY
+        val cursor = words.cursorPosition
+        val anchor = (words as SignSelectionAccessor).wagyumonSelectionAnchor()
+        val start = text.codePointCount(0, minOf(cursor, anchor))
+        val end = text.codePointCount(0, maxOf(cursor, anchor))
+        if (start < end) return start until end
+        val one = start.coerceAtMost(text.codePointCount(0, text.length) - 1)
+        return one..one
+    }
 
     init {
         while (rows.size < lines.size) rows.add(SignLineStyle())
@@ -120,9 +135,34 @@ internal class SignLineScreen(
             rows.removeAt(index)
             changeRow(index.coerceAtMost(lines.lastIndex))
         }.active = lines.size > 1
-        input(0, 30, c, "이 줄의 문구", lines[index], 256) { lines[index] = it }
+        words = addRenderableWidget(EditBox(font, x, top + 30, c, 18, Component.literal("이 줄의 문구")).apply {
+            setMaxLength(256)
+            value = lines[index]
+            setHint(Component.literal("이 줄의 문구"))
+            setResponder { text ->
+                edit(style.retext(lines[index], text))
+                lines[index] = text
+            }
+        })
+        val panelX = left + 6 - x
+        val panelWidth = x - left - 20
+        input(panelX, 178, 34, "100", percent, 3) { percent = it }
+        button(panelX + 37, 178, panelWidth - 37, "크기 적용", true) {
+            val range = selection()
+            val amount = percent.toIntOrNull()
+            when {
+                range.isEmpty() -> status = "먼저 문구를 입력하세요."
+                amount == null || amount !in 25..300 -> status = "크기는 25~300%입니다."
+                else -> edit(style.resizeRange(range, amount))
+            }
+        }
+        button(panelX, 201, panelWidth, "선택 글자 초기화") {
+            val range = selection()
+            if (!range.isEmpty()) edit(style.resizeRange(range, 100))
+        }
         button(0, 53, c, style.font.ifEmpty { "기본 폰트 · " + values["font"] }) {
-            minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("줄 폰트"), fonts, style.font) {
+            val sample = values + ("text" to lines[index])
+            minecraft!!.setScreen(SignPickerScreen(this, form, sample, "font", "줄 폰트", fonts, style.font) {
                 edit(style.copy(font = it))
             })
         }
@@ -146,7 +186,10 @@ internal class SignLineScreen(
         button(2 * third, 145, third - 3, "밑줄", style.underline) { edit(style.copy(underline = !style.underline)); rebuildWidgets() }
         button(0, 168, c / 2 - 2, "이 줄 초기화") { edit(SignLineStyle()); changeRow(index) }
         button(c / 2 + 2, 168, c / 2 - 2, "전체 줄에 적용") {
-            if (validateRow()) { lines.indices.forEach { rows[it] = style }; rebuildWidgets() }
+            if (validateRow()) {
+                lines.indices.forEach { rows[it] = style.copy(charSizes = rows[it].charSizes) }
+                rebuildWidgets()
+            }
         }
         button(0, 203, c / 2 - 2, "취소") { onClose() }
         button(c / 2 + 2, 203, c / 2 - 2, "적용", true) {
@@ -199,18 +242,28 @@ internal class SignLineScreen(
         g.fill(left, top, left + pane, top + 228, ink)
         g.drawString(font, DexDraw.bold("간판 미리보기"), left + 7, top + 12, -1, false)
         g.drawString(font, "${index + 1} / ${lines.size}", x + 24, top + 12, ink, false)
-        g.drawString(font, "크기 (%)", x, top + 81, ink, false)
+        g.drawString(font, "줄 크기 (%)", x, top + 81, ink, false)
         g.drawString(font, "글자 색", x, top + 104, ink, false)
         val rgb = colorText.ifBlank { values["color"].orEmpty() }.removePrefix("#").toIntOrNull(16)
         if (rgb != null) g.fill(x + controls - 15, top + 101, x + controls, top + 115, rgb or 0xFF000000.toInt())
         g.drawString(font, font.plainSubstrByWidth(status, controls), x, top + 190, ink, false)
-        g.drawString(font, "적용 후 저장", left + 7, top + 208, -1, false)
+        val range = selection()
+        val sizes = range.map { style.charSize(it) }.distinct()
+        val target = when {
+            range.isEmpty() -> "글자 크기 (%)"
+            else -> {
+                val part = if (range.first == range.last) "${range.first + 1}번째" else "${range.first + 1}~${range.last + 1}번째"
+                "$part · " + (sizes.singleOrNull()?.let { "$it%" } ?: "혼합")
+            }
+        }
+        g.drawString(font, "Shift + ← → 글자 선택", left + 6, top + 149, 0xFFC2DAFF.toInt(), false)
+        g.drawString(font, target, left + 6, top + 164, -1, false)
         val d = design ?: return
-        val scale = minOf((pane - 12) / d.width, 168f / d.height)
+        val scale = minOf((pane - 12) / d.width, 112f / d.height)
         val pw = (scale * d.width).roundToInt().coerceAtLeast(1)
         val ph = (scale * d.height).roundToInt().coerceAtLeast(1)
         val px = left + (pane - pw) / 2
-        val py = top + (228 - ph) / 2
+        val py = top + 28 + (112 - ph) / 2
         g.fill(px, py, px + pw, py + ph, if (d.board) d.boardColor else 0xFF64758B.toInt())
         g.renderOutline(px - 1, py - 1, pw + 2, ph + 2, 0xFF94ABC4.toInt())
         RenderSystem.enableBlend()

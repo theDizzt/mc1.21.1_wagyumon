@@ -8,8 +8,36 @@ data class SignLineStyle(
     val size: Int = 100, val font: String = "", val color: String = "",
     val align: String = "center", val bold: Boolean = false, val italic: Boolean = false,
     val underline: Boolean = false,
+    val charSizes: List<Int> = emptyList(),
 ) {
+    fun charSize(index: Int) = charSizes.getOrNull(index) ?: 100
+
+    fun resizeRange(range: IntRange, percent: Int): SignLineStyle {
+        val sizes = List(maxOf(charSizes.size, range.last + 1)) { if (it in range) percent else charSize(it) }
+        return copy(charSizes = sizes.dropLastWhile { it == 100 })
+    }
+
+    // Keep unchanged text on both sides of an insertion/deletion attached to its sizes.
+    fun retext(before: String, after: String): SignLineStyle {
+        if (charSizes.isEmpty() || before == after) return this
+        val a = before.codePoints().toArray()
+        val b = after.codePoints().toArray()
+        val common = minOf(a.size, b.size)
+        var start = 0
+        while (start < common && a[start] == b[start]) start++
+        var tail = 0
+        while (tail < common - start && a[a.lastIndex - tail] == b[b.lastIndex - tail]) tail++
+        return copy(charSizes = List(b.size) {
+            when {
+                it >= b.size - tail -> charSize(it + a.size - b.size)
+                it < a.size - tail -> charSize(it)
+                else -> 100
+            }
+        }.dropLastWhile { it == 100 })
+    }
+
     fun validate() {
+        require(charSizes.size <= 256 && charSizes.all { it in 25..300 }) { "글자별 크기는 25~300%입니다." }
         require(size in 25..300) { "글자 크기는 25~300%입니다." }
         require(align in listOf("left", "center", "right")) { "줄 정렬을 확인하세요." }
         require(color.isEmpty() || color.matches(Regex("#[a-fA-F0-9]{6}"))) { "색상은 #RRGGBB 형식입니다." }
