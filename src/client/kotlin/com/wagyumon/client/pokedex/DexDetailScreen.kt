@@ -1,6 +1,7 @@
 package com.wagyumon.client.pokedex
 
 import com.cobblemon.mod.common.api.moves.MoveTemplate
+import com.wagyumon.feature.tm.machineMoves
 import com.cobblemon.mod.common.api.pokedex.PokedexEntryProgress
 import com.cobblemon.mod.common.api.pokedex.entry.PokedexForm
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
@@ -547,10 +548,10 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
 
     // --- 기술
     /** 기술 이름(id) → 기술머신 번호 (서버가 보낸 목록, 없으면 기본 목록). 같은 기술이 여러 장이면 가장 작은 번호. */
-    private val tmNumbers: Map<String, Int> by lazy {
+    private val tmNumbers: Map<String, List<Int>> by lazy {
         val list = com.wagyumon.feature.tm.TechnicalMachines.clientEntries
             ?: com.wagyumon.feature.tm.TmCatalog.entries.ifEmpty { com.wagyumon.feature.tm.TmCatalog.defaults }
-        list.groupBy { it.move.lowercase() }.mapValues { (_, defs) -> defs.minOf { it.number } }
+        list.groupBy({ it.move.lowercase() }, { it.number })
     }
 
     private data class MoveSection(val title: String, val rows: List<Pair<String, MoveTemplate>>, val marks: IntArray)
@@ -571,7 +572,14 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         }
         section("레벨업", learnset.levelUpMoves.entries.sortedBy { it.key }.flatMap { (lv, ms) -> ms.map { (if (lv <= 0) "기본" else "Lv.$lv") to it } })
         section("진화 시", learnset.evolutionMoves.map { "진화" to it })
-        section("기술머신", learnset.tmMoves.map { (tmNumbers[it.name.lowercase()]) to it }
+        section("기술머신", learnset.machineMoves().toList().flatMap { move ->
+            val numbers = tmNumbers[move.name.lowercase()]
+            when {
+                numbers != null -> numbers.map { it to move }
+                move in learnset.tmMoves -> listOf(null to move)
+                else -> emptyList()
+            }
+        }
             .sortedWith(compareBy({ it.first ?: Int.MAX_VALUE }, { it.second.displayName.string }))
             .map { (n, m) -> (n?.let { "TM" + it.toString().padStart(3, '0') } ?: "TM —") to m })
         section("알 기술", learnset.eggMoves.sortedBy { it.displayName.string }.map { "" to it })

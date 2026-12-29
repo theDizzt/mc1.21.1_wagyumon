@@ -6,6 +6,7 @@
   "client": [
     "AdvancementKeyMixin",
     "SurvivalHudMixin",
+    "PlayerEffectParticlesMixin",
     "PartyOverlayLayoutMixin",
     "PlayerCardWheelMixin",
     "TrainerModelRenderMixin",

@@ -8,6 +8,7 @@ import com.cobblemon.mod.common.pokemon.Pokemon
 import com.wagyumon.client.mixin.SelectionListInvoker
 import com.wagyumon.feature.tm.TechnicalMachines
 import com.wagyumon.feature.tm.TmDefinition
+import com.wagyumon.feature.tm.machineMoves
 import com.wagyumon.feature.tm.TmRequest
 import com.wagyumon.feature.tm.TmView
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -85,7 +86,7 @@ object TmSummary {
         val pokemon = a.pokemon
         val known = (pokemon.moveSet.getMoves().map { it.name } + pokemon.relearnableMoves.map { it.name } +
             pokemon.benchedMoves.map { it.moveTemplate.name }).toSet()
-        val learnable = pokemon.form.moves.tmLearnableMoves().map { it.name }.toSet()
+        val learnable = pokemon.form.moves.machineMoves().map { it.name }.toSet()
         for (d in (TechnicalMachines.clientEntries ?: return).sortedBy { it.number }) {
             if (owned(d.number) <= 0 || d.move in known || d.move !in learnable) continue
             val template = Moves.getByName(d.move) ?: continue

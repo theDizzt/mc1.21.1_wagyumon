@@ -55,7 +55,7 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
             if (partyMode) view.party.find { it.uuid == p.uuid.toString() }?.reason ?: "파티 정보 확인 필요"
             else when {
                 p.moveSet.getMoves().any { it.name == move } || p.allAccessibleMoves.any { it.name == move } -> "이미 배웠거나 기억 가능한 기술"
-                p.form.moves.tmLearnableMoves().none { it.name == move } -> "배울 수 없음"
+                p.form.moves.machineMoves().none { it.name == move } -> "배울 수 없음"
                 else -> ""
             }
         }

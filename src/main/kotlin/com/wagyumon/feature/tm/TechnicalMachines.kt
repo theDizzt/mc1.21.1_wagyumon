@@ -148,7 +148,7 @@ object TechnicalMachines {
         BattleRegistry.getBattleByParticipatingPlayer(player) != null -> "배틀 중"
         Moves.getByName(d.move) == null -> "현재 버전에서 지원하지 않는 기술"
         p.moveSet.getMoves().any { it.name == d.move } || p.allAccessibleMoves.any { it.name == d.move } -> "이미 배웠거나 기억 가능한 기술"
-        p.form.moves.tmLearnableMoves().none { it.name == d.move } -> "이 기술머신을 배울 수 없음"
+        p.form.moves.machineMoves().none { it.name == d.move } -> "이 기술머신을 배울 수 없음"
         else -> ""
     }
     private fun openUse(player: ServerPlayer, hand: InteractionHand) {
