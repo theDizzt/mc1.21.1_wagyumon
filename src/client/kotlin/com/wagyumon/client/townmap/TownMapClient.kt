@@ -42,6 +42,9 @@ object TownMapClient {
             }
         }
         WagyumonClientNetwork.receive(TownMapChunk.TYPE, ::receive)
+        WagyumonClientNetwork.receive(RailwayUpdate.TYPE) { update, client ->
+            (client.screen as? TownMapScreen)?.updateRailways(update)
+        }
         ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
             texture?.let(client.textureManager::release)
             texture = null; cachedHash = ""; info = null; data = byteArrayOf(); offset = 0; error = false

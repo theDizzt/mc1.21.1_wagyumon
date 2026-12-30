@@ -50,6 +50,25 @@ data class RailLine(val name: String, val prefix: String, val color: String,
     fun orderedStops(): List<String> = numbers.entries.sortedBy { it.value }.map { it.key }
 }
 
+/** Update only the overlay, without opening a map or replacing its image transfer. */
+data class RailwayUpdate(val stations: List<RailStation>, val lines: List<RailLine>) : CustomPacketPayload {
+    override fun type() = TYPE
+    companion object {
+        val TYPE = WagyumonNetwork.type<RailwayUpdate>("town_map_railways")
+        private val gson = GsonBuilder().create()
+        val CODEC = object : StreamCodec<RegistryFriendlyByteBuf, RailwayUpdate> {
+            override fun decode(buf: RegistryFriendlyByteBuf): RailwayUpdate {
+                val update = gson.fromJson(buf.readUtf(262144), RailwayUpdate::class.java)
+                TownMapConfig(railStations = update.stations, railLines = update.lines).validate()
+                return update
+            }
+            override fun encode(buf: RegistryFriendlyByteBuf, value: RailwayUpdate) {
+                buf.writeUtf(gson.toJson(value), 262144)
+            }
+        }
+    }
+}
+
 data class TownMapConfig(
     val title: String = "타운맵", val dimension: String = "minecraft:overworld",
     val minX: Double = -2048.0, val maxX: Double = 2048.0,

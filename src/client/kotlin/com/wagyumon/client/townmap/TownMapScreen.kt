@@ -20,6 +20,7 @@ import com.wagyumon.feature.townmap.TownFlyRequest
 import com.wagyumon.feature.townmap.TownFlyResult
 import com.wagyumon.feature.townmap.TownMapEditRequest
 import com.wagyumon.feature.townmap.TownMapPayload
+import com.wagyumon.feature.townmap.RailwayUpdate
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.ConfirmScreen
@@ -55,7 +56,14 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         }
     /** 줌 배율과 지도에서 보이는 영역의 왼쪽 위 (픽셀). */
     private var zoom = 1f
-    private val railways = TownRailways(data.config)
+    private var railways = TownRailways(data.config)
+    private var hasRailways = data.config.railLines.isNotEmpty()
+
+    internal fun updateRailways(update: RailwayUpdate) {
+        railways = TownRailways(data.config.copy(railStations = update.stations, railLines = update.lines))
+        hasRailways = update.lines.isNotEmpty()
+        rebuildWidgets()
+    }
     private var panX = 0f; private var panY = 0f
     private var dragging = false
     private var zoomButtons: List<DexButton> = emptyList()
@@ -94,7 +102,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val options = buildList {
             if (TownNavigation.target != null) add(Option("stop", "안내 해제"))
             add(Option("icons", if (TownNavigation.showFacilities) "시설 아이콘 숨기기" else "시설 아이콘 표시"))
-            if (data.config.railLines.isNotEmpty())
+            if (hasRailways)
                 add(Option("rail", if (TownNavigation.showRailways) "철도 노선 숨기기" else "철도 노선 표시"))
             destinations.forEachIndexed { i, dest -> add(Option(i.toString(), dest.label())) }
         }
@@ -210,7 +218,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 if (turningOn && !weather.enabled) flightMessage = "날씨를 불러올 수 없습니다."
                 rebuildWidgets()
             }).setTooltip(Tooltip.create(Component.literal("실시간 날씨 표시 / 숨기기")))
-            if (data.config.railLines.isNotEmpty()) {
+            if (hasRailways) {
                 addRenderableWidget(DexButton(58, compassY + 28, 44, 15, "노선도", { accent },
                     filled = TownNavigation.showRailways) {
                     TownNavigation.showRailways = !TownNavigation.showRailways
@@ -963,9 +971,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             val x = markerX(place); val y = markerY(place)
             if (!onMap(x, y)) return@forEachIndexed
             val wild = WILD_NUMBER.containsMatchIn(place.name)
-            val scale = if (wild) maxOf(.8f, routeScale) else routeScale
-            val w = (font.width(DexDraw.bold(number)) * scale).roundToInt() + (if (wild) 7 else 4)
-            val rh = if (wild) (w * 1.22f).roundToInt() else (font.lineHeight * scale).roundToInt() + 2
+            val badgeScale = if (wild) .8f else 1f
+            val scale = if (wild) maxOf(.8f, routeScale) * badgeScale else routeScale
+            val padding = if (wild) 7f * badgeScale else 4f
+            val w = (font.width(DexDraw.bold(number)) * scale + padding).roundToInt()
+            val rh = if (wild) w else (font.lineHeight * scale).roundToInt() + 2
             val route = MapLabel(index, number, (x - w / 2).coerceIn(left, maxOf(left, left + mapWidth - w)),
                 (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, scale, route = true)
             if (wild) {
@@ -1067,7 +1077,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun overMap(mx: Double, my: Double): Boolean {
         if (!editing && mx >= 11 && mx < 63 && my >= compassY + 62 && my < compassY + 77) return false
-        if (!editing && data.config.railLines.isNotEmpty() && mx >= 58 && mx < 102 &&
+        if (!editing && hasRailways && mx >= 58 && mx < 102 &&
             my >= compassY + 28 && my < compassY + 43) return false
         if (overCompass(mx, my)) return false
         if (!editing && mx >= 11 && mx < 72 && my >= compassY + 28 && my < compassY + (if (showWeather) 58 else 43)) return false

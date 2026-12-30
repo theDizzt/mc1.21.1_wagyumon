@@ -7,6 +7,8 @@ import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.Messages
 import com.wagyumon.core.config.ConfigManager
 import com.wagyumon.core.module.ModuleManager
+import com.wagyumon.feature.region.RegionModule
+import com.wagyumon.feature.townmap.TownMapModule
 import com.wagyumon.feature.editor.PokemonEditor
 import com.wagyumon.feature.species.SpeciesEditor
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
@@ -52,7 +54,16 @@ object WagyumonCommands {
                 1
             })
             .then(Commands.literal("reload").requires(Permissions::isAdmin).executes { ctx ->
+                val previousRevision = RegionModule.revision
                 Wagyumon.reload()
+                if (ModuleManager.isEnabled(RegionModule) && ModuleManager.isEnabled(TownMapModule)) {
+                    val status = TownMapModule.railwayReloadStatus(previousRevision)
+                    if (status == null) {
+                        Messages.error(ctx.source, "노선도 갱신 실패 · region.json과 서버 로그를 확인하세요.")
+                        return@executes 0
+                    }
+                    Messages.success(ctx.source, status)
+                }
                 Messages.success(ctx.source, "설정을 다시 불러왔습니다. (포켓몬 성비 재적용 포함)")
                 1
             })

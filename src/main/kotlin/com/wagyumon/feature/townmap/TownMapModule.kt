@@ -50,6 +50,10 @@ object TownMapModule : WagyumonModule {
     private var rendering = false
     private var nextScan = 0
     internal fun satelliteEnabled() = satellite != null
+    internal fun railwayReloadStatus(previousRevision: Long): String? {
+        if (regionRevision == previousRevision || regionRevision != RegionModule.revision) return null
+        return "노선도 갱신 완료 · 역 ${config.railStations.size}곳 · 노선 ${config.railLines.size}개"
+    }
     private fun modeFile(server: MinecraftServer) =
         server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
             .resolve(Wagyumon.MOD_ID).resolve("townmap-mode.txt")
@@ -68,6 +72,7 @@ object TownMapModule : WagyumonModule {
             }
         })
         WagyumonNetwork.s2c(TownMapPayload.TYPE, TownMapPayload.CODEC)
+        WagyumonNetwork.s2c(RailwayUpdate.TYPE, RailwayUpdate.CODEC)
         WagyumonNetwork.s2c(TownMapChunk.TYPE, TownMapChunk.CODEC)
         WagyumonNetwork.c2s(TownMapEditRequest.TYPE, TownMapEditRequest.CODEC) { request, player -> edit(player, request) }
         RegionEvents.CHANGE.register { player, _, current ->
@@ -176,12 +181,17 @@ object TownMapModule : WagyumonModule {
             imageInputs = inputs
         } else if (mode != null && server != null) saveMode(server, mode)
         // In-flight transfers own immutable PNG snapshots, including during a metadata-only refresh.
+        val railChanged = config.railStations != next.railStations || config.railLines != next.railLines
         source = written; config = next
         val mapped = config.places.map { it.region }.toSet()
         checkpoints = RegionModule.definitions().filter {
             it.dimension == config.dimension && it.fly?.enabled == true && it.id in mapped
         }
         regionRevision = RegionModule.revision
+        if (railChanged && server != null && opened.isNotEmpty()) {
+            val update = RailwayUpdate(next.railStations, next.railLines)
+            server.playerList.players.filter { it.uuid in opened }.forEach { WagyumonNetwork.send(it, update) }
+        }
         TownWeatherLayer.invalidate()
         TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
@@ -409,7 +419,7 @@ object TownMapModule : WagyumonModule {
                 if (com.wagyumon.feature.editor.MapForms.openTownMap(it.source.playerOrException)) 1 else 0
             })
             .then(Commands.literal("reload").requires { it.hasPermission(2) }.executes {
-                if (RegionModule.reloadDefinitions() && reload()) { Messages.success(it.source, "region.json과 타운맵을 다시 읽었습니다. 지도를 다시 열어 확인하세요."); 1 }
+                if (RegionModule.reloadDefinitions() && reload()) { Messages.success(it.source, "타운맵 갱신 완료 · 역 ${config.railStations.size}곳 · 노선 ${config.railLines.size}개"); 1 }
                 else { Messages.error(it.source, "타운맵 설정 오류. 서버 로그를 확인하세요."); 0 }
             }))
     }
