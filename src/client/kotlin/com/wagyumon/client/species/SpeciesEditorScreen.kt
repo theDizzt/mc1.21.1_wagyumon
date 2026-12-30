@@ -2,6 +2,7 @@ package com.wagyumon.client.species
 
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.cobblemon.mod.common.api.types.ElementalTypes
+import com.wagyumon.client.editor.LightTheme
 import com.wagyumon.client.editor.EditorOptions
 import com.wagyumon.client.editor.Option
 import com.wagyumon.client.editor.OptionPickerScreen
@@ -29,7 +30,7 @@ import kotlin.math.sign
  * 왼쪽: 종 목록 (검색, 수정된 종만 보기). 오른쪽: [기본] 타입·종족값·특성, [기술] 배우는 기술.
  * 원래 값(Cobblemon·애드온)과 다른 값은 빨간색으로 보인다. [저장] 은 파일에만 쓰고, [반영] 을 눌러야 서버에 적용된다.
  */
-class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("종 데이터 편집")), com.wagyumon.client.editor.LightEditor {
+class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("종 데이터 편집")), com.wagyumon.client.editor.WidgetEditor {
     private var status: SpeciesStatus = open.status
     private var selected: String? = open.focus.ifEmpty { null }
     private var live: SpeciesData? = null
@@ -205,13 +206,13 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
         }
         y += 28
 
-        val statNames = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
+        val statNames = LightTheme.statNames
         val boxW = 34
         statNames.forEachIndexed { i, name -> label(name, x + labelW + i * (boxW + 4) + 2, y) }
         y += 12
         label(red(d.stats.map { it.toIntOrNull() } != base.baseStats) + "종족값", x, y)
         statNames.indices.forEach { i ->
-            val box = numberBox(x + labelW + i * (boxW + 4), y, boxW, d.stats[i]) { d.stats[i] = it }
+            val box = numberBox(x + labelW + i * (boxW + 4), y, boxW, d.stats[i], statNames[i]) { d.stats[i] = it }
             if (d.stats[i].toIntOrNull() != base.baseStats.getOrNull(i)) {
                 box.setTextColor(0xFF5555)
                 box.setTooltip(Tooltip.create(Component.literal("원래 값: ${base.baseStats.getOrNull(i)}")))
@@ -318,8 +319,8 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
         addRenderableWidget(Button.builder(Component.literal(text)) { onPress() }.bounds(x, y - 4, w, 20).build())
     }
 
-    private fun numberBox(x: Int, y: Int, w: Int, value: String, onChange: (String) -> Unit): EditBox {
-        val box = EditBox(font, x, y - 3, w, 18, Component.empty())
+    private fun numberBox(x: Int, y: Int, w: Int, value: String, stat: String = "", onChange: (String) -> Unit): EditBox {
+        val box = EditBox(font, x, y - 3, w, 18, Component.literal(stat))
         box.setMaxLength(4)
         box.setFilter { it.all(Char::isDigit) }
         box.value = value
@@ -378,7 +379,10 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
             val color = if (total != originalTotal) "§c" else "§7"
             graphics.drawString(font, "${color}합계 $total §7(원래 $originalTotal)", rightX + 62, statTotalY, 0xFFFFFF)
         }
-        labels.forEach { (text, x, y) -> graphics.drawString(font, text, x, y, 0xD0D0D0) }
+        labels.forEach { (text, x, y) ->
+            LightTheme.statLabel(graphics, text, x, y)
+            graphics.drawString(font, text, x, y, LightTheme.TEXT, false)
+        }
         if (d != null) {
             val current = d.toData()
             val reference = saved ?: original

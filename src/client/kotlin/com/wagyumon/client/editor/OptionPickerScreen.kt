@@ -26,7 +26,8 @@ open class OptionPickerScreen(
     /** 줄 오른쪽(ID 대신)에 보일 글자. null 이면 ID. */
     private val detail: ((Option) -> String?)? = null,
     private val onPick: (String) -> Unit,
-) : Screen(title), LightEditor {
+) : Screen(title), WidgetEditor {
+    override val compactEditor get() = EditorViewport.enabled(parent)
     private lateinit var search: EditBox
     private lateinit var list: OptionList
     private var preferredOnly = preferred.isNotEmpty()
@@ -111,6 +112,11 @@ open class OptionPickerScreen(
             graphics: GuiGraphics, index: Int, top: Int, left: Int, width: Int, height: Int,
             mouseX: Int, mouseY: Int, hovering: Boolean, partialTick: Float,
         ) {
+            if (compactEditor && list.selected !== this) {
+                val tint = LightTheme.statColor(option.label) ?: LightTheme.optionColor("choice", option.label)
+                LightTheme.tile(graphics, left - 2, top - 1, width + 4, height + 2, if (hovering) tint else -1,
+                    if (hovering) tint else LightTheme.PANEL)
+            }
             val star = if (option.id in preferred) "§6★ §r" else ""
             val color = if (option.id == current) LightTheme.ACCENT_TEXT else LightTheme.TEXT
             val offset = decorate?.invoke(graphics, option, left + 2, top)?.let { it + 3 } ?: 0

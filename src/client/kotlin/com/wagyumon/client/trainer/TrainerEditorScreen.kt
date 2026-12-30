@@ -19,7 +19,7 @@ import net.minecraft.network.chat.Component
  * Trainer editor: trainer list on the left, categories along the top and one scrolling column of sections per
  * category. The panel follows the window size (never larger than the screen); rows that do not fit scroll.
  */
-class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")), com.wagyumon.client.editor.LightEditor {
+class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Component.literal("트레이너 편집기")), com.wagyumon.client.editor.WidgetEditor {
     private val gson = TrainerEditorUi.gson
     private var draft = gson.toJsonTree(view.draft).asJsonObject
     private var baseline = draft.toString()
@@ -30,9 +30,6 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     private var left = 0
     private var top = 0
     private var panelW = 0
-    private val editorScale = 0.90f
-    private fun localX(x: Double) = (x - width / 2.0) / editorScale + width / 2.0
-    private fun localY(y: Double) = (y - height / 2.0) / editorScale + height / 2.0
     private var panelH = 0
     private var sidebar = 0
     private var cx = 0
@@ -139,11 +136,11 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         return box
     }
 
-    /** Full-width labelled text field. */
+    /** Keep short values next to their labels. */
     private fun text(label: String, owner: JsonObject, key: String, limit: Int = 512, editable: Boolean = true) {
         val y = content.row(30) ?: return
         labels += Label(label, cx, y, cw)
-        box(cx, y + 10, cw, owner, key, limit, editable)
+        box(cx, y + 10, minOf(cw, (limit * 7 + 12).coerceIn(88, 360)), owner, key, limit, editable)
     }
 
     private class Cell(val label: String, val owner: JsonObject, val key: String, val limit: Int = 16)
@@ -1038,7 +1035,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             }
         }
     }
-    private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.LightEditor {
+    private inner class MusicPicker : Screen(Component.literal("트레이너 배틀 BGM 선택")), com.wagyumon.client.editor.WidgetEditor {
         private var query = ""
         private val scroll = EditorScroll(23)
         override fun init() {
@@ -1273,17 +1270,9 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     override fun onClose() { if (!waiting) discard { minecraft?.setScreen(null) } }
     override fun isPauseScreen() = false
 
-    override fun mouseMoved(x: Double, y: Double) = super.mouseMoved(localX(x), localY(y))
-    override fun mouseClicked(x: Double, y: Double, button: Int) =
-        super.mouseClicked(localX(x), localY(y), button)
-    override fun mouseReleased(x: Double, y: Double, button: Int) =
-        super.mouseReleased(localX(x), localY(y), button)
-    override fun mouseDragged(x: Double, y: Double, button: Int, dx: Double, dy: Double) =
-        super.mouseDragged(localX(x), localY(y), button, dx / editorScale, dy / editorScale)
-
     override fun mouseScrolled(x: Double, y: Double, scrollX: Double, scrollY: Double): Boolean {
-        val mouseX = localX(x)
-        val mouseY = localY(y)
+        val mouseX = x
+        val mouseY = y
         val target = when {
             content.contains(mouseX, mouseY) -> content
             list.contains(mouseX, mouseY) -> list
@@ -1302,16 +1291,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
     }
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.renderBackground(g, mouseX, mouseY, partialTick)
-        val pose = g.pose()
-        pose.pushPose()
-        try {
-            pose.translate(width * (1f - editorScale) / 2f, height * (1f - editorScale) / 2f, 0f)
-            pose.scale(editorScale, editorScale, 1f)
-            renderEditor(g, kotlin.math.floor(localX(mouseX.toDouble())).toInt(),
-                kotlin.math.floor(localY(mouseY.toDouble())).toInt(), partialTick)
-        } finally {
-            pose.popPose()
-        }
+        renderEditor(g, mouseX, mouseY, partialTick)
     }
 
     private fun renderEditor(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {

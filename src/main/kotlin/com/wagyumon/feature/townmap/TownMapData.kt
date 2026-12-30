@@ -44,14 +44,29 @@ data class MapPlace(val region: String = "", val name: String = "", val x: Doubl
                     val color: String = "",
                     val flightPin: FlightPin? = null, val facilities: String = "", val flightName: String = "", val center: Boolean = false,
                     val parentRegion: String? = null)
+data class RailStation(val name: String, val x: Int, val z: Int)
+data class RailLine(val name: String, val prefix: String, val color: String,
+                    val numbers: Map<String, Int>, val loop: Boolean = false) {
+    fun orderedStops(): List<String> = numbers.entries.sortedBy { it.value }.map { it.key }
+}
+
 data class TownMapConfig(
     val title: String = "타운맵", val dimension: String = "minecraft:overworld",
     val minX: Double = -2048.0, val maxX: Double = 2048.0,
     val minZ: Double = -2048.0, val maxZ: Double = 2048.0,
     val places: List<MapPlace> = emptyList(),
     val requiredFlyBadges: List<String> = emptyList(),
+    val railStations: List<RailStation> = emptyList(),
+    val railLines: List<RailLine> = emptyList(),
 ) {
     fun validate() {
+        val stations = railStations.map { it.name }.toSet()
+        require(railStations.size <= 256 && stations.size == railStations.size && stations.all { it.isNotBlank() && it.length <= 64 })
+        require(railLines.size <= 32 && railLines.all { line ->
+            line.name.length in 1..40 && line.prefix.length <= 8 && line.color.matches(Regex("[0-9A-Fa-f]{6}")) &&
+                line.numbers.keys.all { it in stations } && line.numbers.values.all { it in 0..9999 } &&
+                line.numbers.values.distinct().size == line.numbers.size
+        }) { "철도 노선의 역 이름, 역번호 또는 색상을 확인하세요." }
         require(title.isNotBlank() && title.length <= 80 && ResourceLocation.tryParse(dimension) != null)
         require(listOf(minX, maxX, minZ, maxZ).all { it.isFinite() && it in -30000000.0..30000000.0 })
         require(minX < maxX && minZ < maxZ)

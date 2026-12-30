@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 internal class SignLineScreen(
     private val parent: Screen, private val form: BlockForm, private val values: Map<String, String>,
     private val applyDraft: (String, String) -> Unit
-) : Screen(Component.literal("줄별 서식")) {
+) : Screen(Component.literal("줄별 서식")), EditorViewport {
     private val lines = values["text"].orEmpty().split("\\n").toMutableList()
     private val rows = SignBoardData.decode(values["lineStyles"].orEmpty()).toMutableList()
     private var index = 0

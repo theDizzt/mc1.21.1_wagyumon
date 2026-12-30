@@ -104,7 +104,8 @@ object TownMapArtwork {
 
     internal fun imageInputs(map: TownMapConfig, regions: List<RegionDefinition>, satellite: Boolean,
                              background: ByteArray): ImageInputs {
-        val frame = map.copy(title = "", places = emptyList(), requiredFlyBadges = emptyList())
+        val frame = map.copy(title = "", places = emptyList(), requiredFlyBadges = emptyList(),
+            railStations = emptyList(), railLines = emptyList())
         val layers = drawn(map, regions).map { r ->
             val type = kind(r)
             val half = r.properties.get("mapWaterHalf")?.takeIf { it.isJsonPrimitive }?.asString

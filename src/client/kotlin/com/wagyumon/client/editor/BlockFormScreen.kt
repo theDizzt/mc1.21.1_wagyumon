@@ -25,7 +25,7 @@ import org.lwjgl.glfw.GLFW
  * values; [저장] sends every value back and the server answers with the refreshed form (or an error).
  * All fields sit in one list that scrolls with the mouse wheel or the scrollbar; Tab scrolls to the focused field.
  */
-class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(form.title)), com.wagyumon.client.editor.LightEditor {
+class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(form.title)), com.wagyumon.client.editor.WidgetEditor {
     private val values = linkedMapOf<String, String>()
     private var scroll = 0
     private var maxScroll = 0
@@ -61,17 +61,18 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
 
     override fun init() {
         labels.clear(); scrolled.clear(); sections.clear(); dragging = false
-        w = minOf(width - 16, 690).coerceAtLeast(240)
-        h = minOf(height - 16, 420).coerceAtLeast(180)
+        w = minOf(width - 16, 860).coerceAtLeast(240)
+        h = minOf(height - 16, 560).coerceAtLeast(180)
         left = (width - w) / 2; top = (height - h) / 2
         viewTop = top + 29; viewBottom = top + h - 48
         val fields = if (form.fields.firstOrNull()?.type != "header" && form.fields.any { it.type == "header" })
             listOf(FormField("", "기본 설정", "header", "")) + form.fields else form.fields
         val groups = fields.count { it.type == "header" }
         side = if (groups >= 2) (w / 4).coerceIn(80, 142) else 0
-        val columns = if (w - side >= 420) 2 else 1
-        val gap = 10
-        val cellW = (w - side - 24 - gap * (columns - 1)) / columns
+        val available = w - side - 24
+        val gap = 12
+        val columns = ((available + gap) / (136 + gap)).coerceIn(1, 5)
+        val unit = (available + gap) / columns
         var y = 0; var column = 0
         fields.forEach { field ->
             if (field.type == "header") {
@@ -89,10 +90,22 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 y += HEADER_ROW
                 return@forEach
             }
-            val x = left + side + 8 + column * (cellW + gap)
+            val preferred = when (field.type) {
+                "number", "toggle", "species" -> 100
+                "signOffset" -> 150
+                "choice" -> field.options.maxOfOrNull { font.width(it.getOrNull(1).orEmpty()) + 18 }?.coerceAtMost(260) ?: 100
+                "signLines" -> 320
+                else -> if (field.maxLength in 1..16) 120 else 260
+            }
+            val desired = maxOf(preferred, font.width(field.label) + 16)
+            val span = ((desired + gap + unit - 1) / unit).coerceIn(1, columns)
+            if (column + span > columns) { column = 0; y += ROW }
+            val x = left + side + 8 + column * unit
+            val cellW = span * unit - gap
             labels += Label(field.label, x, y, cellW, false, field)
             widget(field, x, y + 13, cellW)
-            if (++column == columns) { column = 0; y += ROW }
+            column += span
+            if (column == columns) { column = 0; y += ROW }
         }
         if (column != 0) y += ROW
         maxScroll = (y - (viewBottom - viewTop)).coerceAtLeast(0)
@@ -317,18 +330,19 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
     override fun isPauseScreen() = false
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         LightTheme.screen(g, width, height)
-        g.fill(left, top, left + w, top + h, -1)
-        g.fill(left, top + 23, left + w, top + 24, LightTheme.DIVIDER)
-        g.fill(left, viewBottom + 3, left + w, top + h, LightTheme.PANEL)
-        if (side > 0) g.fill(left, viewTop - 4, left + side, viewBottom + 2, LightTheme.PANEL)
+        LightTheme.banner(g, left, top, w, 23)
+        LightTheme.tile(g, left, viewBottom + 3, w, top + h - viewBottom - 3)
+        if (side > 0) LightTheme.tile(g, left, viewTop - 4, side, viewBottom - viewTop + 6)
         g.enableScissor(left + side, viewTop, left + w, viewBottom)
         for (label in labels) {
             val y = viewTop + label.y - scroll
             if (y + ROW < viewTop || y >= viewBottom) continue
             val hover = mouseX in label.x until label.x + label.width && mouseY in y until y + 32
-            if (label.header || hover) {
-                g.fill(label.x, y - 2, label.x + label.width, y + if (label.header) 13 else 32,
-                    if (label.header) LightTheme.ACCENT_SOFT else LightTheme.ACCENT_PALE)
+            if (label.header) {
+                LightTheme.tile(g, label.x - 3, y - 2, label.width + 6, 15, LightTheme.ACCENT_SOFT, LightTheme.ACCENT_PALE)
+            } else {
+                val tint = LightTheme.optionColor(label.field?.type, label.text)
+                LightTheme.tile(g, label.x - 4, y - 2, label.width + 8, 35, if (hover) tint else -1, tint)
             }
         }
         g.disableScissor()

@@ -47,6 +47,11 @@ object EditorTheme {
 
     /** Thin dark edge, slate body and a darker title bar with a green accent mark on its left. */
     fun frame(g: GuiGraphics, x1: Int, y1: Int, x2: Int, y2: Int) {
+        if (LightTheme.compact && light) {
+            LightTheme.tile(g, x1, y1, x2 - x1, y2 - y1, LightTheme.PANEL)
+            LightTheme.banner(g, x1 + 2, y1 + 2, x2 - x1 - 4, HEADER_HEIGHT + 2)
+            return
+        }
         g.fill(x1, y1, x2, y2, EDGE)
         g.fill(x1 + 1, y1 + 1, x2 - 1, y2 - 1, BODY)
         g.fill(x1 + 1, y1 + 1, x2 - 1, y1 + 4 + HEADER_HEIGHT, HEADER)
@@ -58,6 +63,7 @@ object EditorTheme {
     fun screen(g: GuiGraphics, width: Int, height: Int) {
         if (!light) { frame(g, 0, 0, width, height); return }
         LightTheme.screen(g, width, height)
+        if (LightTheme.compact) return LightTheme.banner(g, 2, 2, width - 4, HEADER_HEIGHT + 1)
         g.fill(0, 3, width, 4 + HEADER_HEIGHT, LightTheme.ACCENT_PALE)
         g.fill(0, 4 + HEADER_HEIGHT, width, 5 + HEADER_HEIGHT, LightTheme.ACCENT_SOFT)
         accentMark(g, 4, 7, HEADER_HEIGHT - 6)
@@ -66,18 +72,21 @@ object EditorTheme {
     /** Whole-screen editor with a left list panel and a right detail panel split at [splitX]. */
     fun split(g: GuiGraphics, width: Int, height: Int, splitX: Int, top: Int = HEADER_HEIGHT + 3) {
         screen(g, width, height)
+        if (LightTheme.compact && light) return LightTheme.tile(g, 3, top, splitX - 4, height - top - 3)
         g.fill(3, top, splitX - 1, height - 3, PANEL)
         g.fill(splitX + 1, top, width - 3, height - 3, PANEL_LIGHT)
     }
 
     /** A darker sub-area (detail panes, lists). */
     fun inset(g: GuiGraphics, x1: Int, y1: Int, x2: Int, y2: Int) {
+        if (LightTheme.compact && light) return LightTheme.tile(g, x1, y1, x2 - x1, y2 - y1)
         g.fill(x1, y1, x2, y2, INSET)
         g.fill(x1, y1, x2, y1 + 1, EDGE)
     }
 
     /** A lighter card inside a panel. */
-    fun card(g: GuiGraphics, x1: Int, y1: Int, x2: Int, y2: Int) = g.fill(x1, y1, x2, y2, CARD)
+    fun card(g: GuiGraphics, x1: Int, y1: Int, x2: Int, y2: Int) = if (LightTheme.compact && light)
+        LightTheme.tile(g, x1, y1, x2 - x1, y2 - y1) else g.fill(x1, y1, x2, y2, CARD)
 
     /** The small green bar placed before titles. */
     fun accentMark(g: GuiGraphics, x: Int, y: Int, h: Int) = g.fill(x, y, x + 2, y + h, ACCENT)
@@ -99,8 +108,8 @@ object EditorTheme {
         if ((focused || hovered) && active) g.fill(x, y + h - 1, x + w, y + h, ACCENT)
     }
 
-    @JvmStatic fun field(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, focused: Boolean) {
-        if (LightTheme.active()) { LightTheme.field(g, x, y, w, h, focused); return }
+    @JvmStatic fun field(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, focused: Boolean, label: String) {
+        if (LightTheme.active()) { LightTheme.field(g, x, y, w, h, focused, label); return }
         g.fill(x, y, x + w, y + h, FIELD)
         outline(g, x, y, w, h, if (focused) ACCENT else FIELD_EDGE)
     }

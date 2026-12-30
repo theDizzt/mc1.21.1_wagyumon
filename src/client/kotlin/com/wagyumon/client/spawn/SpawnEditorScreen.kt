@@ -7,7 +7,7 @@ import com.wagyumon.client.pokedex.DexModels
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.wagyumon.feature.spawn.SpawnCatalogEntry as Entry
 import com.wagyumon.client.editor.EditorScroll
-import com.wagyumon.client.editor.LightEditor
+import com.wagyumon.client.editor.WidgetEditor
 import com.wagyumon.client.editor.LightTheme
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -22,7 +22,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.literal("영역 포켓몬 스폰 편집")), LightEditor {
+class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.literal("영역 포켓몬 스폰 편집")), WidgetEditor {
     private var pokemon = ""
     private var min = "5"
     private var max = "10"
@@ -334,7 +334,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         if (waiting && ++ticks > 200) { waiting = false; message = "응답 지연. 새로고침으로 저장 여부를 확인하세요." }
     }
     override fun isPauseScreen() = false
-    private abstract class SettingsScreen(title: Component) : Screen(title), LightEditor {
+    private abstract class SettingsScreen(title: Component) : Screen(title), WidgetEditor {
         override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
             LightTheme.screen(g, width, height)
         }

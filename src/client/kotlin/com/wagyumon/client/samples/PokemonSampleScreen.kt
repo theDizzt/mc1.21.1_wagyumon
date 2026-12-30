@@ -17,7 +17,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 
 /** Edits detached sample documents; never sends the live Pokemon editor's apply packet. */
-class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component.literal("포켓몬 샘플")), com.wagyumon.client.editor.LightEditor {
+class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component.literal("포켓몬 샘플")), com.wagyumon.client.editor.WidgetEditor {
     companion object {
         private var sequence = 0
         fun register() {
@@ -50,7 +50,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
     }
 
     /** Fetch on each opening, without refreshing or discarding the trainer's unsaved draft. */
-    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit) : Screen(Component.literal("파티용 샘플")), com.wagyumon.client.editor.LightEditor {
+    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit) : Screen(Component.literal("파티용 샘플")), com.wagyumon.client.editor.WidgetEditor {
         private var pending = -1
         private var ticks = 0
         private var message = "샘플 목록을 불러오는 중…"
@@ -187,8 +187,8 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             fields.forEachIndexed { i, field ->
                 val y = detail.row(20, 6) ?: return@forEachIndexed
                 rows += Row(field, i, y)
-                val inputW = if (tab == 1) 44 else detail.width - labelW
-                val inputX = x + detail.width - inputW
+                val inputW = if (tab == 1) 44 else minOf(detail.width - labelW, if (field.numeric) 68 else 240)
+                val inputX = if (tab == 1) x + detail.width - inputW else x + labelW
                 if (field.choices != null) {
                     val chosen = field.choices.firstOrNull { it.id == field.value() }?.label ?: field.value()
                     button(font.plainSubstrByWidth(chosen, inputW - 8), inputX, y, inputW) {
@@ -244,7 +244,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
                 text("특성", "ability", choices = EditorOptions.abilities())
             }
             1 -> {
-                val stats = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
+                val stats = LightTheme.statNames
                 for (key in listOf("ivs", "evs")) stats.forEachIndexed { index, stat ->
                     val values = spec.getAsJsonArray(key)
                     add(Field("${if (key == "ivs") "개체값" else "노력치"} · $stat", { values[index].asString }, { value ->
@@ -338,14 +338,17 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         LightTheme.split(g, width, height, sidebar)
-        for ((_, index, y) in rows) {
-            val hover = mouseX in detail.x until width - 8 && mouseY in y until y + 20
-            g.fill(detail.x, y, width - 16, y + 20, when {
-                hover -> LightTheme.ACCENT_SOFT
-                index % 2 == 0 -> LightTheme.ACCENT_PALE
-                else -> LightTheme.PANEL
-            })
-            if (hover) LightTheme.accentMark(g, detail.x, y, 20)
+        for ((field, _, y) in rows) {
+            val type = when {
+                field.choices != null -> "choice"
+                field.numeric -> "number"
+                else -> "text"
+            }
+            val tint = LightTheme.optionColor(type, field.label)
+            val rowW = if (tab == 1) detail.width else minOf(detail.width,
+                (detail.width / 2).coerceAtMost(105) + if (field.numeric) 68 else 240)
+            val hover = mouseX in detail.x until detail.x + rowW && mouseY in y until y + 20
+            LightTheme.tile(g, detail.x, y, rowW, 20, tint, if (hover) tint else -1)
         }
     }
 
@@ -393,8 +396,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             val end = x + detail.width - 50
             val color = when {
                 value > max -> LightTheme.BAD
-                index < 6 -> LightTheme.ACCENT
-                else -> LightTheme.GOOD
+                else -> LightTheme.STAT_COLORS[index % 6]
             }
             if (end > start) {
                 g.fill(start, y + 7, end, y + 13, LightTheme.DIVIDER)

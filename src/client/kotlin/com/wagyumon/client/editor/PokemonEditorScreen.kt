@@ -32,7 +32,7 @@ import kotlin.math.sign
  * 값은 [Draft] 에 모았다가 [적용] 을 누르면 서버로 보낸다. 서버가 검사해 거절하면 입력한 값은 그대로 두고
  * 상태 줄에 이유를 보여 준다.
  */
-class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Component.literal("포켓몬 편집")), LightEditor {
+class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Component.literal("포켓몬 편집")), WidgetEditor {
     private var source = -1 // -1 = 파티, 0.. = PC 박스
     private var scroll = 0
     private var selected: UUID? = null
@@ -120,6 +120,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     /** 실시간으로 다시 그리는 줄: 노력치 합계, 능력치 미리보기 (보이지 않으면 null). */
     private var evTotalPos: Pair<Int, Int>? = null
     private var statColumns: List<Int> = emptyList()
+    private val optionTiles = mutableListOf<Triple<Int, Int, Int>>()
     private val statRows = ArrayList<Pair<Int, Int>>()
     private var statSummaryY: Int? = null
     /** 기술 탭: (기술 칸 번호, y) */
@@ -130,6 +131,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     override fun init() {
         labels.clear()
         sections.clear()
+        optionTiles.clear()
         statRows.clear()
         moveRows.clear()
         statBars.clear()
@@ -259,8 +261,18 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     /** 왼쪽에 이름표가 붙는 한 줄. 보이지 않으면 [content] 를 부르지 않는다. */
     private fun line(label: String, content: (y: Int) -> Unit) {
         val y = detail.row(20) ?: return
-        label(label, rightX, y)
+        val type = when (label) {
+            "레벨", "친밀도", "장소 번호", "개체값", "노력치" -> "number"
+            "색이 다름" -> "toggle"
+            "별명", "어버이", "잡은 날짜" -> "text"
+            else -> "choice"
+        }
+        val before = children().size
         content(y)
+        val end = children().drop(before).filterIsInstance<net.minecraft.client.gui.components.AbstractWidget>()
+            .maxOfOrNull { it.x + it.width } ?: fieldX
+        optionTiles += Triple(y, end - rightX + 6, LightTheme.optionColor(type, label))
+        label(label, rightX, y)
     }
 
     private fun boxWidth() = (fieldW / 6 - 4).coerceIn(22, 40)
@@ -291,8 +303,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         section("개체값 · 노력치")
         val boxW = boxWidth()
         detail.row(10, 2)?.let { y -> STAT_NAMES.forEachIndexed { i, name -> labels += Triple(name, column(i) + 2, y) } }
-        line("개체값") { y -> d.ivs.indices.forEach { i -> numberBox(column(i), y, boxW, d.ivs[i]) { d.ivs[i] = it } } }
-        line("노력치") { y -> d.evs.indices.forEach { i -> numberBox(column(i), y, boxW, d.evs[i]) { d.evs[i] = it } } }
+        line("개체값") { y -> d.ivs.indices.forEach { i -> numberBox(column(i), y, boxW, d.ivs[i], STAT_NAMES[i]) { d.ivs[i] = it } } }
+        line("노력치") { y -> d.evs.indices.forEach { i -> numberBox(column(i), y, boxW, d.evs[i], STAT_NAMES[i]) { d.evs[i] = it } } }
         detail.row(18)?.let { y ->
             addRenderableWidget(LightTheme.button(fieldX, y, 80, 18, "개체값 최대") {
                 d.ivs.indices.forEach { d.ivs[it] = "31" }
@@ -445,7 +457,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         }
         line("어버이") { y -> textBox(fieldX, y, minOf(160, fieldW), d.originalTrainer, 32, "접속 중인 플레이어 이름 또는 임의 이름") { d.originalTrainer = it } }
         section("포획 기록")
-        line("장소 번호") { y -> textBox(fieldX, y, fieldW, d.record.place, 10, "예: 39 · 비우면 알 수 없는 장소") { d.record = d.record.copy(place = it) } }
+        line("장소 번호") { y -> textBox(fieldX, y, minOf(140, fieldW), d.record.place, 10, "예: 39 · 비우면 알 수 없는 장소") { d.record = d.record.copy(place = it) } }
         line("잡은 날짜") { y -> textBox(fieldX, y, minOf(140, fieldW), d.record.date, 10, "YYYY-MM-DD") { d.record = d.record.copy(date = it) } }
     }
 
@@ -461,8 +473,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         addRenderableWidget(button)
     }
 
-    private fun numberBox(x: Int, y: Int, w: Int, value: String, onChange: (String) -> Unit) {
-        val box = EditBox(font, x, y + 1, w, 18, Component.empty())
+    private fun numberBox(x: Int, y: Int, w: Int, value: String, stat: String = "", onChange: (String) -> Unit) {
+        val box = EditBox(font, x, y + 1, w, 18, Component.literal(stat))
         box.setMaxLength(4)
         box.setFilter { it.all(Char::isDigit) }
         box.setTextColor(LightTheme.TEXT)
@@ -527,6 +539,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         LightTheme.split(g, width, height, leftWidth + 9)
+        for ((y, w, tint) in optionTiles) {
+            val hover = mouseX in rightX - 3 until rightX - 3 + w && mouseY in y until y + 20
+            LightTheme.tile(g, rightX - 3, y, w, 20, tint, if (hover) tint else -1)
+        }
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -556,7 +572,10 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             graphics.drawString(font, com.wagyumon.client.pokedex.DexDraw.bold(title), x + 5, y, LightTheme.TEXT, false)
             graphics.fill(x + 9 + font.width(com.wagyumon.client.pokedex.DexDraw.bold(title)), y + 4, x + contentW, y + 5, LightTheme.DIVIDER)
         }
-        labels.forEach { (text, x, y) -> graphics.drawString(font, text, x, y, LightTheme.TEXT_DIM, false) }
+        labels.forEach { (text, x, y) ->
+            LightTheme.statLabel(graphics, text, x, y)
+            graphics.drawString(font, text, x, y, LightTheme.TEXT, false)
+        }
         detail.renderBar(graphics)
         graphics.drawString(font, font.plainSubstrByWidth(status, contentW), rightX, height - 40,
             if (statusOk) LightTheme.GOOD else LightTheme.BAD, false)
@@ -657,8 +676,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
                 x = bx + miniW + 6
             }
             val iv = ivs.getOrElse(i) { 0 }
-            mini("IV", iv, 31, if (iv >= 31) 0xFFF2C94C.toInt() else 0xFFA8DCA0.toInt())
-            mini("EV", evs.getOrElse(i) { 0 }, 252, 0xFFC6A8E8.toInt())
+            mini("IV", iv, 31, if (iv >= 31) 0xFFF2C94C.toInt() else LightTheme.STAT_COLORS[i])
+            mini("EV", evs.getOrElse(i) { 0 }, 252, LightTheme.STAT_COLORS[i])
         }
     }
 
@@ -681,7 +700,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         const val LABEL_W = 60
         /** 빈 자리에 새로 넣는 포켓몬의 레벨 (추가한 뒤 능력치 탭에서 바꾼다). */
         const val NEW_LEVEL = 5
-        val STAT_NAMES = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
+        val STAT_NAMES = LightTheme.statNames
         val STATS: List<Stat> = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
     }
 

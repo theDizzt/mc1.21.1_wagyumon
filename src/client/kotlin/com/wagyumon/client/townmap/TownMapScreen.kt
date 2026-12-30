@@ -54,6 +54,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         }
     /** 줌 배율과 지도에서 보이는 영역의 왼쪽 위 (픽셀). */
     private var zoom = 1f
+    private val railways = TownRailways(data.config)
     private var panX = 0f; private var panY = 0f
     private var dragging = false
     private var zoomButtons: List<DexButton> = emptyList()
@@ -92,12 +93,15 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val options = buildList {
             if (TownNavigation.target != null) add(Option("stop", "안내 해제"))
             add(Option("icons", if (TownNavigation.showFacilities) "시설 아이콘 숨기기" else "시설 아이콘 표시"))
+            if (data.config.railLines.isNotEmpty())
+                add(Option("rail", if (TownNavigation.showRailways) "철도 노선 숨기기" else "철도 노선 표시"))
             destinations.forEachIndexed { i, dest -> add(Option(i.toString(), dest.label())) }
         }
         minecraft?.setScreen(OptionPickerScreen(this, Component.literal("길 안내 · 목적지 선택"), options, "") { id ->
             when (id) {
                 "stop" -> TownNavigation.target = null
                 "icons" -> TownNavigation.showFacilities = !TownNavigation.showFacilities
+                "rail" -> TownNavigation.showRailways = !TownNavigation.showRailways
                 else -> id.toIntOrNull()?.let { TownNavigation.target = destinations.getOrNull(it) }
             }
         })
@@ -468,6 +472,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
         fun describe(place: MapPlace) = Component.literal("${nameOf(place)} · ${if (visited(place)) "방문함" else "미방문"}" + guide(place))
         g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+        val station = if (!editing && TownNavigation.showRailways)
+            railways.draw(g, zoom, mouseX, mouseY, ::project) else null
         val goal = if (editing) null else TownNavigation.target?.let { project(it) }
         if (goal != null) playerPoint()?.let { (x, y) ->
             val dx = goal.first - x
@@ -572,6 +578,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             pin.icon.draw(g, x, y)
             if (mouseX in x - 6..x + 6 && mouseY in y - 6..y + 6)
                 hover = Component.literal(pin.target.label() + "\n클릭 · 길 안내")
+        }
+        if (station != null && onMap(mouseX, mouseY)) {
+            hover = Component.literal(station + (hover?.let { "\n" + it.string } ?: ""))
         }
         // 내 위치: 흰 테두리 + 강조색 원 (깜박임)
         playerPoint()?.let { (x, y) ->

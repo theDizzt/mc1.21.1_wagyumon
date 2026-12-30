@@ -22,7 +22,8 @@ abstract class EditorEditBoxThemeMixin {
             target = "Lnet/minecraft/client/gui/GuiGraphics;blitSprite(Lnet/minecraft/resources/ResourceLocation;IIII)V"))
     private void wagyumon$themedSprite(GuiGraphics g, ResourceLocation sprite, int x, int y, int w, int h, Operation<Void> original) {
         if (!EditorTheme.active()) { original.call(g, sprite, x, y, w, h); return; }
-        EditorTheme.field(g, x, y, w, h, ((EditBox) (Object) this).isFocused());
+        EditBox box = (EditBox) (Object) this;
+        EditorTheme.field(g, x, y, w, h, box.isFocused(), box.getMessage().getString());
     }
 
     /** The default light-gray text would vanish on a white box. */

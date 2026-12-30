@@ -12,6 +12,21 @@ import net.minecraft.client.gui.GuiGraphics
  */
 interface LightEditor : ThemedEditor
 
+interface EditorViewport {
+    val compactEditor: Boolean get() = true
+
+    companion object {
+        const val SCALE = 0.75f
+        // Only while drawing the screen. HUD and world rendering keep their own coordinates.
+        @JvmStatic var rendering: EditorViewport? = null
+        @JvmStatic fun enabled(screen: Any?) = (screen as? EditorViewport)?.compactEditor == true
+        @JvmStatic fun size(screen: Any?, pixels: Int) =
+            if (enabled(screen)) kotlin.math.ceil(pixels / SCALE).toInt() else pixels
+    }
+}
+
+interface WidgetEditor : LightEditor, EditorViewport
+
 internal enum class UiAccent(val label: String, rgb: Int, dark: Int) {
     BLUE("파랑", 0x5E9FE3, 0x3A78C4),
     SKY("하늘", 0x43B5ED, 0x096D9E),
@@ -59,9 +74,51 @@ object LightTheme {
     val STAT_COLORS = intArrayOf(0xFFF4A1A1.toInt(), 0xFFF8C291.toInt(), 0xFFF6DE8A.toInt(),
         0xFFA8DCA0.toInt(), 0xFF9FC3EE.toInt(), 0xFFC6A8E8.toInt())
 
+    val statNames = listOf("HP", "공격", "방어", "특공", "특방", "스피드")
+    private val statLetters = listOf("H", "A", "B", "C", "D", "S")
+
+    fun statColor(label: String): Int? {
+        val name = label.substringAfterLast(" · ").trim()
+        val index = statNames.indexOf(name).takeIf { it >= 0 } ?: statLetters.indexOf(name)
+        return STAT_COLORS.getOrNull(index)
+    }
+
+    fun optionColor(type: String?, label: String): Int = statColor(label) ?: when (type) {
+        "number", "signOffset" -> 0xFFD8EBFF.toInt()
+        "toggle" -> 0xFFCBF3E7.toInt()
+        "choice", "species" -> 0xFFE7DEFF.toInt()
+        else -> 0xFFFFE6D8.toInt()
+    }
+
+    fun statLabel(g: GuiGraphics, name: String, x: Int, y: Int) {
+        val color = statColor(name) ?: return
+        DexDraw.roundRect(g, x - 2, y - 1, Minecraft.getInstance().font.width(name) + 4, 10, color, 3f)
+    }
+
     private const val FIELD_EDGE = 0xFFD3D7DD.toInt()
 
     @JvmStatic fun active(): Boolean = Minecraft.getInstance().screen is LightEditor
+
+    val compact get() = EditorViewport.enabled(Minecraft.getInstance().screen)
+
+    fun tile(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, start: Int = -1, end: Int = start) {
+        val radius = minOf(7, h / 2, w / 4)
+        if (start == end || radius < 1) {
+            DexDraw.roundRect(g, x, y, w, h, start, 7f)
+            return
+        }
+        // Keep the cost of a gradient independent of the width of the card.
+        DexDraw.roundRect(g, x, y, radius * 2, h, start, radius.toFloat())
+        DexDraw.roundRect(g, x + w - radius * 2, y, radius * 2, h, end, radius.toFloat())
+        val pose = g.pose()
+        pose.pushPose()
+        pose.translate((x + radius).toFloat(), (y + h).toFloat(), 0f)
+        pose.mulPose(com.mojang.math.Axis.ZN.rotationDegrees(90f))
+        g.fillGradient(0, 0, h, w - radius * 2, start, end)
+        pose.popPose()
+    }
+    fun banner(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int) =
+        tile(g, x, y, w, h, ACCENT_PALE, 0xFFFFE9DF.toInt())
 
     /** 도감 스타일 버튼 ([filled] = 고른 것·주요 동작). */
     fun button(x: Int, y: Int, w: Int, h: Int, label: String, filled: Boolean = false, onPress: () -> Unit) =
@@ -69,6 +126,10 @@ object LightTheme {
 
     /** 흰 바탕 + 위쪽 파스텔 띠 + 오른쪽 아래 옅은 몬스터볼 문양. */
     fun screen(g: GuiGraphics, width: Int, height: Int) {
+        if (compact) {
+            g.fillGradient(0, 0, width, height, 0xFFF7F9FC.toInt(), 0xFFEDF1F7.toInt())
+            return
+        }
         g.fill(0, 0, width, height, -1)
         val r = (height * 0.55f).toInt()
         val cx = width - r / 3
@@ -83,6 +144,10 @@ object LightTheme {
     /** 왼쪽 목록 판 + 오른쪽 내용 (몬스터볼 문양은 오른쪽에). */
     fun split(g: GuiGraphics, width: Int, height: Int, splitX: Int) {
         screen(g, width, height)
+        if (compact) {
+            tile(g, 2, 2, splitX - 4, height - 4)
+            return
+        }
         g.fill(0, 3, splitX - 1, height, PANEL)
         g.fill(splitX - 1, 3, splitX, height, DIVIDER)
     }
@@ -91,7 +156,13 @@ object LightTheme {
     fun accentMark(g: GuiGraphics, x: Int, y: Int, h: Int) = g.fill(x, y, x + 2, y + h, ACCENT)
 
     /** 글자 칸: 흰 바탕 + 옅은 테두리 (입력 중이면 강조색). */
-    @JvmStatic fun field(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, focused: Boolean) {
+    @JvmStatic fun field(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, focused: Boolean, label: String = "") {
+        if (compact) {
+            val stat = statColor(label)
+            DexDraw.roundRect(g, x, y, w, h, if (focused) ACCENT else stat ?: DIVIDER, 5f)
+            DexDraw.roundRect(g, x + 1, y + 1, w - 2, h - 2, if (stat != null) DexDraw.mix(stat, -1, 0.65f) else if (focused) ACCENT_PALE else -1, 4f)
+            return
+        }
         g.fill(x, y, x + w, y + h, -1)
         g.renderOutline(x, y, w, h, if (focused) ACCENT else FIELD_EDGE)
     }
@@ -125,8 +196,8 @@ object LightTheme {
             filled -> if (hovered) DexDraw.mix(accent, -1, 0.15f) else accent
             else -> if (hovered) DexDraw.mix(accent, -1, 0.80f) else -1
         }
-        val r = DexButton.BUTTON_RADIUS
-        DexDraw.roundRect(g, x, y, w, h, border, r)
+        val r = if (compact) 6f else DexButton.BUTTON_RADIUS
+        DexDraw.roundRect(g, x, y, w, h, if (compact && active && !hovered && !filled) DIVIDER else border, r)
         DexDraw.roundRect(g, x + 1, y + 1, w - 2, h - 2, bg, r - 1f)
     }
 
@@ -198,6 +269,10 @@ object LightTheme {
 
     @JvmStatic fun listSelection(g: GuiGraphics, list: net.minecraft.client.gui.components.AbstractSelectionList<*>, top: Int, width: Int, height: Int) {
         val left = list.getX() + (list.getWidth() - width) / 2
+        if (compact) {
+            tile(g, left, top - 2, width, height + 4, ACCENT_SOFT, ACCENT_PALE)
+            return
+        }
         g.fill(left, top - 2, left + width, top + height + 2, ACCENT_SOFT)
         g.fill(left, top - 2, left + 2, top + height + 2, ACCENT)
     }

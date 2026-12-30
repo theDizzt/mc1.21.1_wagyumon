@@ -5,7 +5,7 @@ import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 
-class DashboardScreen(private val data: DashboardPayload) : Screen(Component.literal("관리자 대시보드")), LightEditor {
+class DashboardScreen(private val data: DashboardPayload) : Screen(Component.literal("관리자 대시보드")), WidgetEditor {
     private data class Row(val label: String, val detail: String, val action: String, val command: String)
     private val rows = listOf(
         Row("야생 스폰", data.spawn, "스폰 편집", "spawn edit"),
@@ -38,8 +38,8 @@ class DashboardScreen(private val data: DashboardPayload) : Screen(Component.lit
         g.drawString(font, data.server, left, top + 16, LightTheme.TEXT_DIM, false)
         rows.forEachIndexed { index, row ->
             val y = top + 32 + index * stride
-            g.fill(left, y, left + panelWidth, y + stride - 3, LightTheme.ACCENT_PALE)
-            LightTheme.accentMark(g, left, y, stride - 3)
+            LightTheme.tile(g, left, y, panelWidth, stride - 3, -1,
+                if (index % 2 == 0) LightTheme.ACCENT_PALE else 0xFFFFEEE6.toInt())
             g.drawString(font, row.label, left + 9, y + stride / 2 - 12, LightTheme.ACCENT_TEXT, false)
             val detail = font.plainSubstrByWidth(row.detail, panelWidth - 94)
             g.drawString(font, detail, left + 9, y + stride / 2, LightTheme.TEXT, false)

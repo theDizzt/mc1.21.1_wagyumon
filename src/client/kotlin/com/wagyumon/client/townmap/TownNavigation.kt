@@ -96,6 +96,7 @@ internal object TownNavigation {
     data class Pin(val index: Int, val icon: Icon, val target: Target, val approximate: Boolean)
     var target: Target? = null
     var showFacilities = true
+    var showRailways = true
 
     fun point(c: TownMapConfig, name: String, u: Double, v: Double) =
         Target(name, c.dimension, c.minX + u * (c.maxX - c.minX), c.minZ + v * (c.maxZ - c.minZ))
