@@ -1,5 +1,7 @@
 package com.wagyumon.client.music
 
+import com.wagyumon.client.editor.LightTheme
+import com.wagyumon.client.editor.WidgetEditor
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.music.LoopTimeline
 import com.wagyumon.feature.music.MusicTrack
@@ -16,7 +18,7 @@ internal class WaveformScreen(
     private val parent: Screen, private val file: String, private val name: String,
     private val initialA: Double, private val initialB: Double, private val volume: Float,
     private val applyLoop: (String, String) -> Unit
-) : Screen(Component.literal("파형 · 루프 편집")) {
+) : Screen(Component.literal("파형 · 루프 편집")), WidgetEditor {
     private val audio = WaveAudio()
     private var waitTicks = 0
     private var requested = false
@@ -33,15 +35,19 @@ internal class WaveformScreen(
     private var step = 10
     private var status = "서버에 음원 요청 중…"
     private lateinit var play: Button
-    private val w get() = minOf(640, width - 24)
+    private val w get() = minOf(576, width - 32)
     private val x get() = (width - w) / 2
-    private val y get() = maxOf(8, (height - 352) / 2)
-    private val top get() = y + 32
-    private val bottom get() = minOf(height - y - 139, top + 180)
+    private val y get() = maxOf(12, (height - 364) / 2)
+    private val top get() = y + 44
+    private val bottom get() = minOf(height - y - 158, top + 162)
+    private val cardW get() = (w - 8) / 2
+    private fun cardX(index: Int) = x + index * (cardW + 8)
+    private val transportW get() = minOf(84, (w - 18) / 4)
+    private val transportX get() = x + (w - 4 * transportW - 18) / 2
     private val wave get() = audio.wave!!
     private val rate get() = wave.rate
-    private val mint = 0xFF50E4BD.toInt()
-    private val gold = 0xFFFFBE62.toInt()
+    private val mint = 0xFF007E69.toInt()
+    private val gold = 0xFFAD5809.toInt()
     private var bars = IntArray(0)
 
     fun receive(track: MusicTrack?) {
@@ -59,23 +65,23 @@ internal class WaveformScreen(
         fun button(left: Int, row: Int, size: Int, label: String, action: (Button) -> Unit): Button =
             addRenderableWidget(Button.builder(Component.literal(label)) { action(it) }
                 .bounds(left, row, size, 18).build()).also { it.active = ready }
-        val row = bottom + 19
-        val unit = (w - 6) / 4
-        play = button(x, row, unit, "재생") {
+        val row = bottom + 21
+        val unit = transportW
+        play = button(transportX, row, unit, "재생") {
             if (audio.playing) audio.stop() else start(audio.position)
         }
-        button(x + unit + 2, row, unit, "정지") { audio.stop(); audio.position = 0; mode = 0; reveal(0) }
-        button(x + 2 * (unit + 2), row, unit, "연결 듣기") {
+        button(transportX + unit + 6, row, unit, "정지") { audio.stop(); audio.position = 0; mode = 0; reveal(0) }
+        button(transportX + 2 * (unit + 6), row, unit, "연결 듣기") {
             mode = 1
             val seam = LoopTimeline.seam(a, b, rate)
             reveal(seam.from)
             audio.play(seam)
         }
-        button(x + 3 * (unit + 2), row, unit, "전체 보기") { if (ready) zoom(0, wave.frames) }
+        button(transportX + 3 * (unit + 6), row, unit, "전체 보기") { if (ready) zoom(0, wave.frames) }
         for (i in 0..1) {
-            val line = row + 23 + i * 21
+            val line = bottom + 69
             val key = i + 1
-            val right = x + w
+            val right = cardX(i) + (cardW + 170) / 2
             button(right - 170, line, 34, "−") { adjust(key, -step) }
             button(right - 134, line, 34, "+") { adjust(key, step) }
             button(right - 98, line, 56, "현재 위치") { setPoint(key, audio.position) }
@@ -83,17 +89,17 @@ internal class WaveformScreen(
                 zoom(if (i == 0) a else b, minOf(wave.frames, rate * 2L))
             }
         }
-        button(x, row + 68, 64, "${step} ms") {
+        button(x, bottom + 101, 64, "${step} ms") {
             step = when (step) { 1 -> 10; 10 -> 100; 100 -> 1000; else -> 1 }
             it.message = Component.literal("${step} ms")
         }
-        button(x + 67, row + 68, 54, "곡 전체") { audio.stop(); a = 0; b = wave.frames; mode = 0; status = "" }
-        button(x + w - 143, row + 68, 82, "구간 적용") {
+        button(x + 67, bottom + 101, 54, "곡 전체") { audio.stop(); a = 0; b = wave.frames; mode = 0; status = "" }
+        button(x + w - 143, bottom + 101, 82, "§e구간 적용") {
             fun seconds(frame: Long) = String.format(Locale.ROOT, "%.6f", frame.toDouble() / rate).trimEnd('0').trimEnd('.')
             applyLoop(seconds(a), if (a == 0L && b == wave.frames) "0" else seconds(b))
             onClose()
         }
-        button(x + w - 58, row + 68, 58, "취소") { onClose() }.active = true
+        button(x + w - 58, bottom + 101, 58, "취소") { onClose() }.active = true
     }
 
     override fun tick() {
@@ -212,17 +218,23 @@ internal class WaveformScreen(
     }
 
     override fun renderBackground(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
-        g.fill(0, 0, width, height, 0xB008101C.toInt())
-        g.fill(x - 8, y - 6, x + w + 8, bottom + 137, 0xFA0A1423.toInt())
+        LightTheme.screen(g, width, height)
+        LightTheme.banner(g, x - 8, y - 7, w + 16, 23)
+        LightTheme.tile(g, x - 8, y + 19, w + 16, bottom - y + 25)
+        for (i in 0..1) {
+            val tint = if (i == 0) 0xFFD1F6EB.toInt() else 0xFFFFE7C8.toInt()
+            LightTheme.tile(g, cardX(i), bottom + 48, cardW, 45, tint, -1)
+        }
+        LightTheme.tile(g, x - 8, bottom + 97, w + 16, 26)
     }
 
     override fun render(g: GuiGraphics, mx: Int, my: Int, delta: Float) {
         super.render(g, mx, my, delta)
-        fun text(value: String, left: Int, line: Int, color: Int = 0xEFF6FF) =
+        fun text(value: String, left: Int, line: Int, color: Int = LightTheme.TEXT) =
             g.drawString(font, value, left, line, color, false)
         text(font.plainSubstrByWidth(name.ifBlank { file }, w - 100), x, y)
-        text("파형 · 루프 편집", x + w - 84, y, 0x8AD7FF)
-        g.fill(x, top, x + w, bottom, 0xFF101D30.toInt())
+        text("파형 · 루프 편집", x + w - 84, y, LightTheme.ACCENT_TEXT)
+        g.fill(x, top, x + w, bottom, 0xFFF2F6FC.toInt())
         if (!ready) {
             text(font.plainSubstrByWidth(audio.message.ifBlank { status }, w - 12), x + 6, (top + bottom) / 2)
             return
@@ -231,7 +243,7 @@ internal class WaveformScreen(
         val cursor = pixel(now)
         val left = maxOf(x, pixel(a))
         val right = minOf(x + w, pixel(b))
-        if (left < right) g.fill(left, top, right, bottom, 0xFF153C45.toInt())
+        if (left < right) g.fill(left, top, right, bottom, 0xFFD6F5EB.toInt())
         val mid = (top + bottom) / 2
         if (bars.size != w) bars = IntArray(w) { i ->
             val first = ((view + span * i / w) / 64).toInt()
@@ -242,7 +254,11 @@ internal class WaveformScreen(
         }
         bars.forEachIndexed { i, h ->
             val px = x + i
-            g.fill(px, mid - h, px + 1, mid + h, if (px < cursor) mint else 0xFF739AC4.toInt())
+            g.fill(px, mid - h, px + 1, mid + h, when {
+                px < cursor -> 0xFF43B8A2.toInt()
+                px in left until right -> 0xFF528CD4.toInt()
+                else -> 0xFFA5BBD5.toInt()
+            })
         }
         fun marker(px: Int, color: Int) {
             if (px in x until x + w) {
@@ -252,26 +268,32 @@ internal class WaveformScreen(
         }
         // Keep the full-song timeline visible when the detail view follows a loop jump.
         fun overview(frame: Long) = x + (frame * (w - 1) / wave.frames).toInt()
-        g.fill(x, top - 6, x + w, top - 2, 0xFF293F55.toInt())
-        g.fill(overview(view), top - 6, overview(view + span) + 1, top - 2, 0xFF587696.toInt())
+        g.fill(x, top - 6, x + w, top - 2, 0xFFE6ECF5.toInt())
+        g.fill(overview(view), top - 6, overview(view + span) + 1, top - 2, 0xFFA6BEDA.toInt())
         g.fill(x, top - 5, overview(now) + 1, top - 3, mint)
-        g.fill(overview(now), top - 7, overview(now) + 1, top - 1, -1)
-        marker(pixel(a), mint); marker(pixel(b), gold); marker(cursor, -1)
-        text("${time(now)} / ${time(wave.frames)}   ${now * 100 / wave.frames}%", x, y + 16)
-        text(if (mode == 1) "루프 반복" else "본곡", x + w - 52, y + 16, mint)
+        g.fill(overview(now), top - 7, overview(now) + 1, top - 1, LightTheme.TEXT)
+        marker(pixel(a), mint); marker(pixel(b), gold); marker(cursor, LightTheme.TEXT)
+        text("${time(now)} / ${time(wave.frames)}   ${now * 100 / wave.frames}%", x, y + 23)
+        text(if (mode == 1) "루프 반복" else "본곡", x + w - 52, y + 23, mint)
         text(time(view), x, bottom + 4)
         val end = time(view + span)
         text(end, x + w - font.width(end), bottom + 4)
         val center = if (inside(mx.toDouble(), my.toDouble())) time(frame(mx.toDouble())) else "구간 ${time(b - a)}"
         text(center, x + (w - font.width(center)) / 2, bottom + 4, gold)
-        text("A  시작   ${time(a)}", x, bottom + 47, mint)
-        text("B  종료   ${time(b)}", x, bottom + 68, gold)
+        for (i in 0..1) {
+            val color = if (i == 0) mint else gold
+            val title = if (i == 0) "A  시작" else "B  종료"
+            val value = time(if (i == 0) a else b)
+            val start = cardX(i) + (cardW - 170) / 2
+            text(title, start, bottom + 55, color)
+            text(value, start + 170 - font.width(value), bottom + 55, color)
+        }
         val note = audio.message.ifBlank { status }.ifBlank {
             if (audio.gain == 0f) "음량이 0입니다. 곡 또는 게임 음량을 확인하세요."
             else "클릭 이동 · Shift+클릭 A · 우클릭 B · 휠 확대"
         }
-        text(font.plainSubstrByWidth(note, w), x, bottom + 112, 0xABC6DC)
-        if (w > 340) text("연결 듣기  B 직전 2초 → A 반복   |   구간 적용 후 편집기에서 저장", x, bottom + 125, 0xABC6DC)
+        text(font.plainSubstrByWidth(note, w), x, bottom + 129, LightTheme.TEXT_DIM)
+        if (w > 340) text("연결 듣기  B 직전 2초 → A 반복   |   구간 적용 후 편집기에서 저장", x, bottom + 142, LightTheme.TEXT_DIM)
     }
 
     override fun onClose() { minecraft!!.setScreen(parent) }

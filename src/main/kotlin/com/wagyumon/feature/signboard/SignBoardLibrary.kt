@@ -282,6 +282,11 @@ object SignBoardLibrary : WagyumonModule {
         val dir = if (Files.isRegularFile(fontDir.resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS)) fontDir else legacyFonts
         return safeFile(dir, name)
     }
+    private fun loadFont(name: String): Font {
+        // File-backed loading avoids copying large server fonts to temporary files.
+        return Font.createFont(Font.TRUETYPE_FONT, fontFile(name).toFile())
+    }
+
     private fun safeFile(folder: Path, name: String): Path {
         val base = folder.toRealPath()
         val path = base.resolve(name).toRealPath()
@@ -305,11 +310,8 @@ object SignBoardLibrary : WagyumonModule {
         val shapes = lines.mapIndexed { i, line ->
             val style = styles[i]
             style.validate()
-            val base = fonts.getOrPut(style.font.ifEmpty { s.font }) {
-                val file = fontFile(style.font.ifEmpty { s.font })
-                require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
-                Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
-            }
+            val fontName = style.font.ifEmpty { s.font }
+            val base = fonts.getOrPut(fontName) { loadFont(fontName) }
             val flags = (if (style.bold) Font.BOLD else 0) or (if (style.italic) Font.ITALIC else 0)
             val glyphs = base.deriveFont(flags, 100f).createGlyphVector(g.fontRenderContext, line)
             java.awt.geom.Path2D.Double(java.awt.geom.Path2D.WIND_NON_ZERO).apply {
@@ -410,9 +412,7 @@ object SignBoardLibrary : WagyumonModule {
                     styledText(g, s, width, height)
                 } else {
                     require(s.text.length <= 256) { "문구는 최대 256자" }
-                    val file = fontFile(s.font)
-                    require(Files.size(file) <= 16 * 1024 * 1024) { "폰트 최대 16 MiB" }
-                    val base = Files.newInputStream(file).use { Font.createFont(Font.TRUETYPE_FONT, it) }
+                    val base = loadFont(s.font)
                     val lines = if (s.vertical && !s.text.contains('\n')) s.text.codePoints().toArray().map { String(Character.toChars(it)) } else s.text.split('\n')
                     require(lines.size <= 32) { "최대 32줄" }
                     val cell = height.toFloat() / lines.size

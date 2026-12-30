@@ -26,6 +26,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
+import net.minecraft.client.renderer.RenderType
 import kotlin.math.roundToInt
 
 private const val LABEL_SCALE = 0.8f
@@ -209,6 +210,13 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 if (turningOn && !weather.enabled) flightMessage = "날씨를 불러올 수 없습니다."
                 rebuildWidgets()
             }).setTooltip(Tooltip.create(Component.literal("실시간 날씨 표시 / 숨기기")))
+            if (data.config.railLines.isNotEmpty()) {
+                addRenderableWidget(DexButton(58, compassY + 28, 44, 15, "노선도", { accent },
+                    filled = TownNavigation.showRailways) {
+                    TownNavigation.showRailways = !TownNavigation.showRailways
+                    rebuildWidgets()
+                }).setTooltip(Tooltip.create(Component.literal("철도 노선과 역번호 표시 / 숨기기")))
+            }
             val dest = TownNavigation.target
             addRenderableWidget(DexButton(11, compassY + 62, 52, 15, if (dest == null) "길 안내" else "안내 중",
                 { accent }, filled = dest != null) { navigationMenu() }).setTooltip(Tooltip.create(Component.literal(
@@ -472,8 +480,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
         fun describe(place: MapPlace) = Component.literal("${nameOf(place)} · ${if (visited(place)) "방문함" else "미방문"}" + guide(place))
         g.enableScissor(left, top, left + mapWidth, top + mapHeight)
-        val station = if (!editing && TownNavigation.showRailways)
-            railways.draw(g, zoom, mouseX, mouseY, ::project) else null
+        val showRail = !editing && TownNavigation.showRailways
+        if (showRail) railways.drawTracks(g, zoom, ::project)
         val goal = if (editing) null else TownNavigation.target?.let { project(it) }
         if (goal != null) playerPoint()?.let { (x, y) ->
             val dx = goal.first - x
@@ -579,6 +587,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             if (mouseX in x - 6..x + 6 && mouseY in y - 6..y + 6)
                 hover = Component.literal(pin.target.label() + "\n클릭 · 길 안내")
         }
+        val station = if (showRail) railways.drawNumbers(g, zoom, mouseX, mouseY, ::project) else null
         if (station != null && onMap(mouseX, mouseY)) {
             hover = Component.literal(station + (hover?.let { "\n" + it.string } ?: ""))
         }
@@ -704,6 +713,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         facilityMarkers?.let { return it }
         val markers = mutableListOf<Marker>()
         for (pin in pins) {
+            if (TownNavigation.showRailways && railways.replaces(pin)) continue
             val (x, y) = project(pin.target) ?: continue
             if (!onMap(x, y)) continue
             val base = y + if (pin.approximate) 15 else 0
@@ -892,17 +902,34 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     private fun wildBadge(g: GuiGraphics, label: MapLabel, known: Boolean, chosen: Boolean) {
-        val (edge, face) = when {
-            chosen -> 0xFFFFD569.toInt() to 0xFF1957A8.toInt()
-            known -> 0xFF86F0DF.toInt() to 0xFF103B50.toInt()
-            else -> 0xFFE2EBF3.toInt() to 0xFF506174.toInt()
+        val blue = when {
+            chosen -> 0xFF005DC4.toInt()
+            known -> 0xFF007FF5.toInt()
+            else -> 0xFF527CA8.toInt()
         }
-        val radius = label.h / 2f
-        DexDraw.roundRect(g, label.x, label.y, label.w, label.h, edge, radius)
-        DexDraw.roundRect(g, label.x + 1, label.y + 1, label.w - 2, label.h - 2, face, radius - 1f)
+        val matrix = g.pose().last().pose()
+        val buffer = g.bufferSource().getBuffer(RenderType.gui())
+        val center = label.x + label.w * .5f
+        val shoulder = label.y + label.h * .8f
+        fun shield(inset: Float, color: Int) {
+            val l = label.x + inset
+            val r = label.x + label.w - inset
+            val t = label.y + inset
+            val side = shoulder - inset * .62f
+            val tip = label.y + label.h - inset * 1.12f
+            fun point(x: Float, y: Float) {
+                buffer.addVertex(matrix, x, y, 0f).setColor(color)
+            }
+            // Both halves share the center seam, keeping the diagonal edges smooth at any GUI scale.
+            point(l, t); point(l, side); point(center, tip); point(center, t)
+            point(center, t); point(center, tip); point(r, side); point(r, t)
+        }
+        shield(0f, blue)
+        shield(label.w * .055f, if (chosen) 0xFFFFD569.toInt() else -1)
+        shield(label.w * .125f, blue)
         val text = DexDraw.bold(label.text)
         val sx = label.x + (label.w - font.width(text) * label.scale) / 2f
-        val sy = label.y + radius - 4f * label.scale
+        val sy = label.y + label.h * .445f - 4f * label.scale
         DexDraw.scaled(g, font, text, sx, sy, label.scale, -1)
     }
 
@@ -938,7 +965,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             val wild = WILD_NUMBER.containsMatchIn(place.name)
             val scale = if (wild) maxOf(.8f, routeScale) else routeScale
             val w = (font.width(DexDraw.bold(number)) * scale).roundToInt() + (if (wild) 7 else 4)
-            val rh = (font.lineHeight * scale).roundToInt() + (if (wild) 4 else 2)
+            val rh = if (wild) (w * 1.22f).roundToInt() else (font.lineHeight * scale).roundToInt() + 2
             val route = MapLabel(index, number, (x - w / 2).coerceIn(left, maxOf(left, left + mapWidth - w)),
                 (y - rh / 2).coerceIn(top, maxOf(top, top + mapHeight - rh)), w, rh, scale, route = true)
             if (wild) {
@@ -1040,6 +1067,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun overMap(mx: Double, my: Double): Boolean {
         if (!editing && mx >= 11 && mx < 63 && my >= compassY + 62 && my < compassY + 77) return false
+        if (!editing && data.config.railLines.isNotEmpty() && mx >= 58 && mx < 102 &&
+            my >= compassY + 28 && my < compassY + 43) return false
         if (overCompass(mx, my)) return false
         if (!editing && mx >= 11 && mx < 72 && my >= compassY + 28 && my < compassY + (if (showWeather) 58 else 43)) return false
         if (mx < left || mx >= left + mapWidth || my < top || my >= top + mapHeight) return false
@@ -1104,6 +1133,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             }
         }
         if (!overMap(mouseX, mouseY)) return false
+        if (!editing && TownNavigation.showRailways) railways.targetAt(mouseX, mouseY)?.let {
+            TownNavigation.target = it
+            rebuildWidgets()
+            return true
+        }
         visiblePins().lastOrNull { mouseX >= it.x - 6 && mouseX <= it.x + 6 &&
             mouseY >= it.y - 6 && mouseY <= it.y + 6 }?.let {
             TownNavigation.target = it.pin.target
