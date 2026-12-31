@@ -85,13 +85,13 @@ class StatsScreen(private val data: StatsPayload) : Screen(Component.literal("�
         left = (width - panelW) / 2
         top = (height - panelH) / 2
         dragging = false
-        if (notes.isNotEmpty()) addRenderableWidget(LightTheme.button(right - 104, top + 5, 61, 18,
+        if (notes.isNotEmpty()) addRenderableWidget(LightTheme.button(right - 81, top + 5, 61, 18,
             if (guide) "기록 보기" else "집계 기준", filled = guide) {
             guide = !guide
             scroll = 0
             rebuildWidgets()
         })
-        addRenderableWidget(LightTheme.button(right - 39, top + 5, 39, 18, "닫기") { onClose() })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(right, top + 5) { onClose() })
     }
 
     override fun isPauseScreen() = false

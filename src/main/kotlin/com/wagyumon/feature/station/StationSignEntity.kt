@@ -55,6 +55,7 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
 
     override fun saveAdditional(tag: CompoundTag, registries: HolderLookup.Provider) {
         super.saveAdditional(tag, registries)
+        tag.putBoolean("Entrance", entrance)
         tag.putBoolean("Leftward", leftward)
         tag.putFloat("Width", placement.width)
         tag.putFloat("Height", placement.height)

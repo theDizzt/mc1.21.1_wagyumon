@@ -714,8 +714,8 @@ NPC 클래스는 기본 탭 또는 JSON에서 설정합니다. 이동 경로와 
 
 ```json
 "battle": {
-  "wild": "bgm52",
-  "victory": "bgm53",
+  "wild": "bgm_c02",
+  "victory": "bgm_c01",
   "victoryOnCapture": false,
   "trainer": "trainer_normal"
 }

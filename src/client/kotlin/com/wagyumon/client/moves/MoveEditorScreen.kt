@@ -114,7 +114,7 @@ class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 �
         }
         val canEdit = hasDetail() && !busy && state["supported"].asBoolean && state["error"].asString.isEmpty()
         val bw = ((width - right - 10) / 3).coerceAtLeast(40)
-        button("저장", right, height - 48, bw, canEdit) {
+        button("저장", right + bw * 2, height - 48, bw, canEdit) {
             try {
                 val d = MoveSpec(power.toDouble(), accuracy.toDouble(), pp.toInt()).also { it.validate() }
                 confirm("${name(selected)}의 수치를 저장할까요? 실제 적용은 [반영]에서 합니다.") { request("save", d) }
@@ -123,13 +123,13 @@ class MoveEditorScreen(initial: JsonObject) : Screen(Component.literal("실제 �
         button("기본값 복원", right + bw, height - 48, bw, canEdit) {
             confirm("${name(selected)}을 Cobblemon·데이터팩 기본값으로 복원 저장할까요?") { request("reset") }
         }
-        button("반영", right + bw * 2, height - 48, bw, !busy && state["supported"].asBoolean) {
+        button("반영", right, height - 48, bw, !busy && state["supported"].asBoolean) {
             confirm("저장된 모든 기술 변경을 반영합니다. 진행 중인 배틀이 없어야 합니다. 저장하지 않은 입력은 적용되지 않습니다.") { request("apply") }
         }
         button("새로고침", 8, height - 48, left - 8, !busy) {
             if (dirty) confirm("저장하지 않은 입력을 버리고 다시 불러올까요?") { request("get") } else request("get")
         }.tooltip = Tooltip.create(Component.literal("외부 파일 수정은 [반영] 또는 /reload로 읽습니다."))
-        button("닫기", width - 52, 6, 44) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
     }
 
     private val listWidgets = mutableListOf<Button>()

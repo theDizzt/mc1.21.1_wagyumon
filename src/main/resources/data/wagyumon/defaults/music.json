@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "tracks": [
     {
-      "id": "bgm01",
+      "id": "bgm_a01",
       "title": "",
       "gameTitle": "",
-      "file": "bgm01.ogg",
+      "file": "bgm_a01.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -14,10 +14,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm02",
+      "id": "bgm_a02",
       "title": "",
       "gameTitle": "",
-      "file": "bgm02.ogg",
+      "file": "bgm_a02.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -26,10 +26,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm03",
+      "id": "bgm_a03",
       "title": "",
       "gameTitle": "",
-      "file": "bgm03.ogg",
+      "file": "bgm_a03.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -38,10 +38,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm04",
+      "id": "bgm_a04",
       "title": "",
       "gameTitle": "",
-      "file": "bgm04.ogg",
+      "file": "bgm_a04.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -50,10 +50,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm06",
+      "id": "bgm_a06",
       "title": "",
       "gameTitle": "",
-      "file": "bgm06.ogg",
+      "file": "bgm_a06.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -62,10 +62,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm07",
+      "id": "bgm_a07",
       "title": "",
       "gameTitle": "",
-      "file": "bgm07.ogg",
+      "file": "bgm_a07.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -74,10 +74,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm08",
+      "id": "bgm_a08",
       "title": "",
       "gameTitle": "",
-      "file": "bgm08.ogg",
+      "file": "bgm_a08.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -86,10 +86,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm10",
+      "id": "bgm_a10",
       "title": "",
       "gameTitle": "",
-      "file": "bgm10.ogg",
+      "file": "bgm_a10.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -98,10 +98,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm11",
+      "id": "bgm_a11",
       "title": "",
       "gameTitle": "",
-      "file": "bgm11.ogg",
+      "file": "bgm_a11.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -110,10 +110,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm12",
+      "id": "bgm_a12",
       "title": "",
       "gameTitle": "",
-      "file": "bgm12.ogg",
+      "file": "bgm_a12.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -122,10 +122,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm19",
+      "id": "bgm_b01",
       "title": "",
       "gameTitle": "",
-      "file": "bgm19.ogg",
+      "file": "bgm_b01.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -134,10 +134,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm20",
+      "id": "bgm_b02",
       "title": "",
       "gameTitle": "",
-      "file": "bgm20.ogg",
+      "file": "bgm_b02.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -146,10 +146,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm21",
+      "id": "bgm_b03",
       "title": "",
       "gameTitle": "",
-      "file": "bgm21.ogg",
+      "file": "bgm_b03.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -158,10 +158,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm23",
+      "id": "bgm_b05",
       "title": "",
       "gameTitle": "",
-      "file": "bgm23.ogg",
+      "file": "bgm_b05.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -170,10 +170,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm24",
+      "id": "bgm_b06",
       "title": "",
       "gameTitle": "",
-      "file": "bgm24.ogg",
+      "file": "bgm_b06.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -182,10 +182,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm25",
+      "id": "bgm_b07",
       "title": "",
       "gameTitle": "",
-      "file": "bgm25.ogg",
+      "file": "bgm_b07.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -194,10 +194,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm26",
+      "id": "bgm_b08",
       "title": "",
       "gameTitle": "",
-      "file": "bgm26.ogg",
+      "file": "bgm_b08.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -206,10 +206,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm27",
+      "id": "bgm_b09",
       "title": "",
       "gameTitle": "",
-      "file": "bgm27.ogg",
+      "file": "bgm_b09.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -218,10 +218,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm28",
+      "id": "bgm_b10",
       "title": "",
       "gameTitle": "",
-      "file": "bgm28.ogg",
+      "file": "bgm_b10.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -230,10 +230,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm29",
+      "id": "bgm_b11",
       "title": "",
       "gameTitle": "",
-      "file": "bgm29.ogg",
+      "file": "bgm_b11.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -242,10 +242,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm30",
+      "id": "bgm_b12",
       "title": "",
       "gameTitle": "",
-      "file": "bgm30.ogg",
+      "file": "bgm_b12.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -254,10 +254,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm32",
+      "id": "bgm_b14",
       "title": "",
       "gameTitle": "",
-      "file": "bgm32.ogg",
+      "file": "bgm_b14.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -266,10 +266,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm33",
+      "id": "bgm_b15",
       "title": "",
       "gameTitle": "",
-      "file": "bgm33.ogg",
+      "file": "bgm_b15.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -278,10 +278,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm52",
+      "id": "bgm_c02",
       "title": "야생 포켓몬 배틀",
       "gameTitle": "포켓몬 선 vs 악",
-      "file": "bgm52.ogg",
+      "file": "bgm_c02.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -290,10 +290,10 @@
       "loopEndSeconds": 0
     },
     {
-      "id": "bgm53",
+      "id": "bgm_c01",
       "title": "배틀 승리",
       "gameTitle": "하나지방",
-      "file": "bgm53.ogg",
+      "file": "bgm_c01.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -303,8 +303,8 @@
     }
   ],
   "battle": {
-    "wild": "bgm52",
-    "victory": "bgm53",
+    "wild": "bgm_c02",
+    "victory": "bgm_c01",
     "victoryOnCapture": true,
     "trainer": ""
   }

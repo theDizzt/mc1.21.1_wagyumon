@@ -1,0 +1,9 @@
+{
+  "variants": {
+    "half=lower": { "model": "wagyumon:block/marsh_reed_lower" },
+    "half=upper": [
+      { "model": "wagyumon:block/marsh_reed_upper", "weight": 2 },
+      { "model": "wagyumon:block/marsh_reed_tuft" }
+    ]
+  }
+}

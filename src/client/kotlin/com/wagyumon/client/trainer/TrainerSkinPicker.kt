@@ -116,12 +116,12 @@ class TrainerSkinPicker(private val parent: Screen, private var current: String,
         button(if (legacy) "레거시 (4px 팔)" else if (model == "slim") "모델: 슬림 (3px 팔)" else "모델: 기본 (4px 팔)", px, height - 114, pw) {
             model = if (model == "slim") "default" else "slim"; rebuildWidgets()
         }.active = !legacy
-        button("이 스킨 사용", px, height - 91, pw) { choose(focused) }.active = skins.any { it.id == focused }
+        button("이 스킨 사용", px, height - 22, pw) { choose(focused) }.active = skins.any { it.id == focused }
         button("파일 스킨 사용 안 함", px, height - 68, pw) { choose("") }
         button("폴더 새로고침", px, height - 45, pw) {
             if (WagyumonClientNetwork.send(TrainerSkinRequest("reload"))) message = "서버에서 trainer_skins 폴더를 다시 읽는 중…"
         }
-        button("취소 · 돌아가기", px, height - 22, pw) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(px + pw, 6) { onClose() })
         results()
     }
 

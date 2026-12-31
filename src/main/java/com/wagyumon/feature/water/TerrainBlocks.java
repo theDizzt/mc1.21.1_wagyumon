@@ -33,6 +33,9 @@ public final class TerrainBlocks {
             .mapColor(MapColor.WATER).sound(SoundType.MUD).instabreak().noCollission().noOcclusion());
 
     public static void register() {
+        register("marsh_reed", MARSH_REED);
+        net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(
+                net.minecraft.world.item.CreativeModeTabs.NATURAL_BLOCKS).register(entries -> entries.accept(MARSH_REED));
         register("soft_mud", MUD);
         register("shallow_puddle", PUDDLE);
     }
@@ -42,6 +45,10 @@ public final class TerrainBlocks {
         Registry.register(BuiltInRegistries.BLOCK, id, block);
         Registry.register(BuiltInRegistries.ITEM, id, new BlockItem(block, new Item.Properties()));
     }
+
+    public static final Block MARSH_REED = new MarshReed(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.PLANT).sound(SoundType.WET_GRASS).instabreak().noCollission().noOcclusion()
+            .pushReaction(net.minecraft.world.level.material.PushReaction.DESTROY));
 
     private static final class SoftMud extends Block {
         private static final MapCodec<SoftMud> CODEC = simpleCodec(SoftMud::new);

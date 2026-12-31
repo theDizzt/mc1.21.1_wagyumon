@@ -42,8 +42,8 @@ class TowerScreen(private var data: JsonObject) : Screen(Component.literal("랜�
         button("도전 종료", left + 18 + w * 2, height - 62, w, active) {
             confirm("현재 도전을 종료할까요? 현재 배틀은 승리로 처리되지 않으며 이미 얻은 기록과 보상은 유지됩니다.", "quit")
         }
-        button("새로고침", left + 8, height - 36, w) { send("refresh") }
-        button("닫기", left + panelWidth - w - 8, height - 36, w) { onClose() }
+        button("새로고침", left + panelWidth - w - 8, height - 36, w) { send("refresh") }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelWidth - 6, 12) { onClose() })
     }
     override fun tick() {
         if (waiting && ++ticks > 200) { waiting = false; localMessage = "응답 지연. 메뉴를 다시 열어 상태를 확인하세요."; rebuildWidgets() }

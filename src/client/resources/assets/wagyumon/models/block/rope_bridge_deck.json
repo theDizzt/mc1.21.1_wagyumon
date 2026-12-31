@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle":"minecraft:block/oak_planks","wood":"minecraft:block/oak_planks","aged":"minecraft:block/spruce_planks","beam":"minecraft:block/stripped_dark_oak_log","rope":"minecraft:block/stripped_oak_log","knot":"minecraft:block/stripped_spruce_log"},
+  "elements": [
+    {"from":[0,2,0.1],"to":[16,4,3.9],"faces":{"up":{"texture":"#wood"},"down":{"texture":"#wood"},"north":{"texture":"#wood"},"east":{"texture":"#wood"},"south":{"texture":"#wood"},"west":{"texture":"#wood"}}},
+    {"from":[0,2,4.1],"to":[16,4,7.9],"faces":{"up":{"texture":"#aged"},"down":{"texture":"#aged"},"north":{"texture":"#aged"},"east":{"texture":"#aged"},"south":{"texture":"#aged"},"west":{"texture":"#aged"}}},
+    {"from":[0,2,8.1],"to":[16,4,11.9],"faces":{"up":{"texture":"#wood"},"down":{"texture":"#wood"},"north":{"texture":"#wood"},"east":{"texture":"#wood"},"south":{"texture":"#wood"},"west":{"texture":"#wood"}}},
+    {"from":[0,2,12.1],"to":[16,4,15.9],"faces":{"up":{"texture":"#wood"},"down":{"texture":"#wood"},"north":{"texture":"#wood"},"east":{"texture":"#wood"},"south":{"texture":"#wood"},"west":{"texture":"#wood"}}},
+    {"from":[1,0,0],"to":[3,2,16],"faces":{"up":{"texture":"#beam"},"down":{"texture":"#beam"},"north":{"texture":"#beam"},"east":{"texture":"#beam"},"south":{"texture":"#beam"},"west":{"texture":"#beam"}}},
+    {"from":[13,0,0],"to":[15,2,16],"faces":{"up":{"texture":"#beam"},"down":{"texture":"#beam"},"north":{"texture":"#beam"},"east":{"texture":"#beam"},"south":{"texture":"#beam"},"west":{"texture":"#beam"}}}
+  ]
+}

@@ -180,7 +180,7 @@ class CardCustomizeScreen(private val parent: Screen, private val data: TrainerC
             }
         }
         val half = controlW / 2
-        button(x0, panelY + h - 24, half - 2, "취소") { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x0 + controlW, panelY + 4) { onClose() })
         button(x0 + half + 2, panelY + h - 24, half - 2, "저장", true) { save() }
     }
 

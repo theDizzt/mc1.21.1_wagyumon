@@ -45,7 +45,7 @@ internal abstract class CatalogDexScreen<T : Any>(
 
     override fun init() {
         first = first.coerceIn(0, maxOf(0, shown.size - rows))
-        addRenderableWidget(DexButton(width - 80, 6, 70, 16, "포켓몬 도감", { blue }) { onClose() })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 8, 6) { onClose() })
         val search = addRenderableWidget(EditBox(font, 11, 31, width - 214, 16, Component.literal(hint)))
         search.setHint(Component.literal(hint))
         search.value = query

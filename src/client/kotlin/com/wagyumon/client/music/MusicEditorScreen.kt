@@ -67,18 +67,18 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         val bottom = height - 26
         addRenderableWidget(Button.builder(Component.literal("§a저장")) { save() }
             .tooltip(Tooltip.create(Component.literal("모든 탭의 수정을 저장하고 바로 적용합니다.")))
-            .bounds(6, bottom, 60, 20).build())
+            .bounds(width - 66, bottom, 60, 20).build())
         addRenderableWidget(Button.builder(Component.literal("되돌리기")) {
             draft = Draft(data)
             selected = selected.coerceAtMost(draft.tracks.size - 1)
             message = "저장된 값으로 되돌렸습니다."
             messageOk = true
             rebuildWidgets()
-        }.bounds(70, bottom, 60, 20).build())
+        }.bounds(width - 130, bottom, 60, 20).build())
         addRenderableWidget(Button.builder(Component.literal("■ 미리듣기 정지")) {
             WagyumonClientNetwork.send(MusicEditorPreviewPayload(""))
-        }.bounds(134, bottom, 90, 20).build())
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(width - 56, bottom, 50, 20).build())
+        }.bounds(width - 224, bottom, 90, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
     }
 
     // --- 곡 탭
@@ -86,7 +86,9 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         val x = 6
         val top = 48
         addRenderableWidget(Button.builder(Component.literal("+ 새 곡")) {
-            draft.tracks += EditTrack(MusicTrack(id = draft.newId(), file = data.files.firstOrNull() ?: ""), isNew = true)
+            val file = data.files.firstOrNull { name -> draft.tracks.none { it.file == name || it.introFile == name } }
+                ?: data.files.firstOrNull().orEmpty()
+            draft.tracks += EditTrack(MusicTrack(id = draft.newId(file), file = file), isNew = true)
             selected = draft.tracks.size - 1
             listScroll = Int.MAX_VALUE
             rebuildWidgets()
@@ -142,7 +144,10 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
             label("§7사운드 이벤트: ${t.sound}", rx + labelW, y)
         } else {
             picker(rx + labelW, y, 200, t.file.ifEmpty { "§c(선택)" } + if (t.file.isNotEmpty() && t.file !in data.files) " §c(없음)" else "") {
-                open("음원 파일", fileOptions, t.file) { t.file = it }
+                open("음원 파일", fileOptions, t.file) { file ->
+                    if (t.isNew && t.id == draft.newId(t.file, t)) t.id = draft.newId(file, t)
+                    t.file = file
+                }
             }
         }
         y += 22
@@ -317,7 +322,7 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         if (tab == 0 && data.badFiles.isNotEmpty()) {
             graphics.drawString(font, "§7이름 규칙(영문·숫자·_-)에 맞지 않아 쓸 수 없는 파일 ${data.badFiles.size}개", leftWidth + 16, height - 52, 0xFFFFFF)
         }
-        if (draft.changed()) graphics.drawString(font, "§6● 저장하지 않은 변경", 230, height - 20, 0xFFFFFF)
+        if (draft.changed()) graphics.drawString(font, "§6● 저장하지 않은 변경", 6, height - 20, 0xFFFFFF)
         graphics.drawString(font, (if (messageOk) "§a" else "§c") + message, 8, height - 40, 0xFFFFFF)
     }
 
@@ -388,9 +393,12 @@ class MusicEditorScreen(private var data: MusicEditorDataPayload) : Screen(Compo
         var victoryOnCapture = data.battle.victoryOnCapture
         var trainer = data.battle.trainer
 
-        fun newId(): String {
-            val used = tracks.map { it.id }.toSet()
-            return generateSequence(1) { it + 1 }.map { "bgm%02d".format(it) }.first { it !in used }
+        fun newId(file: String, current: EditTrack? = null): String {
+            val used = tracks.filterNot { it === current }.map { it.id }.toSet()
+            val stem = file.removeSuffix(".ogg").lowercase()
+            if (stem.matches(Regex("bgm_[abc][0-9]{2,3}")) && stem !in used) return stem
+            val prefix = stem.takeIf { it.matches(Regex("bgm_[abc][0-9]{2,3}")) }?.take(5) ?: "bgm_a"
+            return generateSequence(1) { it + 1 }.map { prefix + it.toString().padStart(2, '0') }.first { it !in used }
         }
 
         fun changed(): Boolean =

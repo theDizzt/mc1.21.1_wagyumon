@@ -120,6 +120,11 @@ object LightTheme {
     fun banner(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int) =
         tile(g, x, y, w, h, ACCENT_PALE, 0xFFFFE9DF.toInt())
 
+    fun closeButton(right: Int, top: Int, onPress: () -> Unit) =
+        DexButton(right - 16, top, 16, 16, "✕", { DANGER }, onPress = onPress).apply {
+            setTooltip(net.minecraft.client.gui.components.Tooltip.create(net.minecraft.network.chat.Component.literal("닫기")))
+        }
+
     /** 도감 스타일 버튼 ([filled] = 고른 것·주요 동작). */
     fun button(x: Int, y: Int, w: Int, h: Int, label: String, filled: Boolean = false, onPress: () -> Unit) =
         DexButton(x, y, w, h, label, { ACCENT }, filled, onPress = onPress)

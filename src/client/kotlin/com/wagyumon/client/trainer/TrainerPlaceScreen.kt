@@ -43,7 +43,7 @@ class TrainerPlaceScreen(private val view: TrainerPlaceView) : Screen(Component.
         search.value = query
         search.setResponder { query = it; scroll.reset(); layoutList() }
         addRenderableWidget(search)
-        addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(width / 2 - 40, height - 26, 80, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelW - 5, 5) { onClose() })
         setInitialFocus(search)
         layoutList()
     }

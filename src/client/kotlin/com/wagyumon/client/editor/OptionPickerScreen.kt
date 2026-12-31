@@ -48,13 +48,13 @@ open class OptionPickerScreen(
         val bottom = height - 28
         if (preferred.isNotEmpty()) {
             // 추천만 보는 중이면 채운 버튼
-            addRenderableWidget(LightTheme.button(width / 2 - 154, bottom, 100, 18, toggleLabel(), filled = preferredOnly) {
+            addRenderableWidget(LightTheme.button(width - 212, bottom, 100, 18, toggleLabel(), filled = preferredOnly) {
                 preferredOnly = !preferredOnly
                 rebuildWidgets()
             })
         }
-        addRenderableWidget(LightTheme.button(width / 2 - 50, bottom, 100, 18, "선택", filled = true) { pick(list.selected?.option) })
-        addRenderableWidget(LightTheme.button(width / 2 + 54, bottom, 100, 18, "취소") { onClose() })
+        addRenderableWidget(LightTheme.button(width - 108, bottom, 100, 18, "선택", filled = true) { pick(list.selected?.option) })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
 
         setInitialFocus(search)
         refresh()

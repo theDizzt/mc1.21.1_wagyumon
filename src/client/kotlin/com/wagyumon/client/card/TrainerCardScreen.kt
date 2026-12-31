@@ -95,12 +95,13 @@ class TrainerCardScreen(private val data: TrainerCardPayload) : Screen(Component
         cardScale = ((height - 44) / H.toFloat()).coerceIn(0.6f, 1.25f)
         if (signature == null && data.signature.isNotEmpty()) signature = SignatureTexture.create().also { it.update(data.signature) }
         val bottom = cy + (H * cardScale / 2).toInt() + 6
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         val labels = when (data.relation) {
-            CardRelation.SELF -> listOf("뒤집기", "꾸미기", "닉네임 변경", "서명하기", "카드첩", "닫기")
-            CardRelation.STRANGER -> listOf("뒤집기", "카드 교환 신청", "닫기")
-            CardRelation.SENT -> listOf("뒤집기", "신청 보냄", "닫기")
-            CardRelation.RECEIVED -> listOf("뒤집기", "교환 수락", "거절", "닫기")
-            else -> listOf("뒤집기", "카드첩", "닫기")
+            CardRelation.SELF -> listOf("뒤집기", "꾸미기", "닉네임 변경", "서명하기", "카드첩")
+            CardRelation.STRANGER -> listOf("뒤집기", "카드 교환 신청")
+            CardRelation.SENT -> listOf("뒤집기", "신청 보냄")
+            CardRelation.RECEIVED -> listOf("뒤집기", "교환 수락", "거절")
+            else -> listOf("뒤집기", "카드첩")
         }
         val bw = minOf(if (labels.size <= 3) 80 else 60, (width - 16) / labels.size - 4)
         var x = cx - (labels.size * bw + (labels.size - 1) * 4) / 2

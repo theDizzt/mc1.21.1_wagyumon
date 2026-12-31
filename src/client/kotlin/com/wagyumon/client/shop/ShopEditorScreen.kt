@@ -138,9 +138,9 @@ class ShopEditorScreen(private var view: ShopEditorView) : Screen(Component.lite
         if (content.finish()) { rebuildWidgets(); return }
 
         val bw = 64
-        button("저장", left + panelW - 3 * (bw + 4) - 4, footer, bw) { save() }
+        button("저장", left + panelW - (bw + 4) - 4, footer, bw) { save() }
         button("삭제", left + panelW - 2 * (bw + 4) - 4, footer, bw, active = view.originalId.isNotEmpty()) { delete() }
-        button("닫기", left + panelW - (bw + 4) - 4, footer, bw) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelW - 5, top + 2) { onClose() })
     }
 
     private fun discard(action: () -> Unit) {

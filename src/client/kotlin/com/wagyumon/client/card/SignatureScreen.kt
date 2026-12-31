@@ -36,10 +36,11 @@ class SignatureScreen(private val parent: Screen, initial: ByteArray) : Screen(C
             "되돌리기" to { undo.removeLastOrNull()?.copyInto(bits); refresh() },
             "모두 지우기" to { push(); bits.fill(0); refresh() },
             "저장" to ::save,
-            "취소" to { minecraft?.setScreen(parent) },
         )
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         val bw = 62
-        var x = width / 2 - (buttons.size * bw + (buttons.size - 1) * 4) / 2
+        val rowWidth = buttons.size * bw + (buttons.size - 1) * 4
+        var x = maxOf(padX + CardSignature.WIDTH * scale - rowWidth, (width - rowWidth) / 2)
         buttons.forEach { (label, action) ->
             addRenderableWidget(Button.builder(Component.literal(label)) { action() }.bounds(x, y, bw, 18).build())
             x += bw + 4

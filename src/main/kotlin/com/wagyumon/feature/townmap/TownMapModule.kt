@@ -52,6 +52,12 @@ object TownMapModule : WagyumonModule {
     internal fun satelliteEnabled() = satellite != null
     internal fun railwayReloadStatus(previousRevision: Long): String? {
         if (regionRevision == previousRevision || regionRevision != RegionModule.revision) return null
+        return railwayStatus()
+    }
+
+    private fun railwayStatus(): String {
+        if (railwayError) return "역명판 반영 실패 · 서버 로그 확인"
+        if (StationSignIndex.busy || StationSignIndex.failed) return StationSignIndex.status()
         return "노선도 갱신 완료 · 역 ${config.railStations.size}곳 · 노선 ${config.railLines.size}개"
     }
     private fun modeFile(server: MinecraftServer) =
@@ -62,6 +68,7 @@ object TownMapModule : WagyumonModule {
     private val opened = mutableMapOf<UUID, Int>()
 
     override fun onInitialize() {
+        StationSignIndex.register()
         TownMapFlight.register()
         FlightMonuments.register()
         TownWeatherLayer.register()
@@ -132,6 +139,8 @@ object TownMapModule : WagyumonModule {
         imageInputs = null
         rendering = false
         TownMapFlight.clear()
+        StationSignIndex.clear()
+        railwayError = false
         pending.clear(); opened.clear(); image = byteArrayOf(); config = TownMapConfig()
         checkpoints = emptyList()
         imageWidth = 0; imageHeight = 0; hash = ""
@@ -143,6 +152,25 @@ object TownMapModule : WagyumonModule {
         FlightMonuments.leave(player)
         TownMapFlight.leave(player)
         TownWeatherLayer.leave(player.uuid)
+    }
+
+    private var railwayError = false
+
+    private fun publishRailways(base: TownMapConfig) {
+        val previous = config
+        val next = if (StationSignIndex.busy || StationSignIndex.failed || railwayError) null else
+            runCatching { StationSignIndex.apply(base) }.onFailure {
+                railwayError = true
+                Wagyumon.LOGGER.error("역명판 반영 실패 · 이전 노선도 유지", it)
+            }.getOrNull()
+        config = next ?: if (previous.dimension == base.dimension && previous.railStations.isNotEmpty())
+            base.copy(railStations = previous.railStations, railLines = previous.railLines) else base
+        val server = Wagyumon.server
+        val railChanged = previous.railStations != config.railStations || previous.railLines != config.railLines
+        if (railChanged && server != null && opened.isNotEmpty()) {
+            val update = RailwayUpdate(config.railStations, config.railLines)
+            server.playerList.players.filter { it.uuid in opened }.forEach { WagyumonNetwork.send(it, update) }
+        }
     }
 
     private fun reload(mode: Boolean? = null, forceImage: Boolean = false): Boolean = try {
@@ -181,17 +209,16 @@ object TownMapModule : WagyumonModule {
             imageInputs = inputs
         } else if (mode != null && server != null) saveMode(server, mode)
         // In-flight transfers own immutable PNG snapshots, including during a metadata-only refresh.
-        val railChanged = config.railStations != next.railStations || config.railLines != next.railLines
-        source = written; config = next
+        source = written
+        val level = server?.allLevels?.firstOrNull { it.dimension().location().toString() == next.dimension }
+        railwayError = level == null
+        if (level != null) StationSignIndex.start(level, next)
+        publishRailways(next)
         val mapped = config.places.map { it.region }.toSet()
         checkpoints = RegionModule.definitions().filter {
             it.dimension == config.dimension && it.fly?.enabled == true && it.id in mapped
         }
         regionRevision = RegionModule.revision
-        if (railChanged && server != null && opened.isNotEmpty()) {
-            val update = RailwayUpdate(next.railStations, next.railLines)
-            server.playerList.players.filter { it.uuid in opened }.forEach { WagyumonNetwork.send(it, update) }
-        }
         TownWeatherLayer.invalidate()
         TownMapFlight.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
@@ -385,6 +412,13 @@ object TownMapModule : WagyumonModule {
 
     override fun onServerTick(server: MinecraftServer) {
         FlightMonuments.tick(server)
+        if (StationSignIndex.busy) {
+            val world = server.allLevels.firstOrNull { it.dimension().location().toString() == config.dimension }
+            if (world != null && StationSignIndex.step(world)) {
+                publishRailways(config.copy(railStations = source.railStations, railLines = source.railLines))
+                Wagyumon.LOGGER.info(railwayStatus())
+            }
+        }
         if (server.tickCount % 20 == 0 && regionRevision != RegionModule.revision) reload()
         if (checkpoints.isNotEmpty() && regionRevision == RegionModule.revision) {
             server.playerList.players.forEach(::checkFooting)
@@ -419,7 +453,7 @@ object TownMapModule : WagyumonModule {
                 if (com.wagyumon.feature.editor.MapForms.openTownMap(it.source.playerOrException)) 1 else 0
             })
             .then(Commands.literal("reload").requires { it.hasPermission(2) }.executes {
-                if (RegionModule.reloadDefinitions() && reload()) { Messages.success(it.source, "타운맵 갱신 완료 · 역 ${config.railStations.size}곳 · 노선 ${config.railLines.size}개"); 1 }
+                if (RegionModule.reloadDefinitions() && reload()) { Messages.success(it.source, railwayStatus()); 1 }
                 else { Messages.error(it.source, "타운맵 설정 오류. 서버 로그를 확인하세요."); 0 }
             }))
     }

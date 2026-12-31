@@ -1,0 +1,7 @@
+{
+  "parent": "wagyumon:block/cushion_base",
+  "textures": {
+    "seat": "minecraft:block/oak_planks",
+    "trim": "minecraft:block/stripped_oak_log"
+  }
+}

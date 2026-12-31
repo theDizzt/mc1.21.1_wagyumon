@@ -163,7 +163,7 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
     private fun initDetail() {
         val x = rightX
         val bottom = height - 26
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(width - 56, bottom, 50, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         addRenderableWidget(Button.builder(Component.literal("§6반영")) { reload() }
             .tooltip(Tooltip.create(Component.literal("저장한 종 스펙을 서버에 적용하고 접속 중인 플레이어의 도감을 즉시 갱신합니다.")))
             .bounds(width - 110, bottom, 50, 20).build())
@@ -180,18 +180,18 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
 
         addRenderableWidget(Button.builder(Component.literal("저장")) { save() }
             .tooltip(Tooltip.create(Component.literal("파일에 저장합니다. [반영]을 눌러야 서버에 적용됩니다.")))
-            .bounds(x, bottom, 50, 20).build())
+            .bounds(width - 56, bottom, 50, 20).build())
         addRenderableWidget(Button.builder(Component.literal("되돌리기")) {
             draft = (saved ?: original)?.let(::Draft)
             message = "저장된 값으로 되돌렸습니다."
             messageOk = true
             rebuildWidgets()
         }.tooltip(Tooltip.create(Component.literal("저장하지 않은 입력을 버립니다.")))
-            .bounds(x + 54, bottom, 60, 20).build())
+            .bounds(width - 174, bottom, 60, 20).build())
         addRenderableWidget(Button.builder(Component.literal("§c원래대로")) {
             selected?.let { WagyumonClientNetwork.send(SpeciesDeletePayload(it)) }
         }.tooltip(Tooltip.create(Component.literal("이 종의 서버 전용 수정을 모두 지웁니다 (Cobblemon·애드온 값으로).")))
-            .bounds(x + 118, bottom, 60, 20).build())
+            .bounds(width - 238, bottom, 60, 20).build())
     }
 
     // --- 기본 탭
@@ -387,7 +387,7 @@ class SpeciesEditorScreen(open: SpeciesOpenPayload) : Screen(Component.literal("
             val current = d.toData()
             val reference = saved ?: original
             if (current == null || (reference != null && !reference.sameAs(current))) {
-                graphics.drawString(font, "§6● 저장하지 않은 변경", rightX + 186, height - 20, 0xFFFFFF)
+                graphics.drawString(font, font.plainSubstrByWidth("§6● 저장하지 않은 변경", (width - 242 - rightX).coerceAtLeast(0)), rightX, height - 20, 0xFFFFFF)
             }
         }
         graphics.drawString(font, (if (messageOk) "§a" else "§c") + message, rightX, height - 40, 0xFFFFFF)

@@ -67,7 +67,7 @@ class CardBinderScreen(private val data: CardFriendListPayload) : Screen(Compone
             val color = if (red) 0xFFC34057.toInt() else 0xFF2969BE.toInt()
             addRenderableWidget(DexButton(x, y, w, 18, title, { color }, selected) { action() })
         }
-        button(right - 44, top + 4, 38, "닫기") { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(right - 6, top + 4) { onClose() })
         button(left + 6, top + 28, 47, "카드", !requests) { requests = false; page = 0; rebuildWidgets() }
         button(left + 56, top + 28, 65, "신청 ${data.incoming.size}", requests) {
             requests = true

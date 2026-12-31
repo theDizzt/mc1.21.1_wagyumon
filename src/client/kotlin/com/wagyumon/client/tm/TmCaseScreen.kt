@@ -93,7 +93,7 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
         rows = maxOf(3, (available.toFloat() / maxCell + .5f).toInt())
         cell = minOf(maxCell, available / rows).coerceAtLeast(1)
         refresh(false)
-        button("닫기", width - 43, 5, 37) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 6) { onClose() })
         if (partyMode) {
             view.party.take(6).forEachIndexed { i, p ->
                 val b = button(p.name, 10, 46 + i * ((height - 95) / 6), split - 20) {
@@ -139,7 +139,7 @@ class TmCaseScreen(private var view: TmView) : Screen(Component.literal("기술�
         all.active = !waiting && view.inventoryCounts.values.any { it > 0 }
         val learn = button("배우기", split + 12 + rw, height - 40, rw, true) { send("case_use") }
         actions.add(learn to { selected in byNumber && saved(selected) > 0 })
-        button("새로고침", width - 103, 5, 56) { send("case_refresh") }
+        button("새로고침", width - 82, 5, 56) { send("case_refresh") }
         select(selected)
     }
 

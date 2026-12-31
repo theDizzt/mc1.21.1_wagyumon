@@ -153,10 +153,10 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
         clickable.clear()
         val right = width - leftW()
         val cx = leftW() + right / 2
-        // 아래: ◀ [뒤로] ▶ (그림의 START 자리)
-        addRenderableWidget(DexButton(cx - 92, height - 34, 26, 24, "◀", { accent }, accent2 = { accent2 }) { step(-1) })
-        addRenderableWidget(DexButton(cx - 60, height - 34, 120, 24, "뒤로", { accent }, accent2 = { accent2 }) { onClose() })
-        addRenderableWidget(DexButton(cx + 66, height - 34, 26, 24, "▶", { accent }, accent2 = { accent2 }) { step(1) })
+        // 이전·다음 포켓몬
+        addRenderableWidget(DexButton(cx - 29, height - 34, 26, 24, "◀", { accent }, accent2 = { accent2 }) { step(-1) })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 5) { onClose() })
+        addRenderableWidget(DexButton(cx + 3, height - 34, 26, 24, "▶", { accent }, accent2 = { accent2 }) { step(1) })
         if (!known) return
         // 오른쪽 위: 모델 조작 (작은 버튼, 너비는 가장 긴 글자에 맞춤)
         val buttons = mutableListOf<Pair<String, () -> Unit>>()
@@ -175,7 +175,7 @@ class DexDetailScreen(private val parent: DexGridScreen, private val list: List<
             variationIndex = if (variationIndex + 1 >= variations.size) -1 else variationIndex + 1
         }
         val bw = (buttons.maxOf { font.width(DexDraw.bold(it.first)) } + 10).coerceAtLeast(44)
-        val bx = width - bw - 6
+        val bx = width - bw - 26
         var by = 6
         for ((label, onPress) in buttons) {
             addRenderableWidget(DexButton(bx, by, bw, 12, label, { accent }, accent2 = { accent2 }) { onPress(); rebuildWidgets() })

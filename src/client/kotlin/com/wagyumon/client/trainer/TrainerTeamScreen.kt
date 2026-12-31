@@ -39,8 +39,7 @@ internal class TrainerTeamScreen(private val view: TalkView, private val token: 
             }.bounds(x, y, 220, 20).build()).active = order >= 0 || selected.size < view.selectionCount
             y += 21
         }
-        addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }
-            .bounds(x, y + 4, 107, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x + 220, top.coerceAtLeast(2)) { onClose() })
         addRenderableWidget(Button.builder(Component.literal("배틀 시작")) { finish(true) }
             .bounds(x + 113, y + 4, 107, 20).build()).active = selected.size == view.selectionCount
     }

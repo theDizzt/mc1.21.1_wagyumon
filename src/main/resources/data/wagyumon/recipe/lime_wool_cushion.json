@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "group": "wagyumon_cushions",
+  "ingredients": [
+    {
+      "item": "minecraft:lime_carpet"
+    },
+    {
+      "item": "minecraft:string"
+    }
+  ],
+  "result": {
+    "id": "wagyumon:lime_wool_cushion"
+  }
+}

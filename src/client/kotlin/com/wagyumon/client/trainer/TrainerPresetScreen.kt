@@ -54,7 +54,7 @@ class TrainerPresetScreen(private val parent: Screen, private val draft: () -> J
         val nameBox = addRenderableWidget(EditBox(font, sideX, height - 166, sideW, 18, Component.literal("새 프리셋 이름")))
         nameBox.setMaxLength(64); nameBox.value = newName; nameBox.setHint(Component.literal("프리셋 이름"))
         nameBox.setResponder { newName = it }
-        button("현재 초안을 새로 저장", sideX, height - 144) { saveNew() }.active = !waiting
+        button("현재 초안을 새로 저장", sideX, height - 22) { saveNew() }.active = !waiting
         button("편집기에 적용", sideX, height - 114) {
             send(TrainerPresetRequest(0, "load", focused))
         }.active = !waiting && selected != null
@@ -69,7 +69,7 @@ class TrainerPresetScreen(private val parent: Screen, private val draft: () -> J
             confirmRemoval(target)
         }.active = !waiting && selected != null
         button("목록 새로고침", sideX, height - 45) { send(TrainerPresetRequest(0, "list")) }.active = !waiting
-        button("돌아가기", sideX, height - 22) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(panelX + panelW, 6) { onClose() })
         results()
     }
 

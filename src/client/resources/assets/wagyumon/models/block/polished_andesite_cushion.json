@@ -1,0 +1,7 @@
+{
+  "parent": "wagyumon:block/cushion_base",
+  "textures": {
+    "seat": "minecraft:block/polished_andesite",
+    "trim": "minecraft:block/andesite"
+  }
+}

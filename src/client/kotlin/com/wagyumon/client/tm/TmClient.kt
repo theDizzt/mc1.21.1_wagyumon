@@ -82,7 +82,7 @@ private class TmUseScreen(private val view: TmView) : Screen(Component.literal(v
         }
         addRenderableWidget(Button.builder(Component.literal("<")) { page--; rebuildWidgets() }.bounds(x + 12, y + h - 28, 30, 20).build()).active = page > 0 && !waiting
         addRenderableWidget(Button.builder(Component.literal(">")) { page++; rebuildWidgets() }.bounds(x + w - 42, y + h - 28, 30, 20).build()).active = page < pages - 1 && !waiting
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(x + w / 2 - 28, y + h - 28, 56, 20).build()).active = !waiting
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x + w - 6, y + 4) { onClose() }).active = !waiting
     }
     fun result(next: TmView) {
         if (next.token != view.token) return

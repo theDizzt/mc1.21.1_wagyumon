@@ -36,7 +36,7 @@ class CapScreen(private val hand: InteractionHand, private val kind: CapKind) : 
     override fun init() {
         fun button(dx: Int, dy: Int, w: Int, text: String, filled: Boolean, action: () -> Unit) =
             addRenderableWidget(DexButton(x + dx, y + dy, w, 19, text, { accent }, filled) { action() })
-        button(249, 5, 47, "닫기", false) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x + 296, y + 6) { onClose() })
         party.forEachIndexed { i, p ->
             button(33, 36 + i * 25, 91, p.getDisplayName().string, i == selected) {
                 selected = i

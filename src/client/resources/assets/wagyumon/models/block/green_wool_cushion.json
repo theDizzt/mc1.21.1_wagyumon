@@ -1,0 +1,7 @@
+{
+  "parent": "wagyumon:block/cushion_base",
+  "textures": {
+    "seat": "minecraft:block/green_wool",
+    "trim": "minecraft:block/green_concrete"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:block",
+  "pools": [{
+    "rolls": 1,
+    "entries": [{ "type": "minecraft:item", "name": "wagyumon:marsh_reed" }],
+    "conditions": [
+      { "condition": "minecraft:block_state_property", "block": "wagyumon:marsh_reed", "properties": { "half": "lower" } },
+      { "condition": "minecraft:survives_explosion" }
+    ]
+  }]
+}

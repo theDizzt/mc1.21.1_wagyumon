@@ -97,7 +97,7 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
             }
         }
         if (detail.finish()) { rebuildWidgets(); return }
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(left + panelW - 62, top + panelH - 25, 54, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelW - 5, top + 2) { onClose() })
     }
 
     private fun tab(done: Boolean) { com.wagyumon.client.editor.UiSounds.tab(); showDone = done; showTalks = false; selected = null; list.reset(); detail.reset(); rebuildWidgets() }
@@ -147,10 +147,10 @@ class QuestLogScreen(private val view: QuestLogView) : Screen(Component.literal(
                 add(Text(Component.literal("§7관련 퀘스트: " + chosen.quests.joinToString { id -> view.quests.firstOrNull { it.id == id }?.name ?: id }).visualOrderText, EditorTheme.TEXT_DIM), 10)
             }
             addRenderableWidget(Button.builder(Component.literal("▶ 다시 보기")) { com.wagyumon.client.trainer.TrainerClient.replay(chosen.name, chosen.lines, this) }
-                .bounds(dx, top + panelH - 50, 90, 20).build())
+                .bounds(left + panelW - 98, top + panelH - 50, 90, 20).build())
         }
         if (detail.finish()) { rebuildWidgets(); return }
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(left + panelW - 62, top + panelH - 25, 54, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelW - 5, top + 2) { onClose() })
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {

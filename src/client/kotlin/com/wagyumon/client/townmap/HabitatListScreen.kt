@@ -47,7 +47,7 @@ internal class HabitatListScreen(
 
     override fun init() {
         refreshRows()
-        addRenderableWidget(DexButton(left + panelWidth - 59, top + 8, 50, 16, "지도", { green }) { onClose() })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelWidth - 9, top + 8) { onClose() })
         val y = firstY + visible * rowHeight + 5
         addRenderableWidget(DexButton(left + panelWidth - 50, y, 19, 16, "▲", { green }) { scroll(-1) })
         addRenderableWidget(DexButton(left + panelWidth - 28, y, 19, 16, "▼", { green }) { scroll(1) })

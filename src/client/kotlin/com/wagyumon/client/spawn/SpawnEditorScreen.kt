@@ -166,7 +166,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         button("다음", 10 + half, height - 26, half) { next?.let { navigate(region, it.index) } }.active = next != null
         val x = side + 9
         val w = width - x - 12
-        button("추가 설정", width - 74, 6, 64) {
+        button("추가 설정", width - 92, 6, 64) {
             val open = { minecraft!!.setScreen(OptionsScreen()) }
             if (dirty) confirm("추가 설정을 저장하면 현재 미저장 항목 입력을 다시 불러옵니다. 계속할까요?", open) else open()
         }
@@ -241,12 +241,12 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             if (catalog.offset != oldOffset) return rebuildWidgets()
         }
         val bw = (w - 12) / 4
-        button("§e저장", x, height - 26, bw) { request("save") }.active = region.isNotEmpty()
+        button("§e저장", x + (bw + 4) * 3, height - 26, bw) { request("save") }.active = region.isNotEmpty()
         button("삭제", x + bw + 4, height - 26, bw) {
             confirm("현재 스폰 항목을 삭제할까요?") { request("delete") }
         }.active = slot < count
         button("갱신", x + (bw + 4) * 2, height - 26, bw) { navigate(region, slot) }
-        button("닫기", x + (bw + 4) * 3, height - 26, bw) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 8, 7) { onClose() })
     }
     private inner class OutbreakScreen : Screen(Component.literal("대량발생 설정")) {
         private val previous = state.getAsJsonObject("outbreak")
@@ -271,7 +271,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             fun control(i: Int, label: String, action: () -> Unit) =
                 addRenderableWidget(com.wagyumon.client.pokedex.DexButton(left + 10 + 92 * i, top + 200, 88, 19,
                     label, { if (i == 1) 0xFFC44754.toInt() else 0xFF286ABC.toInt() }, i == 2) { action() })
-            control(0, "뒤로") { onClose() }
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + 286, top + 4) { onClose() })
             control(1, "일정 삭제") {
                 confirm("이 지역의 대량발생과 반복 일정을 종료할까요?") { request("stopOutbreak") }
             }.active = previous != null
@@ -348,7 +348,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
             option("현재 포켓몬 시간대 / 날씨", 80) { minecraft!!.setScreen(AdvancedScreen(false)) }
             option("영역 공중 높이", 108) { minecraft!!.setScreen(AirHeightScreen(state["airMin"].asInt, state["airMax"].asInt)) }
             option("영역 밀도 / 현황 / 야생 정리", 136) { minecraft!!.setScreen(DensityScreen()) }
-            option("돌아가기", 172) { onClose() }
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         }
         override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
         override fun isPauseScreen() = false
@@ -362,8 +362,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         private var age = 0
         private var pollTicks = 0
         override fun init() {
-            addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }
-                .bounds(width / 2 - 60, height - 26, 120, 18).build())
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         }
         override fun onClose() { minecraft!!.setScreen(parent) }
         override fun isPauseScreen() = false
@@ -467,8 +466,8 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                     minecraft!!.setScreen(this@SpawnEditorScreen)
                     request("density", extra = JsonObject().apply { addProperty("targetWild", target.toInt()); addProperty("maxWild", max); addProperty("interval", seconds); add("distribution", distribution) })
                 }
-            }.bounds(left, height - 28, 125, 20).build())
-            addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }.bounds(left + 135, height - 28, 125, 20).build())
+            }.bounds(left + 135, height - 28, 125, 20).build())
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         }
         override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
         override fun isPauseScreen() = false
@@ -532,8 +531,8 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                     minecraft!!.setScreen(this@SpawnEditorScreen)
                     request(if (odds) "odds" else "conditions", extra = extra)
                 } catch (e: Exception) { error = e.message ?: "입력 확인" }
-            }.bounds(left, height - 28, 125, 20).build())
-            addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(left + 135, height - 28, 125, 20).build())
+            }.bounds(left + 135, height - 28, 125, 20).build())
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         }
         override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
         override fun isPauseScreen() = false
@@ -571,8 +570,8 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
                 val lo = lowText.toIntOrNull(); val hi = highText.toIntOrNull()
                 if (lo == null || hi == null || lo !in 2..128 || hi !in lo..128) error = "2~128, 최소 ≤ 최대로 입력하세요."
                 else { minecraft!!.setScreen(this@SpawnEditorScreen); request("airHeight", airRange = lo..hi) }
-            }.bounds(left, 100, 95, 20).build())
-            addRenderableWidget(Button.builder(Component.literal("취소")) { onClose() }.bounds(left + 105, 100, 95, 20).build())
+            }.bounds(left + 105, 100, 95, 20).build())
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         }
         override fun onClose() { minecraft!!.setScreen(this@SpawnEditorScreen) }
         override fun isPauseScreen() = false
@@ -647,7 +646,7 @@ class SpawnEditorScreen(private var state: JsonObject) : Screen(Component.litera
         g.drawString(font, short, (sidebar - font.width(short)) / 2, 30, LightTheme.ACCENT_TEXT, false)
         val header = if (slot == count) "새 항목" else "항목 ${slot + 1} / $count"
         LightTheme.accentMark(g, x, 10, 10)
-        g.drawString(font, font.plainSubstrByWidth(header + if (dirty) "  · 미저장" else "", width - x - 84),
+        g.drawString(font, font.plainSubstrByWidth(header + if (dirty) "  · 미저장" else "", width - x - 102),
             x + 5, 11, if (dirty) 0xFFB76913.toInt() else LightTheme.TEXT, false)
         labels.forEach { (label, y) -> g.drawString(font, label, x + 5, y + 5, LightTheme.TEXT, false) }
         catalog.renderBar(g)

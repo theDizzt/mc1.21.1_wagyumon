@@ -12,7 +12,7 @@
       "description": "모란꽃과 따스한 바람이 여행의 시작을 반기는 마을",
       "dimension": "minecraft:overworld",
       "priority": 1,
-      "music": "bgm01",
+      "music": "bgm_a01",
       "announce": true,
       "shapes": [
         {
@@ -40,7 +40,7 @@
       "description": "모란교 산책길",
       "dimension": "minecraft:overworld",
       "priority": 2,
-      "music": "bgm20",
+      "music": "bgm_b02",
       "announce": true,
       "shapes": [
         {
@@ -68,7 +68,7 @@
       "description": "500년의 세월을 간직한 거대한 나무를 중심으로 형성된 마을",
       "dimension": "minecraft:overworld",
       "priority": 3,
-      "music": "bgm02",
+      "music": "bgm_a02",
       "announce": true,
       "shapes": [
         {
@@ -96,7 +96,7 @@
       "description": "고목 비탈길",
       "dimension": "minecraft:overworld",
       "priority": 4,
-      "music": "bgm21",
+      "music": "bgm_b03",
       "announce": true,
       "shapes": [
         {
@@ -124,7 +124,7 @@
       "description": "사철 폭포수길",
       "dimension": "minecraft:overworld",
       "priority": 5,
-      "music": "bgm23",
+      "music": "bgm_b05",
       "announce": true,
       "shapes": [
         {
@@ -152,7 +152,7 @@
       "description": "풍요로운 자연 속에서 배움과 지혜의 꽃을 피우는 학문의 도시",
       "dimension": "minecraft:overworld",
       "priority": 6,
-      "music": "bgm03",
+      "music": "bgm_a03",
       "announce": true,
       "shapes": [
         {
@@ -180,7 +180,7 @@
       "description": "별무리 사막",
       "dimension": "minecraft:overworld",
       "priority": 7,
-      "music": "bgm24",
+      "music": "bgm_b06",
       "announce": true,
       "shapes": [
         {
@@ -208,7 +208,7 @@
       "description": "별무리 동굴",
       "dimension": "minecraft:overworld",
       "priority": 8,
-      "music": "bgm25",
+      "music": "bgm_b07",
       "announce": true,
       "shapes": [
         {
@@ -236,7 +236,7 @@
       "description": "모래바람 속에 고대 문명의 흔적과 비밀을 간직한 마을",
       "dimension": "minecraft:overworld",
       "priority": 9,
-      "music": "bgm04",
+      "music": "bgm_a04",
       "announce": true,
       "shapes": [
         {
@@ -264,7 +264,7 @@
       "description": "5번가역 철길 건널목",
       "dimension": "minecraft:overworld",
       "priority": 10,
-      "music": "bgm26",
+      "music": "bgm_b08",
       "announce": true,
       "shapes": [
         {
@@ -292,7 +292,7 @@
       "description": "푸른 바다와 빛나는 마천루가 어우러진 해안 도시",
       "dimension": "minecraft:overworld",
       "priority": 11,
-      "music": "bgm06",
+      "music": "bgm_a06",
       "announce": true,
       "shapes": [
         {
@@ -320,7 +320,7 @@
       "description": "전국에서 모여든 트레이너들의 열정과 함성이 울려 퍼지는 경기장",
       "dimension": "minecraft:overworld",
       "priority": 12,
-      "music": "bgm07",
+      "music": "bgm_a07",
       "announce": true,
       "shapes": [
         {
@@ -349,7 +349,7 @@
       "description": "금빛 해변",
       "dimension": "minecraft:overworld",
       "priority": 13,
-      "music": "bgm27",
+      "music": "bgm_b09",
       "announce": true,
       "shapes": [
         {
@@ -377,7 +377,7 @@
       "description": "옛 해군 기지의 흔적과 아름다운 휴양림이 공존하는 군도",
       "dimension": "minecraft:overworld",
       "priority": 14,
-      "music": "bgm08",
+      "music": "bgm_a08",
       "announce": true,
       "shapes": [
         {
@@ -405,7 +405,7 @@
       "description": "너울 몽돌해변",
       "dimension": "minecraft:overworld",
       "priority": 15,
-      "music": "bgm28",
+      "music": "bgm_b10",
       "announce": true,
       "shapes": [
         {
@@ -433,7 +433,7 @@
       "description": "풍류마을 아랫길",
       "dimension": "minecraft:overworld",
       "priority": 16,
-      "music": "bgm29",
+      "music": "bgm_b11",
       "announce": true,
       "shapes": [
         {
@@ -461,7 +461,7 @@
       "description": "거울 호수",
       "dimension": "minecraft:overworld",
       "priority": 17,
-      "music": "bgm30",
+      "music": "bgm_b12",
       "announce": true,
       "shapes": [
         {
@@ -489,7 +489,7 @@
       "description": "백단산 얼음동굴",
       "dimension": "minecraft:overworld",
       "priority": 18,
-      "music": "bgm32",
+      "music": "bgm_b14",
       "announce": true,
       "shapes": [
         {
@@ -517,7 +517,7 @@
       "description": "백단산 태양의제단",
       "dimension": "minecraft:overworld",
       "priority": 19,
-      "music": "bgm33",
+      "music": "bgm_b15",
       "announce": true,
       "shapes": [
         {
@@ -545,7 +545,7 @@
       "description": "깊은 절벽 아래 옛 대장장이들의 혼이 남아 있는 마을",
       "dimension": "minecraft:overworld",
       "priority": 20,
-      "music": "bgm10",
+      "music": "bgm_a10",
       "announce": true,
       "shapes": [
         {
@@ -573,7 +573,7 @@
       "description": "차가운 산바람 속에서도 따스한 정을 나누며 살아가는 고산 마을",
       "dimension": "minecraft:overworld",
       "priority": 21,
-      "music": "bgm11",
+      "music": "bgm_a11",
       "announce": true,
       "shapes": [
         {
@@ -601,7 +601,7 @@
       "description": "칼리고스 미로 정원",
       "dimension": "minecraft:overworld",
       "priority": 22,
-      "music": "bgm28",
+      "music": "bgm_b10",
       "announce": true,
       "shapes": [
         {
@@ -629,7 +629,7 @@
       "description": "몰락한 옛 성의 흔적 속에서 고풍스러운 아름다움을 간직한 마을",
       "dimension": "minecraft:overworld",
       "priority": 23,
-      "music": "bgm12",
+      "music": "bgm_a12",
       "announce": true,
       "shapes": [
         {
@@ -657,7 +657,7 @@
       "description": "",
       "dimension": "minecraft:overworld",
       "priority": 34,
-      "music": "bgm19",
+      "music": "bgm_b01",
       "announce": false,
       "shapes": [
         {

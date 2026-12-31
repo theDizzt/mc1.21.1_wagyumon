@@ -375,15 +375,14 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
     }
 
     private fun initFooter() {
-        val x = rightX
         val bw = ((rightWidth - 8) / 3).coerceAtMost(70)
         val y = height - 24
-        button("저장", x, y, bw, active = detail?.readOnly == false) { save() }
-        button("되돌리기", x + bw + 4, y, bw, active = detail != null) {
+        button("저장", width - 6 - bw, y, bw, active = detail?.readOnly == false) { save() }
+        button("되돌리기", width - 10 - 2 * bw, y, bw, active = detail != null) {
             discardTarget = null
             selected?.let { select(it, force = true) }
         }
-        button("닫기", x + (bw + 4) * 2, y, bw) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
     }
 
     override fun renderBackground(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -403,7 +402,7 @@ class UserDataScreen(private var data: UserDataOpenPayload) : Screen(Component.l
         }
         val state = if (d.online) "§a접속 중" else "§7오프라인"
         val title = "§l${d.name.ifEmpty { "(이름 기록 없음)" }}§r  $state" + if (d.readOnly) "  §c읽기 전용" else ""
-        g.drawString(font, font.plainSubstrByWidth(title, rightWidth), x, 8, 0xFFFFFF)
+        g.drawString(font, font.plainSubstrByWidth(title, rightWidth - 14), x, 8, 0xFFFFFF)
         val info = "§7첫 접속 ${time(d.firstJoin)} · 여행 시작 ${time(d.journeyStart)} · 최근 ${time(d.lastSeen)} · ${d.uuid}"
         g.drawString(font, font.plainSubstrByWidth(info, rightWidth), x, 21, 0xFFFFFF)
         if (font.width(info) > rightWidth && mouseX >= x && mouseX < x + rightWidth && mouseY in 19..30)

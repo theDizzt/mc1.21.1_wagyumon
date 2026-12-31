@@ -32,9 +32,8 @@ class NicknameScreen(private val data: NicknameScreenPayload, val card: com.wagy
             if (!WagyumonClientNetwork.send(NicknameSubmitPayload(input.value))) {
                 waiting = false; message = "서버가 닉네임 설정을 지원하지 않습니다."; update()
             }
-        }.bounds(left + 16, top + 145, (panelWidth - 40) / 2, 20).build())
-        addRenderableWidget(Button.builder(Component.literal(if (card == null) "나중에" else "취소")) { onClose() }
-            .bounds(left + panelWidth / 2 + 4, top + 145, (panelWidth - 40) / 2, 20).build())
+        }.bounds(left + panelWidth / 2 + 4, top + 145, (panelWidth - 40) / 2, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelWidth - 6, top + 5) { onClose() })
         input.setResponder { update() }
         input.value = previous
         setInitialFocus(input)

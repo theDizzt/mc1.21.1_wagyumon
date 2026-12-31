@@ -121,7 +121,7 @@ internal class SignLineScreen(
         }
         button(0, 7, 20, "◀") { if (validateRow()) changeRow(index - 1) }.active = index > 0
         button(71, 7, 20, "▶") { if (validateRow()) changeRow(index + 1) }.active = index < lines.lastIndex
-        val half = (c - 97) / 2
+        val half = (c - 117) / 2
         button(95, 7, half, "줄 추가") {
             if (validateRow()) {
                 lines.add(index + 1, "")
@@ -191,7 +191,7 @@ internal class SignLineScreen(
                 rebuildWidgets()
             }
         }
-        button(0, 203, c / 2 - 2, "취소") { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + w - 8, top + 8) { onClose() })
         button(c / 2 + 2, 203, c / 2 - 2, "적용", true) {
             draft()?.let {
                 applyDraft(it.getValue("text"), it.getValue("lineStyles"))

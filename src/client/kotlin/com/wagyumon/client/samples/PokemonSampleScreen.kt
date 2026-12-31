@@ -73,7 +73,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
         }
         override fun init() {
             addRenderableWidget(Button.builder(Component.literal("다시 읽기")) { fetch() }.bounds(width / 2 - 104, height - 30, 100, 20).build()).active = pending < 0
-            addRenderableWidget(Button.builder(Component.literal("돌아가기")) { onClose() }.bounds(width / 2 + 4, height - 30, 100, 20).build())
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         }
         override fun tick() { if (pending >= 0 && ++ticks > 200) { pending = -1; message = "응답 시간이 초과되었습니다. 다시 읽어 주세요."; rebuildWidgets() } }
         override fun onClose() { minecraft!!.setScreen(parent) }
@@ -207,20 +207,20 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
                 confirm("종을 바꾸면 포켓몬 스펙이 새 기본값으로 초기화됩니다. 계속할까요?") { chooseSpecies(true) }
             }
             val w = ((contentW - 12) / 4).coerceAtLeast(25)
-            button("§e저장", x, height - 65, w) { save() }
+            button("§e저장", x + (w + 4) * 3, height - 65, w) { save() }
             button("복제", x + w + 4, height - 65, w) {
                 originalId = ""; revision = ""; document.addProperty("id", "")
                 document.addProperty("name", (document["name"].asString.take(60) + " 복사").take(64))
                 baseline = ""; tab = 0; detail.reset(); status = "새 ID를 지정해 저장하세요. 현재 초안을 복제했습니다."; rebuildWidgets()
             }
             button("불러오기", x + (w + 4) * 2, height - 65, w) { discardThen { request("load", originalId) } }.active = !waiting && originalId.isNotEmpty()
-            button("삭제", x + (w + 4) * 3, height - 65, w) {
+            button("삭제", x, height - 65, w) {
                 confirm("샘플 '$originalId'를 삭제할까요? 초안도 버리며 파일은 .bak으로 보존됩니다.") { request("delete", originalId, expected = revision) }
             }.active = !waiting && originalId.isNotEmpty()
         }
         val resized = catalog.finish() or detail.finish()
         if (resized) return rebuildWidgets()
-        button("닫기", width - 68, height - 29, 60) { onClose() }.active = true
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
     }
 
     private data class Field(val label: String, val value: () -> String, val set: (String) -> Unit,
@@ -378,7 +378,7 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             val title = EditorOptions.dexNumber(id) + EditorOptions.speciesName(id) + "  Lv." + spec["level"].asString
             val changed = dirty()
             val marker = "● 미저장"
-            val end = width - 10 - if (changed) font.width(marker) + 6 else 0
+            val end = width - 28 - if (changed) font.width(marker) + 6 else 0
             g.drawString(font, font.plainSubstrByWidth(title, end - x), x, 9, LightTheme.TEXT, false)
             if (changed) g.drawString(font, marker, end + 6, 9, 0xFFB76913.toInt(), false)
             if (tab == 1) {

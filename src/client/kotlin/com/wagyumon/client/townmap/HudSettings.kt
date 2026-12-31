@@ -69,7 +69,7 @@ internal class HudSettingsScreen(private val parent: Screen) : Screen(Component.
             addRenderableWidget(swatch)
         }
         button(0, 194, 62, "기본값") { draft = HudSettings(); rebuildWidgets() }
-        button(69, 194, 62, "취소") { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x + 200, y + 2) { onClose() })
         button(138, 194, 62, "저장", true) {
             if (HudSettings.save(draft)) onClose() else failed = true
         }

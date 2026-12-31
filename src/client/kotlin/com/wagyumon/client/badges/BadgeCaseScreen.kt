@@ -41,14 +41,14 @@ class BadgeCaseScreen(private var view: BadgeView) : Screen(Component.literal("�
     override fun init() {
         page = page.coerceIn(0, pages() - 1)
         button(if (ownedOnly) "획득 배지만" else "전체 배지", 10, 26, 88) { ownedOnly = !ownedOnly; page = 0; rebuildWidgets() }
-        button("새로고침", width - 154, 26, 82) {
+        button("새로고침", width - 92, 26, 82) {
             if (cooldown <= 0) {
                 if (WagyumonClientNetwork.send(BadgeViewRequest(view.owner))) {
                     cooldown = 20; status = "획득 기록을 요청했습니다."
                 } else status = "서버가 배지 화면을 지원하지 않습니다."
             }
         }
-        button("닫기", width - 68, 26, 58) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 10, 7) { onClose() })
         shown().drop(page * perPage).take(perPage).forEachIndexed { i, badge ->
             addRenderableWidget(BadgeButton(badge, gridLeft + i % columns * cardWidth, 50 + i / columns * 62))
         }

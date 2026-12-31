@@ -221,13 +221,13 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
         }
 
         // Footer.
-        button("닫기", left + panelW - 58, footer, 52) { onClose() }.active = true
-        button(if (waiting) "대기 중…" else "저장", left + panelW - 114, footer, 52) { save() }
-        button("불러오기", left + panelW - 184, footer, 66, "서버에 저장된 값으로 다시 불러옵니다") { request(view.originalId) }
-        button("JSON 붙여넣기", left + panelW - 270, footer, 84,
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelW - 5, top + 2) { onClose() })
+        button(if (waiting) "대기 중…" else "저장", left + panelW - 58, footer, 52) { save() }
+        button("불러오기", left + panelW - 128, footer, 66, "서버에 저장된 값으로 다시 불러옵니다") { request(view.originalId) }
+        button("JSON 붙여넣기", left + panelW - 214, footer, 84,
             "클립보드의 JSON을 지금 초안에 덮어씁니다 (ID는 유지, 저장 전까지 반영 안 됨).\n" +
             "트레이너 설정 전체·프리셋 파일·일부 항목만 담은 JSON 모두 됩니다.\n예: {\"dialogue\": [\"안녕!\"]} 는 대사만 바꿉니다.") { pasteJson() }
-        button("JSON 복사", left + panelW - 336, footer, 64, "지금 초안(저장하지 않은 변경 포함, ID 제외)을 JSON으로 클립보드에 복사합니다.") { copyJson() }
+        button("JSON 복사", left + panelW - 280, footer, 64, "지금 초안(저장하지 않은 변경 포함, ID 제외)을 JSON으로 클립보드에 복사합니다.") { copyJson() }
 
         if (content.finish() or list.finish()) rebuildWidgets()
     }
@@ -1044,6 +1044,7 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
             val search = addRenderableWidget(EditBox(font, x, 30, w, 20, Component.literal("곡명 / ID 검색")))
             search.setMaxLength(64); search.value = query
             search.setHint(Component.literal("곡명 / ID 검색"))
+            addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x + w, 6) { onClose() })
             // Refresh only results so typing retains focus and cursor position.
             search.setResponder { query = it; scroll.reset(); results() }
             results()
@@ -1064,7 +1065,6 @@ class TrainerEditorScreen(private var view: TrainerEditorView) : Screen(Componen
                 val y = scroll.row(20, 3) ?: return@forEach
                 choice("${if (draft.get("battleMusic")?.asString == track.id) "✓ " else ""}${track.title} · ${track.id}", y) { select(track.id) }
             }
-            choice("취소 · 돌아가기", height - 24) { onClose() }
             if (scroll.finish()) results()
         }
         override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {

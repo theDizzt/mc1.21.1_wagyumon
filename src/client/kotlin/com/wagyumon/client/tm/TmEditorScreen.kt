@@ -111,11 +111,11 @@ class TmEditorScreen(private var view: TmView) : Screen(Component.literal("기�
             discard { request(TmRequest("reload", original)) }
         }
         val bw = (contentW - 8) / 3
-        button(if (waiting) "대기 중" else "저장", x, top + h - 44, bw) { save() }
+        button(if (waiting) "대기 중" else "저장", x + (bw + 4) * 2, top + h - 44, bw) { save() }
         button("1개 받기", x + bw + 4, top + h - 44, bw) {
             TmClient.send(TmRequest("give", original))
         }.active = original != 0 && !waiting && values == baseline
-        button("닫기", x + (bw + 4) * 2, top + h - 44, bw) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + w - 5, top + 1) { onClose() }).active = !waiting
     }
     private fun request(r: TmRequest) {
         if (TmClient.send(r)) { waiting = true; ticks = 0; message = "서버 응답 대기 중"; rebuildWidgets() }

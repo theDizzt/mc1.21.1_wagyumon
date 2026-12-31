@@ -51,7 +51,7 @@ class TrainerPartyDrawScreen(private val parent: Screen, private val onApply: (L
         button("적용 (파티 초안 교체)", panelX + half, height - 45, panelW - half) {
             onApply(picks.map { it.id }); minecraft!!.setScreen(parent)
         }.active = !waiting && picks.isNotEmpty()
-        button("취소 · 돌아가기", panelX, height - 22, panelW) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(panelX + panelW, 6) { onClose() })
     }
 
     private fun button(text: String, x: Int, y: Int, w: Int, action: () -> Unit): Button =

@@ -84,7 +84,7 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
             grid.firstRow = 0
         }
 
-        // Quantity: − [box] + 최대, then confirm / close.
+        // Quantity: − [box] + 최대, then confirm.
         val line = current()
         val y = footer
         val minus = addRenderableWidget(Button.builder(Component.literal("−")) { setQuantity(quantity - 1) }.bounds(left + 8, y, 20, 20).build())
@@ -97,8 +97,8 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
         val plus = addRenderableWidget(Button.builder(Component.literal("+")) { setQuantity(quantity + 1) }.bounds(left + 76, y, 20, 20).build())
         val max = addRenderableWidget(Button.builder(Component.literal("최대")) { current()?.let { setQuantity(maxQuantity(it)) } }.bounds(left + 98, y, 34, 20).build())
         val confirm = addRenderableWidget(Button.builder(Component.literal(if (selling) "팔기" else "사기")) { trade() }
-            .bounds(left + panelW - 120, y, 56, 20).build())
-        addRenderableWidget(Button.builder(Component.literal("닫기")) { onClose() }.bounds(left + panelW - 62, y, 54, 20).build())
+            .bounds(left + panelW - 64, y, 56, 20).build())
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelW - 5, top + 2) { onClose() })
         val enabled = line != null && !waiting
         listOf(minus, plus, max, confirm).forEach { it.active = enabled }
         box.setEditable(enabled)
@@ -172,9 +172,9 @@ class ShopScreen(private var view: ShopView) : Screen(Component.literal(view.nam
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
-        g.drawString(font, font.plainSubstrByWidth(view.name, panelW - 120), left + 10, top + 6, EditorTheme.TEXT, false)
+        g.drawString(font, font.plainSubstrByWidth(view.name, panelW - 138), left + 10, top + 6, EditorTheme.TEXT, false)
         val balance = "보유 ${MoneyRules.format(view.balance)}"
-        g.drawString(font, balance, left + panelW - 8 - font.width(balance), top + 6, 0xFFB7831A.toInt(), false)
+        g.drawString(font, balance, left + panelW - 26 - font.width(balance), top + 6, 0xFFB7831A.toInt(), false)
 
         val hover = hit(mouseX.toDouble(), mouseY.toDouble())
         val side = grid.cell - 2

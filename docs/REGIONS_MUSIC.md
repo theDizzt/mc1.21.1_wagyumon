@@ -8,8 +8,8 @@ config/wagyumon/
 ├─ region.json        영역 좌표·우선순위·공용 음악 ID
 ├─ music.json          중복 없는 곡 목록, 곡명·등장 게임명·음원 파일
 └─ music/
-   ├─ bgm01.ogg
-   └─ bgm28.ogg
+   ├─ bgm_a01.ogg
+   └─ bgm_b10.ogg
 ```
 
 파일이 없을 때만 jar의 기본 JSON을 복사합니다. `/wm region reload`는 두 JSON을 함께 검증하고 다시 읽으며, 파싱/설정 검증 실패 시 이전 설정을 유지합니다. 사용자가 입력한 JSON을 자동으로 덮어쓰지 않습니다. 파일이 없거나 잘못된 OGG 헤더인 음원은 서버 로그에 표시하고 해당 곡을 보내지 않습니다.
@@ -39,7 +39,7 @@ config/wagyumon/
 /wm region edit create town_square 마을 광장
 /wm region edit description town_square 사람들이 모이는 광장
 /wm region edit priority town_square 20
-/wm region edit music town_square bgm28
+/wm region edit music town_square bgm_b10
 /wm region edit titleColor town_square #FFD060
 ```
 
@@ -75,10 +75,10 @@ config/wagyumon/
   "schemaVersion": 1,
   "tracks": [
     {
-      "id": "bgm28",
+      "id": "bgm_b10",
       "title": "여기에 배경음악 이름",
       "gameTitle": "여기에 등장한 게임 타이틀",
-      "file": "bgm28.ogg",
+      "file": "bgm_b10.ogg",
       "introFile": "",
       "volume": 0.3,
       "fadeTicks": 10,
@@ -143,14 +143,14 @@ config/wagyumon/
 
 ```json
 "battle": {
-  "wild": "bgm52",
-  "victory": "bgm53",
+  "wild": "bgm_c02",
+  "victory": "bgm_c01",
   "victoryOnCapture": true,
   "trainer": ""
 }
 ```
 
-서버 폴더에 제공된 `52_야생 포켓몬 배틀 - 포켓몬 선 vs 악.ogg`와 `53_배틀 승리 - 하나 배틀승리.ogg`를 원본을 남긴 채 `bgm52.ogg`, `bgm53.ogg`로 복사하고 공용 목록에 등록했습니다. 기존 51곡의 제목/게임명은 유지했습니다. 곡명과 게임명은 제공된 파일명에 따라 입력했으며 `music.json`에서 수정할 수 있습니다.
+서버 폴더에 제공된 `52_야생 포켓몬 배틀 - 포켓몬 선 vs 악.ogg`와 `53_배틀 승리 - 하나 배틀승리.ogg`를 원본을 남긴 채 `bgm_c02.ogg`, `bgm_c01.ogg`로 복사하고 공용 목록에 등록했습니다. 기존 51곡의 제목/게임명은 유지했습니다. 곡명과 게임명은 제공된 파일명에 따라 입력했으며 `music.json`에서 수정할 수 있습니다.
 
 - 참가 중인 **야생 배틀**에서 `wild`를 재생합니다. 트레이너/PvP/관전 배틀의 진행 음악은 Cobblemon 기본 동작을 유지합니다.
 - 서버가 승리 로그를 보낼 때 **승자 플레이어**에게 `victory`를 보냅니다. 승리곡은 전투 화면을 나갈 때까지 반복 재생하고 이후 현재 영역 음악으로 돌아갑니다.
@@ -168,7 +168,7 @@ config/wagyumon/
 
 ## 영역 설정: region.json
 
-음악은 `music`에 **ID만** 씁니다. 예를 들어 가져온 설정의 `zone18`과 `zone29`는 모두 `"music": "bgm28"`입니다. 곡명·게임명·파일·음량을 한 번 바꾸면 두 지역에 함께 반영됩니다. 같은 곡을 쓰는 영역으로 직접 이동하면 처음부터 다시 재생하지 않습니다.
+음악은 `music`에 **ID만** 씁니다. 예를 들어 가져온 설정의 `zone18`과 `zone29`는 모두 `"music": "bgm_b10"`입니다. 곡명·게임명·파일·음량을 한 번 바꾸면 두 지역에 함께 반영됩니다. 같은 곡을 쓰는 영역으로 직접 이동하면 처음부터 다시 재생하지 않습니다.
 
 ```json
 {
@@ -186,7 +186,7 @@ config/wagyumon/
       "description": "지역 설명",
       "dimension": "minecraft:overworld",
       "priority": 10,
-      "music": "bgm28",
+      "music": "bgm_b10",
       "announce": true,
       "titleColor": "#F2C94C",
       "shapes": [
@@ -284,7 +284,7 @@ config/wagyumon/
 | `/wm region title <영역ID>` | OP 플레이어 | 그 영역의 진입 연출을 내 화면에 미리보기 |
 | `/wm region reload` | OP | 영역·공용 곡 설정과 음원 해시 재로드. 미리듣기는 해제 |
 | `/wm music list` | OP | 공용 곡명·게임명·파일 목록 |
-| `/wm music play bgm28` | OP 플레이어 | 자기 클라이언트에서 미리듣기 |
+| `/wm music play bgm_b10` | OP 플레이어 | 자기 클라이언트에서 미리듣기 |
 | `/wm music reset` | OP 플레이어 | 미리듣기를 해제하고 현재 영역 음악으로 복귀 |
 
 서버 기능에서는 `RegionModule.current(player)`로 모든 소속 영역을 우선순위순으로 조회하고 `RegionEvents.CHANGE`로 이전/새 소속 영역 목록을 받습니다. 두 목록의 ID 차이를 이용해 개별 진입/이탈을 처리할 수 있습니다. 이벤트는 서버 스레드에서 접속/이동/퇴장/리로드/비활성화 시 발생합니다.
@@ -301,7 +301,7 @@ python scripts/import_legacy_regions.py --server Cobblemon_1211 --output 새폴�
 
 - 두 플레이어가 서로 다른 영역을 오갈 때 상대 음악이 재시작되지 않는지
 - 모란마을 및 게이트 경계, 텔레포트, 다른 차원, 사망/재접속 시 영역 판정
-- `zone18`↔`zone29` 직접 이동 시 `bgm28` 재시작 없이 지역 안내만 변경되는지
+- `zone18`↔`zone29` 직접 이동 시 `bgm_b10` 재시작 없이 지역 안내만 변경되는지
 - `title`/`gameTitle`을 채운 뒤 진입 시 지역명·곡명·게임명이 표시되는지
 - 첫 다운로드/캐시 재사용, 음원 교체 후 리로드, 없는 파일/잘못된 파일/리소스 리로드
 - 페이드, 곡 끝 반복, 인트로 후 루프, 음악/마스터 음량 0→복구

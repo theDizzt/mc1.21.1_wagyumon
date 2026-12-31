@@ -220,7 +220,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
     private fun initDetail() {
         val x = rightX
         val bottom = height - 26
-        addRenderableWidget(LightTheme.button(width - 66, bottom, 60, 18, "닫기") { onClose() })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - 6, 3) { onClose() })
         val d = draft ?: return
         val opts = options ?: return
 
@@ -243,8 +243,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             else -> initMiscTab(d)
         }
 
-        addRenderableWidget(LightTheme.button(x, bottom, 70, 18, "적용", filled = true) { applyDraft() })
-        addRenderableWidget(LightTheme.button(x + 74, bottom, 70, 18, "되돌리기") {
+        addRenderableWidget(LightTheme.button(width - 76, bottom, 70, 18, "적용", filled = true) { applyDraft() })
+        addRenderableWidget(LightTheme.button(width - 150, bottom, 70, 18, "되돌리기") {
             spec?.let { draft = Draft(it, capture) }
             status = "서버 값으로 되돌렸습니다."
             statusOk = true
@@ -553,7 +553,7 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
         if (s != null) {
             val d = draft
             val header = "${EditorOptions.dexNumber(s.species)}${EditorOptions.speciesName(s.species)} §7(${s.form})"
-            graphics.drawString(font, header, rightX, 8, LightTheme.TEXT, false)
+            graphics.drawString(font, font.plainSubstrByWidth(header, (contentW - 16).coerceAtLeast(0)), rightX, 8, LightTheme.TEXT, false)
             val totalPos = evTotalPos
             if (d != null && tab == 0 && totalPos != null) {
                 val total = d.evs.sumOf { it.toIntOrNull() ?: 0 }
@@ -563,8 +563,8 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             if (d != null && tab == 0) renderStats(graphics, s, d)
             if (d != null && tab == 1) renderMoves(graphics, d)
             if (d != null && (d.toSpec(s.species) != s || d.record != capture || d.edits.isNotEmpty())) {
-                val x = rightX + 150
-                graphics.drawString(font, font.plainSubstrByWidth("● 적용하지 않은 변경이 있습니다", (width - 72 - x).coerceAtLeast(0)), x, height - 20, 0xFFE08A1E.toInt(), false)
+                val x = rightX
+                graphics.drawString(font, font.plainSubstrByWidth("● 적용하지 않은 변경이 있습니다", (width - 154 - x).coerceAtLeast(0)), x, height - 20, 0xFFE08A1E.toInt(), false)
             }
         }
         sections.forEach { (title, x, y) ->

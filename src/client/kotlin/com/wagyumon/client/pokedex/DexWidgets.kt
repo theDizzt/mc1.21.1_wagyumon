@@ -65,7 +65,17 @@ class DexButton(
             filled -> -1
             else -> color
         }
-        g.drawString(font, text, x + (width - font.width(text)) / 2, y + (height - 8) / 2, textColor, false)
+        if (label == "✕") {
+            val pose = g.pose()
+            pose.pushPose()
+            pose.translate(x + width / 2f, y + height / 2f, 0f)
+            pose.mulPose(Quaternionf().rotateZ((Math.PI / 4).toFloat()))
+            g.fill(-5, -1, 5, 1, textColor)
+            g.fill(-1, -5, 1, 5, textColor)
+            pose.popPose()
+        } else {
+            g.drawString(font, text, x + (width - font.width(text)) / 2, y + (height - 8) / 2, textColor, false)
+        }
     }
 
     override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)

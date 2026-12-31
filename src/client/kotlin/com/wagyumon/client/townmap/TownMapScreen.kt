@@ -38,7 +38,8 @@ private val ANY_NUMBER = Regex("\\d+")
  * 타운맵 (도감과 같은 밝은 디자인, docs/UI_DESIGN.md).
  * 지도 위에 제목·범례와 장소 목록·공중날기 패널을 겹쳐 표시한다.
  */
-class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetailScreen? = null) : Screen(Component.literal(data.config.title)) {
+class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetailScreen? = null) :
+    Screen(Component.literal(data.config.title)), com.wagyumon.client.editor.EditorViewport {
     private val accent = LightTheme.ACCENT
     private var left = 0; private var top = 0; private var mapWidth = 0; private var mapHeight = 0
     private var panelX = 0; private var listTop = 0; private var listBottom = 0; private var infoTop = 0
@@ -205,30 +206,32 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         pins = if (editing) emptyList() else TownNavigation.pins(data.config, places)
         labels = mapLabels()
 
-        addRenderableWidget(DexButton(width - margin - 58, 10, 58, 14, "✕ 나가기", { accent }) { onClose() })
-        addRenderableWidget(DexButton(width - margin - 120, 10, 58, 14, if (panels) "지도만" else "패널 보기", { accent }) {
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(width - margin, 9) { onClose() })
+        addRenderableWidget(DexButton(width - margin - 78, 10, 58, 14, if (panels) "지도만" else "패널 보기", { accent }) {
             panels = !panels
             rebuildWidgets()
         })
         if (admin && panels) adminButtons(panelW)
         if (!editing) {
-            addRenderableWidget(DexButton(11, compassY + 28, 44, 15, "날씨", { accent }, filled = showWeather) {
+            addRenderableWidget(DexButton(9, compassY + 28, 48, 15, "날씨", { accent }, filled = showWeather) {
                 val turningOn = !weather.enabled
                 weather.toggle()
                 if (turningOn && !weather.enabled) flightMessage = "날씨를 불러올 수 없습니다."
                 rebuildWidgets()
             }).setTooltip(Tooltip.create(Component.literal("실시간 날씨 표시 / 숨기기")))
             if (hasRailways) {
-                addRenderableWidget(DexButton(58, compassY + 28, 44, 15, "노선도", { accent },
+                addRenderableWidget(DexButton(9, compassY + 46, 48, 15, "노선도", { accent },
                     filled = TownNavigation.showRailways) {
                     TownNavigation.showRailways = !TownNavigation.showRailways
                     rebuildWidgets()
                 }).setTooltip(Tooltip.create(Component.literal("철도 노선과 역번호 표시 / 숨기기")))
             }
             val dest = TownNavigation.target
-            addRenderableWidget(DexButton(11, compassY + 62, 52, 15, if (dest == null) "길 안내" else "안내 중",
+            addRenderableWidget(DexButton(9, guideY, 48, 15, if (dest == null) "길 안내" else "안내 중",
                 { accent }, filled = dest != null) { navigationMenu() }).setTooltip(Tooltip.create(Component.literal(
-                (dest?.label()?.plus("\n") ?: "") + "목적지 선택 · 안내 해제 · 시설 표시\n지도 우클릭으로 직접 지정")))
+                (dest?.label()?.plus("\n") ?: "") + "목적지 선택 · 시설 표시\n지도 우클릭으로 지정 · 목적지 우클릭으로 해제")))
+            if (dest != null) addRenderableWidget(DexButton(9, guideY + 18, 48, 15, "안내 해제",
+                { 0xFFC64450.toInt() }) { clearGuide() })
         }
         // 줌: 지도 오른쪽 위 + / − (휠·드래그로도 조작)
         // (지도 위에 그려야 해서 addWidget 으로 등록하고 render 에서 지도 다음에 그린다)
@@ -253,7 +256,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                     moveTo(target.copy(kind = kind, color = if (kind == original.kind) original.color else ""))
                 })
             }).active = place != null
-            val w = (panelW - 6) / 3
+            val w = (panelW - 9) / 4
             fun tool(i: Int, name: String, enabled: Boolean, hint: String, action: () -> Unit) {
                 addRenderableWidget(DexButton(panelX + i * (w + 3), height - 30, w, 18, name, { accent }, onPress = action)).also {
                     it.active = enabled
@@ -310,8 +313,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
                 .setTooltip(Tooltip.create(Component.literal("관리자: 마커를 끌어 옮기고 영역·지도 설정을 엽니다.")))
             return
         }
-        val w = (panelW - 9) / 4
-        addRenderableWidget(DexButton(panelX, y, w, 14, "저장${if (moved.isEmpty()) "" else " ${moved.size}"}", { accent }, filled = moved.isNotEmpty()) {
+        val saveWidth = (panelW - 9) / 4
+        val w = (panelW - 6) / 3
+        addRenderableWidget(DexButton(panelX + (saveWidth + 3) * 3, height - 30, saveWidth, 18, "저장${if (moved.isEmpty()) "" else " ${moved.size}"}", { accent }, filled = moved.isNotEmpty()) {
             val moves = places.filterIndexed { i, p ->
                 val old = data.config.places[i]
                 p.x != old.x || p.y != old.y
@@ -322,19 +326,19 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             it.active = moved.isNotEmpty()
             it.setTooltip(Tooltip.create(Component.literal("지형과 마커 위치를 region.json에 저장하고 지도를 다시 엽니다.")))
         }
-        addRenderableWidget(DexButton(panelX + (w + 3), y, w, 14, "영역", { accent }) {
+        addRenderableWidget(DexButton(panelX, y, w, 14, "영역", { accent }) {
             places.getOrNull(selected)?.let { WagyumonClientNetwork.send(TownMapEditRequest("region", it.region)) }
         }).also {
             it.active = selected in places.indices && moved.isEmpty()
             it.setTooltip(Tooltip.create(Component.literal("고른 장소의 영역 편집 (이름·지도 종류·바다·마커·공중날기·서식지)")))
         }
-        addRenderableWidget(DexButton(panelX + (w + 3) * 2, y, w, 14, "지도", { accent }) {
+        addRenderableWidget(DexButton(panelX + w + 3, y, w, 14, "지도", { accent }) {
             WagyumonClientNetwork.send(TownMapEditRequest("settings"))
         }).also {
             it.active = moved.isEmpty()
             it.setTooltip(Tooltip.create(Component.literal("지도 제목·범위·다시 그리기·PNG 내보내기")))
         }
-        addRenderableWidget(DexButton(panelX + (w + 3) * 3, y, w, 14, "끝", { accent }) {
+        addRenderableWidget(DexButton(panelX + (w + 3) * 2, y, w, 14, "끝", { accent }) {
             if (moved.isEmpty()) { editing = false; undo.clear(); redo.clear(); rebuildWidgets() }
             else discardMoves { editing = false; rebuildWidgets() }
         })
@@ -423,10 +427,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         if (showWeather) {
             val summary = weather.world?.let { "월드 · ${it.label}" } ?: "확인 중…"
             val sw = font.width(summary) + 10
-            DexDraw.roundRect(g, 11, compassY + 45, sw, 13, 0xDB142A42.toInt(), 4f)
-            g.drawString(font, summary, 16, compassY + 48, -1, false)
+            DexDraw.roundRect(g, 60, compassY + 29, sw, 13, 0xDB142A42.toInt(), 4f)
+            g.drawString(font, summary, 65, compassY + 32, -1, false)
         }
-        if (overCompass(mouseX.toDouble(), mouseY.toDouble())) hover = Component.literal("빨간 바늘 · 바라보는 방향\n클릭 · 내 위치로 이동")
+        if (overCompass(mouseX.toDouble(), mouseY.toDouble()) && compassGrab == null)
+            hover = Component.literal("드래그·휠 · 지도 회전\n클릭 · 내 위치로 이동\n우클릭 · 북쪽을 위로")
 
         zoomButtons.forEach { it.render(g, mouseX, mouseY, partialTick) }
         val zoomText = "×%.1f".format(zoom)
@@ -470,9 +475,15 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             RenderSystem.enableBlend()
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
             g.enableScissor(left, top, left + mapWidth, top + mapHeight)
+            val pose = g.pose()
+            pose.pushPose()
+            pose.translate(viewCenter.toFloat(), height / 2f, 0f)
+            pose.mulPose(com.mojang.math.Axis.ZP.rotation(mapAngle.toFloat()))
+            pose.translate(-viewCenter.toFloat(), -height / 2f, 0f)
             g.blit(texture, left - panX.roundToInt(), top - panY.roundToInt(), contentW.roundToInt(), contentH.roundToInt(),
                 0f, 0f, data.imageWidth, data.imageHeight, data.imageWidth, data.imageHeight)
             if (showWeather) weather.tint(g, left - panX.roundToInt(), top - panY.roundToInt(), contentW.roundToInt(), contentH.roundToInt())
+            pose.popPose()
             g.disableScissor()
         } else {
             for (x in left until left + mapWidth step 8) g.fill(x, top, x + 1, top + mapHeight, 0xFFC9DDF5.toInt())
@@ -595,10 +606,16 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             if (mouseX in x - 6..x + 6 && mouseY in y - 6..y + 6)
                 hover = Component.literal(pin.target.label() + "\n클릭 · 길 안내")
         }
-        val station = if (showRail) railways.drawNumbers(g, zoom, mouseX, mouseY, ::project) else null
+        val station = if (showRail) railways.drawNumbers(g, zoom, mouseX, mouseY, ::project) { x, y, w, h ->
+            !overMap(x.toDouble(), y.toDouble()) || !overMap((x + w).toDouble(), (y + h).toDouble()) ||
+                labels.any { x < it.x + it.w && x + w > it.x && y < it.y + it.h && y + h > it.y } ||
+                visiblePins().any { it.x in x - 6..x + w + 6 && it.y in y - 6..y + h + 6 }
+        } else null
         if (station != null && onMap(mouseX, mouseY)) {
             hover = Component.literal(station + (hover?.let { "\n" + it.string } ?: ""))
         }
+        if (goal != null && kotlin.math.hypot((mouseX - goal.first).toDouble(), (mouseY - goal.second).toDouble()) <= 12)
+            hover = Component.literal("목적지 · 우클릭으로 안내 해제")
         // 내 위치: 흰 테두리 + 강조색 원 (깜박임)
         playerPoint()?.let { (x, y) ->
             DexDraw.disc(g, x, y, 5, -1)
@@ -645,8 +662,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun pinPoint(place: MapPlace): Pair<Int, Int> {
         val pin = place.flightPin ?: return markerX(place) to markerY(place)
-        return left + (pin.x * (contentW - 1) - panX).roundToInt() to
-            top + (pin.y * (contentH - 1) - panY).roundToInt()
+        return screenPoint(pin.x, pin.y)
     }
 
     private fun hitPin(x: Int, y: Int, mx: Double, my: Double, chosen: Boolean): Boolean {
@@ -671,6 +687,38 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     private val compassY get() = if (panels) 76 else 33
+    private val guideY get() = compassY + if (hasRailways) 64 else 46
+    private fun clearGuide() {
+        TownNavigation.target = null
+        rebuildWidgets()
+    }
+    private var compassGrab: Double? = null
+    private var turned = false
+    private var mapAngle = 0.0
+    private var cos = 1.0
+    private var sin = 0.0
+    private fun rotateMap(angle: Double) {
+        mapAngle = angle % (2 * Math.PI)
+        cos = kotlin.math.cos(mapAngle)
+        sin = kotlin.math.sin(mapAngle)
+        if (angle == 0.0) clampPan()
+        labels = mapLabels()
+    }
+
+    private fun screenPoint(u: Double, v: Double): Pair<Int, Int> {
+        val dx = left + u * (contentW - 1) - panX - viewCenter
+        val dy = top + v * (contentH - 1) - panY - height / 2.0
+        return (viewCenter + dx * cos - dy * sin).roundToInt() to
+            (height / 2.0 + dx * sin + dy * cos).roundToInt()
+    }
+
+    // Undo the rotation around the visible map centre before zooming or picking a world point.
+    private fun localPoint(mx: Double, my: Double): Pair<Double, Double> {
+        val dx = mx - viewCenter
+        val dy = my - height / 2.0
+        return viewCenter - left + dx * cos + dy * sin to
+            height / 2.0 - top - dx * sin + dy * cos
+    }
     private fun overCompass(x: Double, y: Double) =
         (x - 33) * (x - 33) + (y - compassY) * (y - compassY) <= 23 * 23
 
@@ -683,10 +731,12 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val pose = g.pose()
         pose.pushPose()
         pose.translate(x + .5f, y + .5f, 0f)
+        pose.mulPose(com.mojang.math.Axis.ZP.rotation(mapAngle.toFloat()))
         CompassArt.ticks(g, 21f)
         fun letter(s: String, dx: Int, dy: Int, color: Int = -1) {
             pose.pushPose()
             pose.translate(dx.toFloat(), dy.toFloat(), 0f)
+            pose.mulPose(com.mojang.math.Axis.ZP.rotation(-mapAngle.toFloat()))
             pose.scale(.78f, .78f, 1f)
             pose.translate(-font.width(s) * .5f, -4f, 0f)
             g.drawString(font, s, 0, 0, color, false)
@@ -711,7 +761,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val u = (dest.x - c.minX) / (c.maxX - c.minX)
         val v = (dest.z - c.minZ) / (c.maxZ - c.minZ)
         if (u !in 0.0..1.0 || v !in 0.0..1.0) return null
-        return left + (u * (contentW - 1) - panX).roundToInt() to top + (v * (contentH - 1) - panY).roundToInt()
+        return screenPoint(u, v)
     }
 
     private data class Marker(val pin: TownNavigation.Pin, val x: Int, val y: Int)
@@ -742,7 +792,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         if (player.level().dimension().location().toString() != c.dimension) return null
         val px = (player.x - c.minX) / (c.maxX - c.minX); val pz = (player.z - c.minZ) / (c.maxZ - c.minZ)
         if (px !in 0.0..1.0 || pz !in 0.0..1.0) return null
-        return left + (px * (contentW - 1) - panX).roundToInt() to top + (pz * (contentH - 1) - panY).roundToInt()
+        return screenPoint(px, pz)
     }
 
     /** 지도 아래: 종류 범례(색 사각형 + 이름), 그 아래 내 위치 줄. */
@@ -894,8 +944,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         val area = place.parentRegion?.let { regionIndices[it] }?.let { places[it] } ?: place
         return (area.color.takeIf { it.length == 6 }?.toIntOrNull(16) ?: kindOf(area).color) or 0xFF000000.toInt()
     }
-    private fun markerX(place: MapPlace) = left + (place.x * (contentW - 1) - panX).roundToInt()
-    private fun markerY(place: MapPlace) = top + (place.y * (contentH - 1) - panY).roundToInt()
+    private fun markerX(place: MapPlace) = screenPoint(place.x, place.y).first
+    private fun markerY(place: MapPlace) = screenPoint(place.x, place.y).second
     private fun onMap(x: Int, y: Int) = x in left - 8..left + mapWidth + 8 && y in top - 8..top + mapHeight + 8
 
     /**
@@ -1055,9 +1105,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             else -> next.coerceIn(MIN_ZOOM, MAX_ZOOM)
         }
         if (zoom == old) return
-        val cx = (mx - left).toFloat(); val cy = (my - top).toFloat()
-        panX = (panX + cx) * (zoom / old) - cx
-        panY = (panY + cy) * (zoom / old) - cy
+        val (cx, cy) = localPoint(mx, my)
+        panX = ((panX + cx) * (zoom / old) - cx).toFloat()
+        panY = ((panY + cy) * (zoom / old) - cy).toFloat()
         clampPan()
         rebuildWidgets()
     }
@@ -1065,6 +1115,14 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     private val viewCenter get() = if (panels) (panelX - 6) / 2.0 else width / 2.0
 
     private fun clampPan() {
+        // With a rotated viewport, a corner can otherwise get trapped behind the list.
+        if (kotlin.math.abs(sin) > .001 || cos < 0) {
+            val cx = (viewCenter - left).toFloat()
+            val cy = height / 2f - top
+            panX = panX.coerceIn(-cx, contentW - cx)
+            panY = panY.coerceIn(-cy, contentH - cy)
+            return
+        }
         // Allow the last marker to clear the panels even at the minimum zoom.
         val extra = if (panels) width - panelX + 10f else 0f
         val vertical = if (panels) 54f else 0f
@@ -1076,11 +1134,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     private fun overMap(mx: Double, my: Double): Boolean {
-        if (!editing && mx >= 11 && mx < 63 && my >= compassY + 62 && my < compassY + 77) return false
-        if (!editing && hasRailways && mx >= 58 && mx < 102 &&
-            my >= compassY + 28 && my < compassY + 43) return false
+        val endY = guideY + if (TownNavigation.target == null) 15 else 33
+        if (!editing && mx >= 9 && mx < 57 && my >= compassY + 28 && my < endY) return false
         if (overCompass(mx, my)) return false
-        if (!editing && mx >= 11 && mx < 72 && my >= compassY + 28 && my < compassY + (if (showWeather) 58 else 43)) return false
+        if (showWeather && mx >= 60 && mx < 70 + font.width(weather.world?.let { "월드 · ${it.label}" } ?: "확인 중…")
+            && my >= compassY + 29 && my < compassY + 42) return false
         if (mx < left || mx >= left + mapWidth || my < top || my >= top + mapHeight) return false
         if (mx >= controlsRight - 80 && mx < controlsRight && my >= controlsTop && my < controlsTop + 14) return false
         if (!panels) return !(mx >= width - 134 && my < 25)
@@ -1104,12 +1162,11 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (super.mouseClicked(mouseX, mouseY, button)) return true
-        if (button == 0 && overCompass(mouseX, mouseY)) {
-            playerPoint()?.let { (x, y) ->
-                panX += (x - viewCenter).toFloat()
-                panY += y - height / 2f
-                clampPan()
-                labels = mapLabels()
+        if (overCompass(mouseX, mouseY)) {
+            if (button == 1) rotateMap(0.0)
+            if (button == 0) {
+                compassGrab = kotlin.math.atan2(mouseY - compassY, mouseX - 33)
+                turned = false
             }
             return true
         }
@@ -1118,8 +1175,14 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             return true
         }
         if (!editing && button == 1 && overMap(mouseX, mouseY)) {
-            val u = (mouseX - left + panX) / (contentW - 1).coerceAtLeast(1f)
-            val v = (mouseY - top + panY) / (contentH - 1).coerceAtLeast(1f)
+            val goal = TownNavigation.target?.let(::project)
+            if (goal != null && kotlin.math.hypot(mouseX - goal.first, mouseY - goal.second) <= 12) {
+                clearGuide()
+                return true
+            }
+            val (cx, cy) = localPoint(mouseX, mouseY)
+            val u = (cx + panX) / (contentW - 1).coerceAtLeast(1f)
+            val v = (cy + panY) / (contentH - 1).coerceAtLeast(1f)
             if (u in 0.0..1.0 && v in 0.0..1.0) {
                 TownNavigation.target = TownNavigation.point(data.config, "지정 지점", u, v)
                 rebuildWidgets()
@@ -1194,9 +1257,12 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         rebuildWidgets()
     }
 
-    private fun position(place: MapPlace, mx: Double, my: Double) = place.copy(
-        x = ((mx - left + panX) / (contentW - 1).coerceAtLeast(1f)).coerceIn(0.0, 1.0),
-        y = ((my - top + panY) / (contentH - 1).coerceAtLeast(1f)).coerceIn(0.0, 1.0))
+    private fun position(place: MapPlace, mx: Double, my: Double): MapPlace {
+        val (cx, cy) = localPoint(mx, my)
+        return place.copy(
+            x = ((cx + panX) / (contentW - 1).coerceAtLeast(1f)).coerceIn(0.0, 1.0),
+            y = ((cy + panY) / (contentH - 1).coerceAtLeast(1f)).coerceIn(0.0, 1.0))
+    }
 
     private fun applyPosition(index: Int, target: MapPlace) {
         places = places.toMutableList().also { it[index] = target }
@@ -1239,6 +1305,17 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
+        if (button == 0) compassGrab?.let { previous ->
+            if (kotlin.math.hypot(mouseX - 33, mouseY - compassY) >= 4) {
+                val angle = kotlin.math.atan2(mouseY - compassY, mouseX - 33)
+                if (turned || kotlin.math.abs(angle - previous) > .04) {
+                    turned = true
+                    rotateMap(mapAngle + angle - previous)
+                    compassGrab = angle
+                }
+            }
+            return true
+        }
         if (thumbGrab >= 0 && button == 0) { dragList(mouseY); return true }
         if (draggingMarker in places.indices && button == 0) {
             if (!overMap(mouseX, mouseY)) return true
@@ -1249,7 +1326,8 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             return true
         }
         if (dragging && button == 0) {
-            panX -= dragX.toFloat(); panY -= dragY.toFloat()
+            panX -= (dragX * cos + dragY * sin).toFloat()
+            panY -= (dragY * cos - dragX * sin).toFloat()
             clampPan()
             labels = mapLabels()
             return true
@@ -1258,6 +1336,17 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (button == 0 && compassGrab != null) {
+            compassGrab = null
+            if (!turned) playerPoint()?.let { (x, y) ->
+                val (cx, cy) = localPoint(x.toDouble(), y.toDouble())
+                panX += (cx + left - viewCenter).toFloat()
+                panY += (cy + top - height / 2.0).toFloat()
+                clampPan()
+                labels = mapLabels()
+            }
+            return true
+        }
         if (thumbGrab >= 0 && button == 0) { thumbGrab = -1.0; return true }
         if (draggingMarker >= 0 && button == 0) {
             dragStart?.let { moveTo(places[draggingMarker], it) }
@@ -1270,6 +1359,10 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
+        if (overCompass(mouseX, mouseY) && verticalAmount != 0.0) {
+            rotateMap(mapAngle + Math.toRadians(verticalAmount * 15))
+            return true
+        }
         if (overMap(mouseX, mouseY) && verticalAmount != 0.0) {
             zoomAt(if (verticalAmount > 0) ZOOM_STEP else 1 / ZOOM_STEP, mouseX, mouseY)
             return true

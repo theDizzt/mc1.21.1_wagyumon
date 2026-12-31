@@ -1,0 +1,12 @@
+{
+  "multipart": [
+    {"when":{"axis":"z","sag":"false"},"apply":{"model":"wagyumon:block/rope_bridge_deck","y":0}},
+    {"when":{"axis":"z","sag":"true"},"apply":{"model":"wagyumon:block/rope_bridge_deck_sag","y":0}},
+    {"when":{"axis":"z","negative_rail":"true"},"apply":{"model":"wagyumon:block/rope_bridge_rail","y":0}},
+    {"when":{"axis":"z","positive_rail":"true"},"apply":{"model":"wagyumon:block/rope_bridge_rail","y":180}},
+    {"when":{"axis":"x","sag":"false"},"apply":{"model":"wagyumon:block/rope_bridge_deck","y":90}},
+    {"when":{"axis":"x","sag":"true"},"apply":{"model":"wagyumon:block/rope_bridge_deck_sag","y":90}},
+    {"when":{"axis":"x","negative_rail":"true"},"apply":{"model":"wagyumon:block/rope_bridge_rail","y":90}},
+    {"when":{"axis":"x","positive_rail":"true"},"apply":{"model":"wagyumon:block/rope_bridge_rail","y":270}}
+  ]
+}

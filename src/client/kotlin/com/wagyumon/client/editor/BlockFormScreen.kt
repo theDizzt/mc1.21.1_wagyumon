@@ -118,10 +118,10 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
             addRenderableWidget(Button.builder(Component.literal(label)) { action() }.bounds(bx, by, width, 18).build())
                 .also { it.active = active && !waiting; bx += width + 4 }
         form.actions.forEach { (id, label) -> button(label, font.width(label) + 14) { send(id) } }
-        bx = left + w - 8 - (56 * 3 + 8)
+        bx = left + w - 8 - (56 * 2 + 4)
         undo = button("되돌리기", 56, changed()) { reset(); rebuildWidgets() }
         button("§e저장", 56) { send("") }.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Ctrl+S")))
-        button("닫기", 56) { onClose() }
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + w - 6, top + 4) { onClose() }).active = !waiting
     }
 
     /** Moves the list widgets to the scroll position; ones not fully inside the view are hidden. */
@@ -351,7 +351,7 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.render(g, mouseX, mouseY, partialTick)
         LightTheme.accentMark(g, left + 6, top + 6, 11)
-        g.drawString(font, font.plainSubstrByWidth("${form.title} · ${form.x}, ${form.y}, ${form.z}", w - 20), left + 13, top + 7, LightTheme.TEXT, false)
+        g.drawString(font, font.plainSubstrByWidth("${form.title} · ${form.x}, ${form.y}, ${form.z}", w - 39), left + 13, top + 7, LightTheme.TEXT, false)
         var tooltip: String? = null
         g.enableScissor(left + side, viewTop, left + w, viewBottom)
         labels.forEach { label ->

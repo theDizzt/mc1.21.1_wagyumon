@@ -10,6 +10,7 @@ public final class PuddleColors {
     private PuddleColors() {}
 
     public static void register() {
+        BlockRenderLayerMap.INSTANCE.putBlock(TerrainBlocks.MARSH_REED, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(TerrainBlocks.PUDDLE, RenderType.translucent());
         ColorProviderRegistry.BLOCK.register((state, world, pos, tint) ->
                 world == null || pos == null ? 0x3F76E4 : BiomeColors.getAverageWaterColor(world, pos), TerrainBlocks.PUDDLE);

@@ -94,12 +94,12 @@ internal class WaveformScreen(
             it.message = Component.literal("${step} ms")
         }
         button(x + 67, bottom + 101, 54, "곡 전체") { audio.stop(); a = 0; b = wave.frames; mode = 0; status = "" }
-        button(x + w - 143, bottom + 101, 82, "§e구간 적용") {
+        button(x + w - 82, bottom + 101, 82, "§e구간 적용") {
             fun seconds(frame: Long) = String.format(Locale.ROOT, "%.6f", frame.toDouble() / rate).trimEnd('0').trimEnd('.')
             applyLoop(seconds(a), if (a == 0L && b == wave.frames) "0" else seconds(b))
             onClose()
         }
-        button(x + w - 58, bottom + 101, 58, "취소") { onClose() }.active = true
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(x + w, y - 4) { onClose() })
     }
 
     override fun tick() {
@@ -232,8 +232,8 @@ internal class WaveformScreen(
         super.render(g, mx, my, delta)
         fun text(value: String, left: Int, line: Int, color: Int = LightTheme.TEXT) =
             g.drawString(font, value, left, line, color, false)
-        text(font.plainSubstrByWidth(name.ifBlank { file }, w - 100), x, y)
-        text("파형 · 루프 편집", x + w - 84, y, LightTheme.ACCENT_TEXT)
+        text(font.plainSubstrByWidth(name.ifBlank { file }, w - 120), x, y)
+        text("파형 · 루프 편집", x + w - 104, y, LightTheme.ACCENT_TEXT)
         g.fill(x, top, x + w, bottom, 0xFFF2F6FC.toInt())
         if (!ready) {
             text(font.plainSubstrByWidth(audio.message.ifBlank { status }, w - 12), x + 6, (top + bottom) / 2)

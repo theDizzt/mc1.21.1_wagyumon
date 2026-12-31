@@ -26,10 +26,10 @@ class DashboardScreen(private val data: DashboardPayload) : Screen(Component.lit
                 72, 20, row.action) { minecraft?.connection?.sendCommand("wagyumon ${row.command}") })
         }
         val bottom = top + 36 + stride * rows.size
-        addRenderableWidget(LightTheme.button(left, bottom, 78, 20, "새로고침", true) {
+        addRenderableWidget(LightTheme.button(left + panelWidth - 78, bottom, 78, 20, "새로고침", true) {
             minecraft?.connection?.sendCommand("wagyumon dashboard")
         })
-        addRenderableWidget(LightTheme.button(left + panelWidth - 60, bottom, 60, 20, "닫기") { onClose() })
+        addRenderableWidget(com.wagyumon.client.editor.LightTheme.closeButton(left + panelWidth, top) { onClose() })
     }
 
     override fun render(g: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
