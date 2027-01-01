@@ -17,6 +17,7 @@ import com.wagyumon.Wagyumon
 import com.wagyumon.compat.cobblemon.CobblemonBridge
 import com.wagyumon.core.command.Permissions
 import com.wagyumon.core.network.WagyumonNetwork
+import com.wagyumon.feature.evpoints.EvPoints
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
@@ -36,8 +37,8 @@ object PokemonEditor {
     /** IV/EV 칸 순서 (패킷과 화면도 같은 순서). */
     val STATS = listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
     const val MAX_IV = 31
-    const val MAX_EV = 252
-    const val MAX_EV_TOTAL = 510
+    const val MAX_EV = EvPoints.MAX_EV
+    const val MAX_EV_TOTAL = EvPoints.MAX_TOTAL
     const val MAX_FRIENDSHIP = 255
     const val MAX_NICKNAME = 32
     const val MOVE_SLOTS = 4
@@ -177,6 +178,9 @@ object PokemonEditor {
         val before = specOf(pokemon)
         val changed = apply(pokemon, before, payload.spec).toMutableList()
         val extraChanges = extras.applyChanges(payload.edits)
+        if (payload.edits.keys.any { it.startsWith("ev:") } || before.evs != payload.spec.evs) {
+            EvPoints.send(target, pokemon, "")
+        }
         if (extraChanges.isNotEmpty()) changed += "확장 " + extraChanges.distinct().joinToString("·")
         payload.capture?.takeIf { it != CaptureRecord.of(pokemon) }?.let { record ->
             record.save(pokemon)
@@ -302,9 +306,10 @@ object PokemonEditor {
             changed += "개체값"
         }
         if (spec.evs != before.evs) {
-            // 합계 제한 때문에 먼저 모두 0 으로 만든 뒤 새 값을 넣는다.
-            STATS.forEach { pokemon.setEV(it, 0) }
-            STATS.forEachIndexed { i, stat -> pokemon.setEV(stat, spec.evs[i]) }
+            // 감소분을 먼저 반영해 합계 제한을 지키고 HP를 0 노력치 기준으로 재계산하지 않는다.
+            val evs = STATS.map { pokemon.evs.getOrDefault(it) }
+            for (i in STATS.indices) if (spec.evs[i] < evs[i]) pokemon.setEV(STATS[i], spec.evs[i])
+            for (i in STATS.indices) if (spec.evs[i] > evs[i]) pokemon.setEV(STATS[i], spec.evs[i])
             changed += "노력치"
         }
         if (spec.nature != before.nature) {

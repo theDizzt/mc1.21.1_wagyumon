@@ -55,7 +55,10 @@ object EvPointsClient {
 
     fun register() {
         WagyumonClientNetwork.receive(EvPointStatePayload.TYPE) { payload, _ ->
+            if (payload.points.size != EvPoints.STATS.size) return@receive
             cache[payload.pokemon] = payload.points.toIntArray()
+            if (payload.pokemon != lastPokemon) return@receive
+            messageUntil = 0L
             if (payload.message.isNotEmpty()) {
                 message = payload.message
                 messageUntil = System.currentTimeMillis() + 3000
@@ -110,6 +113,7 @@ object EvPointsClient {
         val now = System.currentTimeMillis()
         if (pokemon.uuid != lastPokemon || now - lastFrame > 1000) {
             lastPokemon = pokemon.uuid
+            messageUntil = 0L
             source = -1
             send(EvPointRequestPayload(pokemon.uuid))
         }

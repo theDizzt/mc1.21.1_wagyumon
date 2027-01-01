@@ -55,7 +55,7 @@ object EvPoints {
     private fun find(player: ServerPlayer, uuid: UUID): Pokemon? =
         CobblemonBridge.party(player)[uuid] ?: CobblemonBridge.pc(player)[uuid]
 
-    private fun send(player: ServerPlayer, pokemon: Pokemon, message: String) {
+    internal fun send(player: ServerPlayer, pokemon: Pokemon, message: String) {
         WagyumonNetwork.send(player, EvPointStatePayload(pokemon.uuid, points(pokemon).toList(), message))
     }
 
@@ -88,9 +88,12 @@ object EvPoints {
                     else -> "노력치 합계가 최대($MAX_TOTAL)입니다."
                 }
                 if (amount > 0) {
-                    val own = minOf(pts[i], amount)
+                    pokemon.setEV(STATS[i], ev[i] + amount)
+                    val invested = (pokemon.evs.getOrDefault(STATS[i]) - ev[i]).coerceIn(0, amount)
+                    if (invested == 0) return send(player, pokemon, "노력치가 적용되지 않아 포인트를 유지했습니다.")
+                    val own = minOf(pts[i], invested)
                     pts[i] -= own
-                    var remaining = amount - own
+                    var remaining = invested - own
                     for (stat in pts.indices) {
                         if (remaining == 0) break
                         val used = minOf(pts[stat], remaining)
@@ -98,16 +101,24 @@ object EvPoints {
                         remaining -= used
                     }
                     setPoints(pokemon, pts)
-                    pokemon.setEV(STATS[i], ev[i] + amount)
+                    pokemon.onChange()
                 }
             }
             EvPointAction.WITHDRAW -> {
-                val amount = if (payload.all) ev[i] else minOf(stepDown(ev[i]), ev[i])
-                message = if (amount > 0) "" else "${NAMES[i]} 노력치가 없습니다."
+                val requested = if (payload.all) ev[i] else minOf(stepDown(ev[i]), ev[i])
+                val amount = minOf(requested, Int.MAX_VALUE - pts[i])
+                message = when {
+                    amount > 0 -> ""
+                    ev[i] == 0 -> "${NAMES[i]} 노력치가 없습니다."
+                    else -> "포인트 저장 한도에 도달했습니다."
+                }
                 if (amount > 0) {
-                    pts[i] += amount
-                    setPoints(pokemon, pts)
                     pokemon.setEV(STATS[i], ev[i] - amount)
+                    val withdrawn = (ev[i] - pokemon.evs.getOrDefault(STATS[i])).coerceIn(0, amount)
+                    if (withdrawn == 0) return send(player, pokemon, "노력치가 변경되지 않아 포인트를 회수하지 않았습니다.")
+                    pts[i] += withdrawn
+                    setPoints(pokemon, pts)
+                    pokemon.onChange()
                 }
             }
             EvPointAction.TRANSFER -> {

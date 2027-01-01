@@ -3,6 +3,12 @@ package com.wagyumon.client.furniture;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wagyumon.feature.furniture.BridgeCable;
+import com.wagyumon.feature.furniture.LongCables;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -23,16 +29,42 @@ public final class BridgeCableRenderer extends EntityRenderer<BridgeCable> {
                 new AABB(Vec3.atCenterOf(cable.anchor("A")), Vec3.atCenterOf(cable.anchor("B"))).inflate(1, 6, 1));
     }
 
+    public static void registerSpans() {
+        var spans = new java.util.HashMap<java.util.UUID, net.minecraft.nbt.CompoundTag>();
+        ClientPlayNetworking.registerGlobalReceiver(LongCables.Update.TYPE, (packet, ctx) -> {
+            var data = packet.data();
+            var id = data.getUUID("Id");
+            if (data.contains("A")) spans.put(id, data);
+            else spans.remove(id);
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> spans.clear());
+        WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            if (spans.isEmpty() || ctx.matrixStack() == null || ctx.consumers() == null) return;
+            var eye = ctx.camera().getPosition();
+            for (var data : spans.values()) {
+                if (!ctx.world().dimension().location().toString().equals(data.getString("Dimension"))) continue;
+                var a = Vec3.atCenterOf(BlockPos.of(data.getLong("A")));
+                var b = Vec3.atCenterOf(BlockPos.of(data.getLong("B")));
+                var near = a.lerp(b, LongCables.fraction(a,b,eye));
+                if (near.distanceToSqr(eye) > 160*160) continue;
+                draw(new BridgeCable.View(data), eye, ctx.matrixStack(), ctx.consumers(),
+                        LevelRenderer.getLightColor(ctx.world(), BlockPos.containing(near)));
+            }
+        });
+    }
+
     @Override public void render(BridgeCable cable, float yaw, float partial, PoseStack pose,
                                  MultiBufferSource buffers, int light) {
+        draw(cable.view(), cable.position(), pose, buffers, light);
+    }
+
+    private static void draw(BridgeCable.View cable, Vec3 origin, PoseStack pose, MultiBufferSource buffers, int light) {
         var out = buffers.getBuffer(RenderType.entityCutoutNoCull(WOOD));
-        var origin = cable.position();
         if (cable.rails() == 0) {
             var a = cable.point("From").subtract(origin);
             var b = cable.point("To").subtract(origin);
-            if (a.lengthSqr() > 400 || b.lengthSqr() > 400) return;
             line(pose, out, light, a, b, Math.min(2.6, a.subtract(b).horizontalDistance() * .1) * cable.sagFactor(), 0);
-            for (var p : new Vec3[]{a, b})
+            for (var p : new Vec3[]{a, b}) if (p.lengthSqr() < 192*192)
                 beam(pose, out, light, p.add(0, -.085, 0), p.add(0, .085, 0), .085f, 0xFFB08153);
             return;
         }
@@ -49,6 +81,7 @@ public final class BridgeCableRenderer extends EntityRenderer<BridgeCable> {
             var start = a.add(shift).subtract(dir.scale(.4));
             var end = b.add(shift).add(dir.scale(.4));
             for (var p : new Vec3[]{start, end}) {
+                if (p.lengthSqr() > 192*192) continue;
                 beam(pose, out, light, p, p.add(0, height + .14, 0), .094f, 0xFF795039);
                 beam(pose, out, light, p.add(0, height - .09, 0), p.add(0, height + .07, 0), .11f, 0xFFFFDC99);
             }
@@ -57,17 +90,23 @@ public final class BridgeCableRenderer extends EntityRenderer<BridgeCable> {
     }
 
     private static void line(PoseStack pose, VertexConsumer out, int light, Vec3 a, Vec3 b, double sag, double height) {
-        int steps = Math.min(100, Math.max(8, (int)Math.ceil(a.distanceTo(b)) * 2));
-        var previous = a;
-        for (int i = 1; i <= steps; i++) {
+        double length = a.distanceTo(b);
+        if (length < .001) return;
+        double center = LongCables.fraction(a,b,Vec3.ZERO) * length;
+        double low = Math.max(0, center - 192), high = Math.min(length, center + 192);
+        int steps = Math.max(8, (int)Math.ceil(length) * 2);
+        int first = (int)Math.floor(low / length * steps);
+        int last = Math.min(steps, (int)Math.ceil(high / length * steps));
+        double start = (double)first / steps;
+        var previous = a.lerp(b,start).add(0,-4*sag*start*(1-start),0);
+        for (int i = first + 1; i <= last; i++) {
             double t = (double)i / steps;
             var next = a.lerp(b, t).add(0, -4 * sag * t * (1 - t), 0);
             beam(pose, out, light, previous, next, .045f, i % 2 == 0 ? 0xFFFFE5AF : 0xFFEAC48C);
             previous = next;
         }
         if (height == 0) return;
-        double length = a.distanceTo(b);
-        for (double d = .4; d < length; d += 1) {
+        for (double d = Math.floor(low) + .4; d < high; d += 1) {
             double t = d / length;
             var p = a.lerp(b, t);
             beam(pose, out, light, p.add(0, .89 - height, 0), p.add(0, -4 * sag * t * (1 - t), 0),

@@ -163,12 +163,7 @@ internal class OwnedPokemonFields(private val mon: Pokemon) {
         }
         if ("xp" in edits && spec.level != mon.level) return "레벨과 총 경험치는 따로 적용하세요."
         if (edits["mark"] != null && edits["mark"] == edits["removeMark"]) return "제거할 증표는 대표로 지정할 수 없습니다."
-        val stored = EvPoints.points(mon)
-        for (i in EvPoints.STATS.indices) {
-            if ("ev:$i" !in edits && spec.evs[i] == mon.evs.getOrDefault(EvPoints.STATS[i])) continue
-            val points = edits["ev:$i"]?.toInt() ?: stored[i]
-            if (points + spec.evs[i] > EvPoints.MAX_EV) return "${EvPoints.NAMES[i]} 노력치와 포인트의 합은 252 이하입니다."
-        }
+        // 미사용 포인트는 전투 능력치에 포함되지 않는다. 편집 범위는 각 ev: 필드에서 검사한다.
         for (move in mon.moveSet.getMoves()) {
             val name = move.name
             if ("pp:$name" !in edits && "up:$name" !in edits) continue

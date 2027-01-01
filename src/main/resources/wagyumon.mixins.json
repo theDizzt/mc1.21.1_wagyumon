@@ -31,6 +31,7 @@
     "SpawningConditionWeatherMixin",
     "RegionSpawnChoiceMixin",
     "FarmlandProtectionMixin",
+    "CoveredGrassMixin",
     "TrainerPatrolMixin",
     "TrainerHideMixin",
     "AIBattleActorAccessor",

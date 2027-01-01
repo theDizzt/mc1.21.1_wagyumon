@@ -51,6 +51,7 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.station.StationSignRenderer(context) }
         )
         com.wagyumon.client.water.PuddleColors.register()
+        com.wagyumon.client.furniture.BridgeCableRenderer.registerSpans()
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
             com.wagyumon.feature.furniture.GardenLights.TYPE
         ) { com.wagyumon.client.furniture.SpotRenderer() }

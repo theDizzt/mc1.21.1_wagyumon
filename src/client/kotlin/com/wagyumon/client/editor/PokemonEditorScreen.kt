@@ -524,6 +524,22 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             statusOk = false
             return
         }
+        val invalidEv = next.evs.indexOfFirst { it !in 0..PokemonEditor.MAX_EV }
+        val invalidPoint = next.evs.indices.firstOrNull { i ->
+            val value = d.edits["ev:$i"] ?: return@firstOrNull false
+            value.toIntOrNull() !in 0..PokemonEditor.MAX_EV
+        }
+        val error = when {
+            invalidEv >= 0 -> "${STAT_NAMES[invalidEv]} 노력치는 0~${PokemonEditor.MAX_EV} 사이로 입력하세요."
+            next.evs.sum() > PokemonEditor.MAX_EV_TOTAL -> "노력치 합계가 ${next.evs.sum() - PokemonEditor.MAX_EV_TOTAL} 초과했습니다."
+            invalidPoint != null -> "${STAT_NAMES[invalidPoint]} 미사용 포인트는 0~${PokemonEditor.MAX_EV} 사이로 입력하세요."
+            else -> null
+        }
+        if (error != null) {
+            status = error
+            statusOk = false
+            return
+        }
         val edit = d.record.takeIf { it != capture }
         edit?.error()?.let {
             status = it
@@ -557,8 +573,9 @@ class PokemonEditorScreen(private var data: EditorOpenPayload) : Screen(Componen
             val totalPos = evTotalPos
             if (d != null && tab == 0 && totalPos != null) {
                 val total = d.evs.sumOf { it.toIntOrNull() ?: 0 }
-                graphics.drawString(font, "노력치 합계 $total / 510", totalPos.first, totalPos.second,
-                    if (total > 510) LightTheme.BAD else LightTheme.TEXT_DIM, false)
+                val invalid = total > PokemonEditor.MAX_EV_TOTAL || d.evs.any { it.toIntOrNull() !in 0..PokemonEditor.MAX_EV }
+                graphics.drawString(font, "노력치 합계 $total / ${PokemonEditor.MAX_EV_TOTAL}", totalPos.first, totalPos.second,
+                    if (invalid) LightTheme.BAD else LightTheme.TEXT_DIM, false)
             }
             if (d != null && tab == 0) renderStats(graphics, s, d)
             if (d != null && tab == 1) renderMoves(graphics, d)
