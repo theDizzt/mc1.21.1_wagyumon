@@ -152,6 +152,7 @@ internal object TownNavigation {
     }
 
     fun register() {
+        PersonalMarkers.register()
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> target = null }
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
             val dest = target ?: return@register

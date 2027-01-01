@@ -153,9 +153,21 @@ internal object StationSignIndex {
             fun common(values: List<String>) = values.groupingBy { it }.eachCount().toSortedMap().maxBy { it.value }.key
             val names = preferred.map { it.line }.filter { it.isNotBlank() && it != "1호선" && it != first.prefix }
             val name = if (names.isEmpty()) old?.name ?: key else common(names)
-            val numbers = entries.groupBy { it.name }.toSortedMap().mapValues { (_, signs) ->
+            val numbers = sortedMapOf<String, Int>()
+            for ((station, signs) in entries.groupBy { it.name }.toSortedMap()) {
                 val choices = signs.filter { it.entrance }.ifEmpty { signs }
-                common(choices.map { it.number.toString() }).toInt()
+                val counts = choices.groupingBy { it.number }.eachCount()
+                val highest = counts.values.max()
+                val number = counts.filterValues { it == highest }.keys.singleOrNull()
+                    ?: old?.numbers?.get(station)?.takeUnless { configured ->
+                        entries.any { it.name != station && it.number == configured }
+                    }
+                if (number == null) {
+                    Wagyumon.LOGGER.warn("{} {} 역번호 불일치 · 해당 노선만 제외: {}", name, station,
+                        choices.joinToString { "${it.prefix}${it.number} (X ${it.x}, Z ${it.z})" })
+                    continue
+                }
+                numbers[station] = number
             }
             require(numbers.values.distinct().size == numbers.size) { "$name 역번호 중복: $numbers" }
             RailLine(name, first.prefix, common(preferred.map { it.color }), numbers, old?.loop ?: (name == "순환선"))

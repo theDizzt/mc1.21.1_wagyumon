@@ -23,14 +23,12 @@ import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.core.BlockPos
-import net.minecraft.tags.FluidTags
-import net.minecraft.world.level.block.SlabBlock
+import com.wagyumon.feature.townmap.MapTerrain
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.levelgen.Heightmap
-import net.minecraft.world.level.material.MapColor
 import kotlin.math.*
 
 internal object CompassArt {
@@ -78,9 +76,7 @@ internal object CompassArt {
 internal object MinimapHud {
     private const val SIZE = 128
     private const val RANGE = 44
-    private const val UNKNOWN = Int.MIN_VALUE
-    private val heights = IntArray(SIZE * SIZE)
-    private val colors = arrayOfNulls<MapColor>(SIZE * SIZE)
+    private val terrain = IntArray(SIZE * SIZE)
     private val id = Wagyumon.id("townmap/minimap")
     private var world: ClientLevel? = null
     private var texture: DynamicTexture? = null
@@ -147,19 +143,14 @@ internal object MinimapHud {
                 while (i < stop) {
                     val wx = nextX + i
                     val index = j * SIZE + i
-                    heights[index] = UNKNOWN
-                    colors[index] = null
+                    terrain[index] = 0
                     if (chunk != null) {
                         val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, wx and 15, z and 15)
-                        for (y in top downTo max(level.minBuildHeight, top - 6)) {
+                        for (y in top downTo max(level.minBuildHeight, top - 12)) {
                             pos.set(wx, y, z)
                             val state = chunk.getBlockState(pos)
-                            val color = if (state.block is SlabBlock && state.fluidState.`is`(FluidTags.WATER))
-                                MapColor.WATER else state.getMapColor(level, pos)
-                            if (color == MapColor.NONE) continue
-                            heights[index] = y
-                            colors[index] = color
-                            break
+                            terrain[index] = MapTerrain.sample(state, level, pos, level.seaLevel)
+                            if (terrain[index] != 0) break
                         }
                     }
                     i++
@@ -168,9 +159,8 @@ internal object MinimapHud {
         }
         // Wait for the southern neighbor, including across the 16-row strip boundary.
         val stopRow = if (end == SIZE) SIZE else end - 1
-        val sea = level.seaLevel
         for (z in max(0, row - 1) until stopRow) {
-            for (x in 0 until SIZE) pixels.setPixelRGBA(x, z, terrainPixel(x, z, sea))
+            for (x in 0 until SIZE) pixels.setPixelRGBA(x, z, terrainPixel(z * SIZE + x))
         }
         row = end % SIZE
         if (row == 0) {
@@ -181,26 +171,10 @@ internal object MinimapHud {
         }
     }
 
-    private fun terrainPixel(x: Int, z: Int, sea: Int): Int {
-        val i = z * SIZE + x
-        val color = colors[i] ?: return 0xFF49301C.toInt()
-        val height = heights[i]
-        fun rise(index: Int): Int {
-            val neighbor = heights[index]
-            return if (neighbor == UNKNOWN) 0 else (neighbor - height).coerceIn(-3, 3)
-        }
-        val west = if (x > 0) rise(i - 1) else 0
-        val east = if (x < SIZE - 1) rise(i + 1) else 0
-        val north = if (z > 0) rise(i - SIZE) else 0
-        val south = if (z < SIZE - 1) rise(i + SIZE) else 0
-        // Northwest light in world space. Raised rims catch light, hollows retain shade.
-        val slope = ((south - north) * 11 + (east - west) * 8).coerceIn(-40, 40)
-        val relief = (-(north + south + east + west) * 6).coerceIn(-34, 24)
-        val altitude = ((height - sea) / 2).coerceIn(-38, 23)
-        val shade = if (color == MapColor.WATER) 210 + min(0, relief) / 2
-            else (218 + altitude + slope + relief).coerceIn(128, 274)
-        fun channel(shift: Int) = (((color.col shr shift) and 255) * shade / 255).coerceAtMost(255)
-        return 0xFF000000.toInt() or (channel(0) shl 16) or (channel(8) shl 8) or channel(16)
+    private fun terrainPixel(i: Int): Int {
+        val rgb = MapTerrain.pixel(terrain, SIZE, i)
+        if (rgb == 0) return 0xFF49301C.toInt()
+        return 0xFF000000.toInt() or ((rgb and 255) shl 16) or (rgb and 0xFF00) or ((rgb ushr 16) and 255)
     }
 
     private fun drawMarkers(g: GuiGraphics, player: Player, center: Vec3, partial: Float,
@@ -355,6 +329,15 @@ internal object MinimapHud {
         CompassArt.ticks(g, r + 3f, light = true)
         if (settings.xp) experience(g, mc, player, r)
         drawMarkers(g, player, p, partial, r, c, s)
+        val dimension = player.level().dimension().location().toString()
+        for (mark in PersonalMarkers.all) {
+            if (mark.dimension != dimension) continue
+            val dx = (mark.x - p.x).toFloat()
+            val dz = (mark.z - p.z).toFloat()
+            val scale = min(r.toFloat() / RANGE, (r - 4f) / max(1f, hypot(dx, dz)))
+            PersonalMarkers.draw(g, ((dx * c - dz * s) * scale).roundToInt(),
+                ((dx * s + dz * c) * scale).roundToInt(), true)
+        }
         CompassArt.needle(g, 6f, 4.5f, ink, ink, 4.5f)
         CompassArt.needle(g, 4.6f, 3.2f, -1, -1, 3f)
         // Keep the outer edge tangent to the map without rounding the center to GUI pixels.

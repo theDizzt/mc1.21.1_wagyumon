@@ -94,6 +94,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     private fun navigationMenu() {
         val destinations = buildList {
+            addAll(PersonalMarkers.all.filter { it.dimension == data.config.dimension })
             for (i in places.indices.sortedBy { it != selected }) {
                 val p = places[i]
                 add(TownNavigation.point(data.config, nameOf(p), p.x, p.y))
@@ -229,7 +230,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             val dest = TownNavigation.target
             addRenderableWidget(DexButton(9, guideY, 48, 15, if (dest == null) "길 안내" else "안내 중",
                 { accent }, filled = dest != null) { navigationMenu() }).setTooltip(Tooltip.create(Component.literal(
-                (dest?.label()?.plus("\n") ?: "") + "목적지 선택 · 시설 표시\n지도 우클릭으로 지정 · 목적지 우클릭으로 해제")))
+                (dest?.label()?.plus("\n") ?: "") + "목적지 선택 · 시설 표시\n더블클릭 · 길 안내 시작\n우클릭 · 마커 추가 / 삭제 · 목적지 안내 해제")))
             if (dest != null) addRenderableWidget(DexButton(9, guideY + 18, 48, 15, "안내 해제",
                 { 0xFFC64450.toInt() }) { clearGuide() })
         }
@@ -604,9 +605,9 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         for ((pin, x, y) in visiblePins()) {
             pin.icon.draw(g, x, y)
             if (mouseX in x - 6..x + 6 && mouseY in y - 6..y + 6)
-                hover = Component.literal(pin.target.label() + "\n클릭 · 길 안내")
+                hover = Component.literal(pin.target.label() + "\n더블클릭 · 길 안내")
         }
-        val station = if (showRail) railways.drawNumbers(g, zoom, mouseX, mouseY, ::project) { x, y, w, h ->
+        val station = if (showRail) railways.drawNumbers(g, zoom, mouseX, mouseY, ::project, zoom <= MIN_ZOOM) { x, y, w, h ->
             !overMap(x.toDouble(), y.toDouble()) || !overMap((x + w).toDouble(), (y + h).toDouble()) ||
                 labels.any { x < it.x + it.w && x + w > it.x && y < it.y + it.h && y + h > it.y } ||
                 visiblePins().any { it.x in x - 6..x + w + 6 && it.y in y - 6..y + h + 6 }
@@ -622,6 +623,12 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             DexDraw.disc(g, x, y, 4, if ((ticks / 10) % 2 == 0) 0xFFE0524A.toInt() else 0xFFF08A80.toInt())
             DexDraw.disc(g, x, y, 1, -1)
             if (mouseX in x - 5..x + 5 && mouseY in y - 5..y + 5) hover = Component.literal("내 위치")
+        }
+        if (!editing) for (mark in PersonalMarkers.all) {
+            val (x, y) = project(mark) ?: continue
+            PersonalMarkers.draw(g, x, y, false)
+            if (mouseX in x - 6..x + 6 && mouseY in y - 6..y + 6)
+                hover = Component.literal(mark.label() + "\n더블클릭 · 길 안내 / 우클릭 · 마커 삭제")
         }
         g.disableScissor()
         return hover
@@ -1160,7 +1167,22 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
 
     // ---------- 입력 ----------
 
+    private var lastClick: TownNavigation.Target? = null
+    private var lastClickTime = 0L
+    private var clickX = 0.0
+    private var clickY = 0.0
+
+    private fun mapPoint(mx: Double, my: Double): TownNavigation.Target? {
+        val (cx, cy) = localPoint(mx, my)
+        val u = (cx + panX) / (contentW - 1).coerceAtLeast(1f)
+        val v = (cy + panY) / (contentH - 1).coerceAtLeast(1f)
+        if (u !in 0.0..1.0 || v !in 0.0..1.0) return null
+        return TownNavigation.point(data.config, "지정 지점", u, v)
+    }
+
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        val previous = lastClick
+        lastClick = null
         if (super.mouseClicked(mouseX, mouseY, button)) return true
         if (overCompass(mouseX, mouseY)) {
             if (button == 1) rotateMap(0.0)
@@ -1174,18 +1196,25 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             moveTo(position(places[selected], mouseX, mouseY))
             return true
         }
+        val personal = if (editing || !overMap(mouseX, mouseY)) null else PersonalMarkers.all.lastOrNull { mark ->
+            val (x, y) = project(mark) ?: return@lastOrNull false
+            kotlin.math.abs(mouseX - x) <= 6 && kotlin.math.abs(mouseY - y) <= 6
+        }
         if (!editing && button == 1 && overMap(mouseX, mouseY)) {
+            if (personal != null) {
+                flightMessage = PersonalMarkers.toggle(personal)
+                rebuildWidgets()
+                return true
+            }
             val goal = TownNavigation.target?.let(::project)
             if (goal != null && kotlin.math.hypot(mouseX - goal.first, mouseY - goal.second) <= 12) {
                 clearGuide()
                 return true
             }
-            val (cx, cy) = localPoint(mouseX, mouseY)
-            val u = (cx + panX) / (contentW - 1).coerceAtLeast(1f)
-            val v = (cy + panY) / (contentH - 1).coerceAtLeast(1f)
-            if (u in 0.0..1.0 && v in 0.0..1.0) {
-                TownNavigation.target = TownNavigation.point(data.config, "지정 지점", u, v)
-                rebuildWidgets()
+            mapPoint(mouseX, mouseY)?.let {
+                val x = kotlin.math.floor(it.x).toInt()
+                val z = kotlin.math.floor(it.z).toInt()
+                flightMessage = PersonalMarkers.toggle(it.copy(name = "내 마커 ($x, $z)"))
             }
             return true
         }
@@ -1206,24 +1235,50 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             }
         }
         if (!overMap(mouseX, mouseY)) return false
+        fun guideClick(dest: TownNavigation.Target, blank: Boolean = false): Boolean {
+            if (editing) return false
+            val now = net.minecraft.Util.getMillis()
+            val same = previous == dest || (blank && previous?.name == "지정 지점")
+            if (same && now - lastClickTime in 0L..350L && kotlin.math.hypot(mouseX - clickX, mouseY - clickY) <= 5.0) {
+                TownNavigation.target = dest
+                rebuildWidgets()
+                return true
+            }
+            lastClick = dest
+            lastClickTime = now
+            clickX = mouseX
+            clickY = mouseY
+            return false
+        }
+        fun choose(index: Int) {
+            val p = places[index]
+            guideClick(TownNavigation.point(data.config, nameOf(p), p.x, p.y))
+            select(index)
+        }
+        if (personal != null) {
+            guideClick(personal)
+            return true
+        }
         if (!editing && TownNavigation.showRailways) railways.targetAt(mouseX, mouseY)?.let {
-            TownNavigation.target = it
-            rebuildWidgets()
+            guideClick(it)
             return true
         }
         visiblePins().lastOrNull { mouseX >= it.x - 6 && mouseX <= it.x + 6 &&
             mouseY >= it.y - 6 && mouseY <= it.y + 6 }?.let {
-            TownNavigation.target = it.pin.target
+            guideClick(it.pin.target)
             select(it.pin.index)
             return true
         }
         if (showWeather) weatherOrder().lastOrNull { weather.local(places[it].region) != null && hitWeather(places[it], mouseX, mouseY) }?.let {
-            select(it)
+            choose(it)
             return true
         }
         if (!editing) visibleFlightPins.asReversed().forEach { index ->
             val (x, y) = pinPoint(places[index])
             if (hitPin(x, y, mouseX, mouseY, index == selected)) {
+                val place = places[index]
+                val pin = place.flightPin
+                guideClick(TownNavigation.point(data.config, flightName(place), pin?.x ?: place.x, pin?.y ?: place.y))
                 select(index)
                 return true
             }
@@ -1231,21 +1286,22 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
         if (!editing) places.forEachIndexed { index, place ->
             if (OutbreakClient.active(place.region) != null &&
                 kotlin.math.abs(mouseX - markerX(place)) <= 9 && kotlin.math.abs(mouseY - markerY(place) + 15) <= 9) {
-                select(index)
+                choose(index)
                 return true
             }
         }
         // 지도 글자(도로 번호·이름), 그다음 마커. 빈 곳은 끌어서 지도를 옮긴다.
         labels.lastOrNull {
             mouseX >= it.x && mouseX < it.x + it.w && mouseY >= it.y && mouseY < it.y + it.h
-        }?.let { select(it.index); if (editing) draggingMarker = it.index; return true }
+        }?.let { choose(it.index); if (editing) draggingMarker = it.index; return true }
         places.forEachIndexed { index, place ->
             if (index in numberedRoutes || index in replacedMarkers) return@forEachIndexed
             val x = markerX(place); val y = markerY(place)
             if (mouseX >= x - 5 && mouseX <= x + 5 && mouseY >= y - 5 && mouseY <= y + 5) {
-                select(index); if (editing) draggingMarker = index; return true
+                choose(index); if (editing) draggingMarker = index; return true
             }
         }
+        if (!editing) mapPoint(mouseX, mouseY)?.let { if (guideClick(it, blank = true)) return true }
         dragging = true
         return dragging
     }
@@ -1326,6 +1382,7 @@ class TownMapScreen(private val data: TownMapPayload, private val dex: DexDetail
             return true
         }
         if (dragging && button == 0) {
+            if (kotlin.math.hypot(mouseX - clickX, mouseY - clickY) > 3.0) lastClick = null
             panX -= (dragX * cos + dragY * sin).toFloat()
             panY -= (dragY * cos - dragX * sin).toFloat()
             clampPan()

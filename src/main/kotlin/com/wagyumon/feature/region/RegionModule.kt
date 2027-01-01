@@ -65,6 +65,7 @@ object RegionModule : WagyumonModule {
     private val states = mutableMapOf<UUID, State>()
 
     override fun onInitialize() {
+        RegionBiomeFill.register()
         WagyumonNetwork.s2c(MusicPayload.TYPE, MusicPayload.CODEC)
         WagyumonNetwork.s2c(BattleVictoryPayload.TYPE, BattleVictoryPayload.CODEC)
         WagyumonNetwork.s2c(RegionTitlePayload.TYPE, RegionTitlePayload.CODEC)
@@ -81,10 +82,11 @@ object RegionModule : WagyumonModule {
 
     override fun onServerStarted(server: MinecraftServer) { reloadDefinitions() }
     override fun onReload() { reloadDefinitions() }
-    override fun onServerStopping(server: MinecraftServer) { states.clear(); arrivals.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); CenterRegistration.clear(); lookupActive = false; revision++ }
+    override fun onServerStopping(server: MinecraftServer) { RegionBiomeFill.clear(); states.clear(); arrivals.clear(); ServerAudioLibrary.clear(); RegionEditor.clear(); CenterRegistration.clear(); lookupActive = false; revision++ }
 
     /** Also called after the module is disabled so existing client music is released. */
     override fun onDisabled() {
+        RegionBiomeFill.clear()
         CenterRegistration.clear()
         RegionEditor.clear()
         Wagyumon.server?.playerList?.players?.forEach { player ->
@@ -119,6 +121,7 @@ object RegionModule : WagyumonModule {
         index = RegionIndex(ordered)
         tracks = next.tracks.associateBy { it.id }
         lookupActive = next.enabled && ModuleManager.isEnabled(this)
+        RegionBiomeFill.reload(definitions())
         Wagyumon.server?.let(com.wagyumon.feature.spawn.DexHabitats::refreshRegions)
         Wagyumon.server?.playerList?.players?.forEach {
             WagyumonNetwork.send(it, MusicPayload("preview", null))
@@ -131,6 +134,7 @@ object RegionModule : WagyumonModule {
     }
 
     override fun onServerTick(server: MinecraftServer) {
+        RegionBiomeFill.tick(server)
         CenterRegistration.tick(server)
         // Resolve the final position after the teleport, including cross-dimension transfers.
         if (server.tickCount % config.checkIntervalTicks == 0) {

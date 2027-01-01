@@ -1,13 +1,47 @@
-# Gradle
+# Gradle · Kotlin · Fabric Loom
 .gradle/
+.kotlin/
 build/
 out/
+remappedSrc/
+*.class
 !gradle/wrapper/gradle-wrapper.jar
 
-# Loom / 실행 폴더
+# Minecraft 로컬 실행 환경과 서버 데이터
 run/
-.kotlin/
-remappedSrc/
+runClient/
+runServer/
+Cobblemon_1211/
+/crash-reports/
+/logs/
+/.mixin.out/
+
+# 배포 산출물과 개인별 설치 경로
+dist/
+/wagyumon_*.jar
+/wagyumon-music-preload.zip
+export-paths.json
+!export-paths.example.json
+/local.properties
+.env
+.env.*
+!.env.example
+
+# 관리 스크립트의 Python 환경과 캐시
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.pytest_cache/
+
+# JVM 오류 보고서와 임시 파일
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+*.tmp
+*.bak
+*.swp
+*~
 
 # IDE
 .idea/
@@ -23,14 +57,4 @@ bin/
 # OS
 .DS_Store
 Thumbs.db
-
-# 빌드 내보내기
-dist/
-export-paths.json
-version.properties.tmp
-
-# 테스트 실행 시 log4j 가 프로젝트 루트에 만드는 로그
-/logs/
-
-# 서버 폴더
-Cobblemon_1211/
+Desktop.ini

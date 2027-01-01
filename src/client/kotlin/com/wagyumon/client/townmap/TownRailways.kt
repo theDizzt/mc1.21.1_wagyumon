@@ -1,6 +1,6 @@
 package com.wagyumon.client.townmap
 
-import com.mojang.math.Axis
+import net.minecraft.client.renderer.RenderType
 import com.wagyumon.client.pokedex.DexDraw
 import com.wagyumon.feature.townmap.TownMapConfig
 import net.minecraft.client.gui.GuiGraphics
@@ -18,19 +18,53 @@ internal class TownRailways(config: TownMapConfig) {
         }
         (listOf(name) + routes).joinToString("\n")
     }
-    // Canonical endpoints keep shared tracks parallel even when line directions differ.
+    // Keep the first route’s travel direction instead of sorting endpoints by station name.
     private val tracks = linkedMapOf<Pair<String, String>, MutableList<Int>>()
+    private val continuations = mutableMapOf<Pair<String, String>, MutableList<String>>()
     init {
         for (line in config.railLines) {
             val stops = line.orderedStops()
             val route = if (line.loop && stops.size > 2) stops + stops.first() else stops
+            // Record both directions so reversing a shared edge keeps the same curve.
+            val path = if (route.size > stops.size) listOf(stops.last()) + route else route
+            for ((prev, station, next) in path.windowed(3)) {
+                continuations.getOrPut(station to next) { mutableListOf() }.add(prev)
+                continuations.getOrPut(station to prev) { mutableListOf() }.add(next)
+            }
             val color = line.color.toInt(16) or 0xFF000000.toInt()
             for ((a, b) in route.zipWithNext()) {
-                val key = if (a < b) a to b else b to a
+                val key = if ((b to a) in tracks) b to a else a to b
                 tracks.getOrPut(key) { mutableListOf() }.add(color)
             }
         }
     }
+
+    // A joining route can be listed first and travel in the opposite direction.
+    // Orient each shared corridor once, starting at its widest section.
+    private val corridors = buildList<Pair<Pair<String, String>, List<Int>>> {
+        val seen = mutableSetOf<Pair<String, String>>()
+        val queue = ArrayDeque<Pair<String, String>>()
+        for (seed in tracks.keys.sortedByDescending { tracks.getValue(it).size }) {
+            queue.addLast(seed)
+            while (queue.isNotEmpty()) {
+                val edge = queue.removeFirst()
+                val (a, b) = edge
+                val key = if (edge in tracks) edge else b to a
+                if (!seen.add(key)) continue
+                val lanes = tracks.getValue(key)
+                add(edge to lanes)
+                if (lanes.size < 2) continue
+                fun extend(station: String, other: String, forward: Boolean) {
+                    val neighbors = continuations[station to other] ?: return
+                    for ((next, count) in neighbors.groupingBy { it }.eachCount()) {
+                        if (count >= 2) queue.addLast(if (forward) station to next else next to station)
+                    }
+                }
+                extend(b, a, true)
+                extend(a, b, false)
+            }
+        }
+    }.sortedBy { it.second.size }
 
     private data class Badge(val line: String, val number: String, val color: Int)
     private val badges = stops.keys.associateWith { name ->
@@ -57,46 +91,79 @@ internal class TownRailways(config: TownMapConfig) {
     private fun stationAt(mx: Double, my: Double) = boxes.lastOrNull { it.contains(mx, my) }?.name
     fun targetAt(mx: Double, my: Double) = stationAt(mx, my)?.let { stops[it] }
 
-    // Ease into the diagonal between the two straight approaches. Each shared
-    // segment uses the same direction and lane order throughout the bend.
+    // At a fork, keep the largest group of through lines on the same tangent.
+    private val through = continuations.mapValues { (_, choices) ->
+        choices.groupingBy { it }.eachCount().maxBy { it.value }.key
+    }
+
     fun drawTracks(g: GuiGraphics, zoom: Float, project: (TownNavigation.Target) -> Pair<Int, Int>?) {
         val points = stops.mapValues { project(it.value) }
         val unit = (1.45f + zoom * .45f).coerceAtMost(2.8f)
-        val pose = g.pose()
-        for ((edge, colors) in tracks) {
+        val matrix = g.pose().last().pose()
+        val out = g.bufferSource().getBuffer(RenderType.gui())
+        // Bisect the incoming and outgoing directions. Limit the handle by both
+        // spans so a long express segment cannot pull a short bend out of shape.
+        fun handle(from: String, dest: String, dx: Float, dy: Float, span: Float): Pair<Float, Float> {
+            val at = points[from] ?: return dx / 3f to dy / 3f
+            val prev = through[from to dest]?.let { points[it] } ?: return dx / 3f to dy / 3f
+            val px = (at.first - prev.first).toFloat()
+            val py = (at.second - prev.second).toFloat()
+            val before = hypot(px, py)
+            if (before < 1f) return dx / 3f to dy / 3f
+            val tx = px / before + dx / span
+            val ty = py / before + dy / span
+            val scale = min(span * .38f, before * .5f) / max(1f, hypot(tx, ty))
+            return tx * scale to ty * scale
+        }
+        for ((edge, colors) in corridors) {
             val a = points[edge.first] ?: continue
             val b = points[edge.second] ?: continue
             val dx = (b.first - a.first).toFloat()
             val dy = (b.second - a.second).toFloat()
-            val horizontal = abs(dx) >= abs(dy)
-            val major = max(abs(dx), abs(dy))
-            val minor = min(abs(dx), abs(dy))
-            if (major < 1f) continue
-            val bend = (minor / major * 1.35f).coerceIn(.25f, 1f)
-            val steps = if (minor < 2f) 1 else (minor / 3).roundToInt().coerceIn(8, 32)
+            val span = hypot(dx, dy)
+            if (span < 1f) continue
+            val (ax, ay) = handle(edge.first, edge.second, dx, dy, span)
+            val (bx, by) = handle(edge.second, edge.first, -dx, -dy, span)
+            val bend = max(abs(ax * dy - ay * dx), abs(bx * dy - by * dx)) / span
+            val steps = if (bend < .25f) 1 else ceil(4f * sqrt(bend)).toInt().coerceIn(8, 48)
             var x = a.first + .5f
             var y = a.second + .5f
-            for (i in 0..steps + 1) {
-                val t = min(i, steps).toFloat() / steps
-                val along = if (i > steps) 1f else .5f + (t - .5f) * bend
-                val across = t * t * (3 - 2 * t)
-                val nx = a.first + .5f + dx * (if (horizontal) along else across)
-                val ny = a.second + .5f + dy * (if (horizontal) across else along)
-                val length = hypot(nx - x, ny - y)
-                if (length > .01f) {
-                    pose.pushPose()
-                    pose.translate(x, y, 0f)
-                    pose.mulPose(Axis.ZP.rotation(atan2(ny - y, nx - x)))
-                    pose.translate(-.35f, 0f, 0f)
-                    pose.scale(length + .7f, unit * .5f, 1f)
-                    val n = colors.size
-                    if (n > 1) pose.scale(1f, .72f, 1f)
-                    g.fill(0, -n - 1, 1, n + 1, -1)
-                    colors.forEachIndexed { lane, color ->
-                        g.fill(0, lane * 2 - n, 1, lane * 2 - n + 2, color)
-                    }
-                    pose.popPose()
+            val n = colors.size
+            val half = unit * (if (n > 1) .36f else .5f)
+            var normX = 0f
+            var normY = 0f
+            for (i in 1..steps) {
+                val t = i.toFloat() / steps
+                val u = 1f - t
+                val along = t * t * (3f - 2f * t)
+                val start = 3f * u * u * t
+                val end = 3f * u * t * t
+                val nx = a.first + .5f + dx * along + ax * start + bx * end
+                val ny = a.second + .5f + dy * along + ay * start + by * end
+                // Adjacent strips share the exact same vertices on the curve normal.
+                val vx = 3 * (u * u * ax + 2 * u * t * (dx + bx - ax) - t * t * bx)
+                val vy = 3 * (u * u * ay + 2 * u * t * (dy + by - ay) - t * t * by)
+                val length = hypot(vx, vy)
+                val nextX = if (length > .01f) -vy / length else -dy / span
+                val nextY = if (length > .01f) vx / length else dx / span
+                if (i == 1) {
+                    val initial = hypot(ax, ay)
+                    normX = if (initial > .01f) -ay / initial else -dy / span
+                    normY = if (initial > .01f) ax / initial else dx / span
                 }
+                fun strip(lo: Float, hi: Float, color: Int) {
+                    out.addVertex(matrix, x + normX * lo, y + normY * lo, 0f).setColor(color)
+                    out.addVertex(matrix, x + normX * hi, y + normY * hi, 0f).setColor(color)
+                    out.addVertex(matrix, nx + nextX * hi, ny + nextY * hi, 0f).setColor(color)
+                    out.addVertex(matrix, nx + nextX * lo, ny + nextY * lo, 0f).setColor(color)
+                }
+                strip(-(n + 1) * half, -n * half, -1)
+                colors.forEachIndexed { lane, color ->
+                    strip((lane * 2 - n) * half, (lane * 2 - n + 2) * half, color)
+                }
+                strip(n * half, (n + 1) * half, -1)
+                normX = nextX
+                normY = nextY
                 x = nx
                 y = ny
             }
@@ -127,6 +194,7 @@ internal class TownRailways(config: TownMapConfig) {
 
     fun drawNumbers(g: GuiGraphics, zoom: Float, mx: Int, my: Int,
                     project: (TownNavigation.Target) -> Pair<Int, Int>?,
+                    dotsOnly: Boolean,
                     blocked: (Int, Int, Int, Int) -> Boolean): String? {
         boxes.clear()
         val font = Minecraft.getInstance().font
@@ -136,7 +204,12 @@ internal class TownRailways(config: TownMapConfig) {
             val (x, y) = project(stops.getValue(name)) ?: continue
             if (x !in 0 until g.guiWidth() || y !in 0 until g.guiHeight()) continue
             val compact = codes.size > 1 && zoom < 1.5f
-            val r = if (compact) 4 else if (zoom < 1.5f) 6 else 7
+            val r = when {
+                dotsOnly -> 2
+                compact -> 4
+                zoom < 1.5f -> 6
+                else -> 7
+            }
             val pitch = 2 * r + 2
             val count = codes.size
             fun group(cols: Int): Box {
@@ -178,7 +251,8 @@ internal class TownRailways(config: TownMapConfig) {
                 val rowSize = minOf(cols, count - i / cols * cols)
                 val cx = box.x + (cols - rowSize) * pitch / 2 + i % cols * pitch + r + 1
                 val cy = box.y + i / cols * pitch + r + 1
-                drawBadge(g, badge, cx, cy, r, compact)
+                if (dotsOnly) DexDraw.disc(g, cx, cy, r, badge.color)
+                else drawBadge(g, badge, cx, cy, r, compact)
             }
         }
         if (zoom >= 1.5f) for (b in boxes) {

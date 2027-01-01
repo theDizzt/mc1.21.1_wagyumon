@@ -17,7 +17,6 @@ import java.util.concurrent.CompletableFuture
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.levelgen.Heightmap
-import net.minecraft.world.level.material.MapColor
 import net.minecraft.world.level.storage.LevelResource
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -36,7 +35,7 @@ internal class TownMapSatellite(val map: TownMapConfig, regions: List<RegionDefi
     private val h = (1024 * dz / max(dx, dz)).roundToInt().coerceIn(1, 1024)
     private val mask = TownMapArtwork.coverage(map, regions, w, h)
     private val surface = IntArray(mask.size)
-    private val key = "1/${map.dimension}/${map.minX}/${map.minZ}/${map.maxX}/${map.maxZ}/$w/$h"
+    private val key = "2/${map.dimension}/${map.minX}/${map.minZ}/${map.maxX}/${map.maxZ}/$w/$h"
     private val cache = server.getWorldPath(LevelResource.ROOT).resolve(Wagyumon.MOD_ID).resolve("townmap-surface.bin")
     val sweepComplete get() = sweep.complete
     private var dirty = false
@@ -94,30 +93,23 @@ internal class TownMapSatellite(val map: TownMapConfig, regions: List<RegionDefi
                 var pixel = 0
                 for (y in top downTo max(level.minBuildHeight, top - 12)) {
                     pos.set(x, y, z)
-                    val color = chunk.getBlockState(pos).getMapColor(level, pos)
-                    if (color == MapColor.NONE) continue
-                    val shade = if (color == MapColor.WATER) {
-                        val floorY = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x and 15, z and 15)
-                        1.0 - (y - floorY).coerceIn(0, 15) * 0.018
-                    } else 0.88 + ((y - level.seaLevel).coerceIn(-20, 60) * 0.003)
-                    pixel = surfaceColor(color, shade)
-                    break
+                    pixel = MapTerrain.sample(chunk.getBlockState(pos), level, pos, level.seaLevel)
+                    if (pixel != 0) break
                 }
                 if (surface[i] != pixel) { surface[i] = pixel; dirty = true }
         }
         return false
     }
 
-    fun render(): ByteArray = SatelliteArtwork.compose(w, h, mask, surface)
+    fun render(): ByteArray {
+        val snapshot = surface.copyOf()
+        val pixels = IntArray(snapshot.size) { MapTerrain.pixel(snapshot, w, it) }
+        return SatelliteArtwork.compose(w, h, mask, pixels, rawColors = true)
+    }
 
     val idle get() = disk.finished && !dirty
 }
 
-private fun surfaceColor(color: MapColor, scale: Double): Int {
-        val rgb = color.col
-        fun channel(bits: Int) = (((rgb ushr bits and 255) * scale).toInt().coerceIn(0, 255) shl bits)
-        return channel(16) or channel(8) or channel(0) or (if (color == MapColor.WATER) 0x2000000 else 0x1000000)
-}
 
 /** Read saved chunk NBT without adding chunk tickets, generating terrain or ticking entities. */
 private class SavedTerrain(grid: SatelliteSweep) {
@@ -196,7 +188,6 @@ private class SavedTerrain(grid: SatelliteSweep) {
             return if (raw.isEmpty()) null else SimpleBitStorage(bits, 256, raw)
         }
         val top = heightsFor("WORLD_SURFACE") ?: return null
-        val floorY = heightsFor("OCEAN_FLOOR")
         val sections = tag.getList("sections", Tag.TAG_COMPOUND.toInt())
         val tags = (0 until sections.size).map { sections.getCompound(it) }.associateBy { it.getByte("Y").toInt() }
         val decoded = mutableMapOf<Int, PalettedContainer<BlockState>>()
@@ -217,14 +208,10 @@ private class SavedTerrain(grid: SatelliteSweep) {
                     codec.parse(NbtOps.INSTANCE, nbt.getCompound("block_states")).getOrThrow()
                 }
                 pos.set(xs[col], y, zs[row])
-                val color = blocks.get(x, y and 15, z).getMapColor(EmptyBlockGetter.INSTANCE, pos)
-                if (color == MapColor.NONE) continue
-                val shade = if (color == MapColor.WATER) {
-                    val depth = if (floorY == null) 0 else y - (bottom + floorY.get(at) - 1)
-                    1.0 - depth.coerceIn(0, 15) * 0.018
-                } else 0.88 + (y - sea).coerceIn(-20, 60) * 0.003
+                val sample = MapTerrain.sample(blocks.get(x, y and 15, z), EmptyBlockGetter.INSTANCE, pos, sea)
+                if (sample == 0) continue
                 output[size++] = pixel
-                output[size++] = surfaceColor(color, shade)
+                output[size++] = sample
                 break
             }
         }
@@ -313,7 +300,8 @@ internal object SatelliteArtwork {
         return distance
     }
 
-    internal fun compose(w: Int, h: Int, mask: IntArray, surface: IntArray): ByteArray {
+    internal fun compose(w: Int, h: Int, mask: IntArray, surface: IntArray, rawColors: Boolean = false): ByteArray {
+        fun display(pixel: Int) = if (rawColors && pixel != 0) pixel and 0xFFFFFF else terrainColor(pixel)
         val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         val pixels = (image.raster.dataBuffer as java.awt.image.DataBufferInt).data
         fun wet(i: Int) = mask[i] == 2 || (surface[i] ushr 24) == 2
@@ -324,7 +312,7 @@ internal object SatelliteArtwork {
         for (i in pixels.indices) {
             if (mask[i] != 0) {
                 // No invented trees or water inside a registered region, even during the initial scan.
-                pixels[i] = terrainColor(surface[i])
+                pixels[i] = display(surface[i])
                 continue
             }
             val x = i % w
@@ -346,9 +334,9 @@ internal object SatelliteArtwork {
             // Fade outward from the sampled edge. Never sample hidden terrain or blur a building.
             pixels[i] = when {
                 water[i] <= 36 && (surface[nearWater[i]] ushr 24) == 2 ->
-                    mix(terrainColor(surface[nearWater[i]]), base, (water[i] - 3) / 33.0)
+                    mix(display(surface[nearWater[i]]), base, (water[i] - 3) / 33.0)
                 shore < 0 && land[i] < 24 && surface[nearLand[i]] != 0 ->
-                    mix(base, terrainColor(surface[nearLand[i]]), (24 - land[i]) / 27.0 + ripple / 65)
+                    mix(base, display(surface[nearLand[i]]), (24 - land[i]) / 27.0 + ripple / 65)
                 else -> base
             }
         }
