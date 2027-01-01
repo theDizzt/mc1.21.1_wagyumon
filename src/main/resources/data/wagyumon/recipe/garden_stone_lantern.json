@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "MMM",
+    " L ",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:stone_bricks"
+    },
+    "L": {
+      "item": "minecraft:lantern"
+    }
+  },
+  "result": {
+    "id": "wagyumon:garden_stone_lantern"
+  }
+}

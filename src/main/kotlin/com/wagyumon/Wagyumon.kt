@@ -43,6 +43,8 @@ object Wagyumon : ModInitializer {
         com.wagyumon.feature.water.TerrainBlocks.register()
         com.wagyumon.feature.furniture.Cushions.register()
         com.wagyumon.feature.furniture.RopeBridge.register()
+        com.wagyumon.feature.furniture.GardenLights.register()
+        com.wagyumon.feature.furniture.CafeDrinks.register()
         com.wagyumon.feature.townmap.FlightSpotBlocks.register()
         com.wagyumon.feature.water.WaterEffects.register()
         com.wagyumon.feature.statue.Statues.register()

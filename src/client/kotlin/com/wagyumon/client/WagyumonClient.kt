@@ -34,6 +34,10 @@ object WagyumonClient : ClientModInitializer {
             }
             buttons.remove(advancements)
         }
+        com.wagyumon.feature.furniture.CafeDrinks.ICED.forEach {
+            net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
+                it, net.minecraft.client.renderer.RenderType.cutout())
+        }
         com.wagyumon.HerbCrops.blocks.forEach {
             net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
                 it, net.minecraft.client.renderer.RenderType.cutout())
@@ -47,6 +51,12 @@ object WagyumonClient : ClientModInitializer {
             { context -> com.wagyumon.client.station.StationSignRenderer(context) }
         )
         com.wagyumon.client.water.PuddleColors.register()
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(
+            com.wagyumon.feature.furniture.GardenLights.TYPE
+        ) { com.wagyumon.client.furniture.SpotRenderer() }
+        net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
+            com.wagyumon.feature.furniture.BridgeCable.TYPE
+        ) { com.wagyumon.client.furniture.BridgeCableRenderer(it) }
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
             com.wagyumon.feature.furniture.Cushions.SEAT
         ) { net.minecraft.client.renderer.entity.NoopRenderer(it) }

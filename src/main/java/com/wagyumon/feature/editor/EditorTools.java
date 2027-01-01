@@ -120,6 +120,7 @@ public final class EditorTools {
                 || state.is(com.wagyumon.feature.gatedisplay.GateDisplays.BLOCK)
                 || state.is(com.wagyumon.feature.station.StationSigns.BLOCK)
                 || state.is(com.wagyumon.feature.station.StationSigns.ENTRANCE)
+                || state.is(com.wagyumon.feature.furniture.GardenLights.SPOT)
                 || (state.getBlock() instanceof com.wagyumon.feature.water.WaterEffectBlock nozzle
                     && nozzle.kind() != com.wagyumon.feature.water.WaterEffectBlock.Kind.MIST);
     }

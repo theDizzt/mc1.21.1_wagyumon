@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=lower": {
+      "model": "wagyumon:block/garden_stone_lantern"
+    },
+    "half=upper": {
+      "model": "wagyumon:block/garden_stone_lantern_top"
+    }
+  }
+}

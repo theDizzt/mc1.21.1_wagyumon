@@ -1,6 +1,9 @@
 {
     "replace": false,
     "values": [
+        "wagyumon:garden_stone_lantern",
+        "wagyumon:garden_lamp",
+        "wagyumon:spotlight",
         "wagyumon:pole_sign",
         "wagyumon:sign_board",
         "wagyumon:turnstile",

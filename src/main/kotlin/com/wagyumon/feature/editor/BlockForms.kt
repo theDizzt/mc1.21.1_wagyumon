@@ -20,6 +20,7 @@ import com.wagyumon.feature.signboard.SignPreview
 import com.wagyumon.feature.statue.StatueBlock
 import com.wagyumon.feature.statue.StatueBlockEntity
 import com.wagyumon.feature.water.WaterEffectBlockEntity
+import com.wagyumon.feature.furniture.GardenLights.Spot
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
@@ -205,6 +206,20 @@ object BlockForms {
                     FormField("boardColor", "배경판 색", "text", spec.boardColor, hint = "#RRGGBB", maxLength = 7),
                     FormField("image", "그림·아이콘 (문구 대신 표시)", "choice", spec.image, files(SignBoardLibrary.images(), spec.image, "없음 (문구 사용)")),
                     FormField("keyColor", "투명하게 뺄 색 (비우면 없음)", "text", spec.keyColor, hint = "#RRGGBB", maxLength = 7),
+                ))
+            }
+            is Spot -> {
+                val s = entity.settings()
+                form("spotlight", "스포트라이트 설정", listOf(
+                    FormField("motion", "움직임", "choice", s.motion(), listOf(
+                        listOf("fixed", "고정"), listOf("swing", "좌우 왕복"), listOf("rotate", "회전"))),
+                    FormField("yaw", "방향 (0 남 · 90 서 · 180 북 · 270 동)", "number", s.yaw().toString()),
+                    FormField("pitch", "상하 각도 (−90~90° · 위쪽 +)", "number", s.pitch().toString()),
+                    FormField("sweep", "왕복 좌우 각도 (각 0~180°)", "number", s.sweep().toString()),
+                    FormField("period", "주기 (1~60초)", "number", s.period().toString()),
+                    FormField("range", "거리 (1~32블록)", "number", s.range().toString()),
+                    FormField("width", "퍼짐 반각 (1~25°)", "number", s.width().toString()),
+                    FormField("color", "조명 색", "text", String.format("#%06X", s.color()), hint = "#RRGGBB", maxLength = 7)
                 ))
             }
             is WaterEffectBlockEntity -> {
@@ -514,6 +529,18 @@ object BlockForms {
                     }
                 }
                 null
+            }
+            is Spot -> {
+                if (r.kind != "spotlight") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")
+                val motion = text("motion")
+                if (motion !in listOf("fixed", "swing", "rotate")) throw Invalid("움직임을 선택하세요.")
+                val rgb = text("color").removePrefix("#")
+                if (!rgb.matches(Regex("[0-9a-fA-F]{6}"))) throw Invalid("조명 색은 #RRGGBB 형식으로 입력하세요.")
+                entity.configure(Spot.Settings(motion, number("yaw","방향",-360f,360f),
+                    number("pitch","상하 각도",-90f,90f), number("sweep","왕복 각도",0f,180f),
+                    number("period","주기",1f,60f), number("range","거리",1f,32f),
+                    number("width","퍼짐 반각",1f,25f), rgb.toInt(16)))
+                "스포트라이트 설정을 저장했습니다."
             }
             is WaterEffectBlockEntity -> {
                 if (r.kind != "fountain") throw Invalid("블록이 바뀌었습니다. 다시 여세요.")

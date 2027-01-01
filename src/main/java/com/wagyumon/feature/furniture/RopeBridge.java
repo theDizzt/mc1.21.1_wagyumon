@@ -36,11 +36,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class RopeBridge extends Block {
     private static final MapCodec<RopeBridge> CODEC = simpleCodec(RopeBridge::new);
-    private static final EnumProperty<Direction.Axis> AXIS = BlockStateProperties.HORIZONTAL_AXIS;
+    static final EnumProperty<Direction.Axis> AXIS = BlockStateProperties.HORIZONTAL_AXIS;
+    private static final BooleanProperty START = BooleanProperty.create("start_post");
+    private static final BooleanProperty END = BooleanProperty.create("end_post");
     private static final BooleanProperty SAG = BooleanProperty.create("sag");
     // Negative side is west for a Z deck, north for an X deck.
-    private static final BooleanProperty NEG = BooleanProperty.create("negative_rail");
-    private static final BooleanProperty POS = BooleanProperty.create("positive_rail");
+    static final BooleanProperty NEG = BooleanProperty.create("negative_rail");
+    static final BooleanProperty POS = BooleanProperty.create("positive_rail");
 
     public static void register() {
         var id = ResourceLocation.fromNamespaceAndPath("wagyumon", "rope_bridge");
@@ -49,17 +51,54 @@ public final class RopeBridge extends Block {
         Registry.register(BuiltInRegistries.BLOCK, id, bridge);
         Registry.register(BuiltInRegistries.ITEM, id, new BlockItem(bridge, new Item.Properties()));
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.BUILDING_BLOCKS).register(items -> items.accept(bridge));
+        BridgeCable.register();
+        // Existing spans predate end posts. Recheck both sides of chunk seams without loading neighbours.
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
+            var sections = chunk.getSections();
+            for (int i = 0; i < sections.length; i++) {
+                var section = sections[i];
+                if (!section.maybeHas(s -> s.is(bridge))) continue;
+                int y0 = chunk.getMinBuildHeight() + i * 16;
+                for (int j = 0; j < 4096; j++) {
+                    int x = j & 15, y = j >> 8, z = j >> 4 & 15;
+                    if (!section.getBlockState(x, y, z).is(bridge)) continue;
+                    var pos = chunk.getPos().getBlockAt(x, y0 + y, z);
+                    var server = level.getServer();
+                    server.tell(new net.minecraft.server.TickTask(server.getTickCount(), () -> bridge.refreshEnds(level, pos)));
+                }
+            }
+        });
+    }
+
+    private void refreshEnds(ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(this)) return;
+        var axis = level.getBlockState(pos).getValue(AXIS);
+        for (var direction : Direction.Plane.HORIZONTAL) {
+            if (direction.getAxis() != axis) continue;
+            var other = pos.relative(direction);
+            if (!level.hasChunkAt(other)) continue;
+            var neighbor = level.getBlockState(other);
+            var state = level.getBlockState(pos);
+            var next = state.setValue(end(direction), !neighbor.is(this));
+            if (next != state) level.setBlock(pos, next, UPDATE_CLIENTS);
+            if (neighbor.is(this) && neighbor.getValue(AXIS) == axis && neighbor.getValue(end(direction.getOpposite())))
+                level.setBlock(other, neighbor.setValue(end(direction.getOpposite()), false), UPDATE_CLIENTS);
+        }
+    }
+
+    private static BooleanProperty end(Direction direction) {
+        return direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE ? START : END;
     }
 
     private RopeBridge(Properties properties) {
         super(properties);
         registerDefaultState(stateDefinition.any().setValue(AXIS, Direction.Axis.Z).setValue(SAG, false)
-                .setValue(NEG, true).setValue(POS, true));
+                .setValue(NEG, true).setValue(POS, true).setValue(START, true).setValue(END, true));
     }
 
     @Override protected MapCodec<RopeBridge> codec() { return CODEC; }
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(AXIS, SAG, NEG, POS);
+        builder.add(AXIS, SAG, NEG, POS, START, END);
     }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
@@ -69,7 +108,10 @@ public final class RopeBridge extends Block {
         var axis = support.is(this) && !context.isSecondaryUseActive()
                 ? support.getValue(AXIS) : context.getHorizontalDirection().getAxis();
         var side = negativeSide(axis);
+        var forward = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
         return defaultBlockState().setValue(AXIS, axis)
+                .setValue(START, !level.getBlockState(pos.relative(forward.getOpposite())).is(this))
+                .setValue(END, !level.getBlockState(pos.relative(forward)).is(this))
                 .setValue(NEG, !level.getBlockState(pos.relative(side)).is(this))
                 .setValue(POS, !level.getBlockState(pos.relative(side.getOpposite())).is(this));
     }
@@ -81,6 +123,7 @@ public final class RopeBridge extends Block {
     @Override protected BlockState updateShape(BlockState state, Direction side, BlockState neighbor,
                                                 LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         var negative = negativeSide(state.getValue(AXIS));
+        if (side.getAxis() == state.getValue(AXIS)) return state.setValue(end(side), !neighbor.is(this));
         if (side == negative) return state.setValue(NEG, !neighbor.is(this));
         if (side == negative.getOpposite()) return state.setValue(POS, !neighbor.is(this));
         return state;
@@ -94,11 +137,19 @@ public final class RopeBridge extends Block {
     }
 
     @Override protected BlockState rotate(BlockState state, Rotation rotation) {
-        return orient(state, rotation.rotate(negativeSide(state.getValue(AXIS))));
+        var axis = state.getValue(AXIS);
+        var forward = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
+        return orient(state, rotation.rotate(negativeSide(axis)))
+                .setValue(end(rotation.rotate(forward)), state.getValue(END))
+                .setValue(end(rotation.rotate(forward.getOpposite())), state.getValue(START));
     }
 
     @Override protected BlockState mirror(BlockState state, Mirror mirror) {
-        return orient(state, mirror.mirror(negativeSide(state.getValue(AXIS))));
+        var axis = state.getValue(AXIS);
+        var forward = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
+        return orient(state, mirror.mirror(negativeSide(axis)))
+                .setValue(end(mirror.mirror(forward)), state.getValue(END))
+                .setValue(end(mirror.mirror(forward.getOpposite())), state.getValue(START));
     }
 
     @Override protected VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
