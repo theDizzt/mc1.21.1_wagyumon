@@ -56,7 +56,7 @@ public final class CoveredGrass {
                 if (!section.getBlockState(x,y,z).is(Blocks.GRASS_BLOCK)) continue;
                 cursor.set(chunk.getPos().getMinBlockX()+x, bottom+y+1, chunk.getPos().getMinBlockZ()+z);
                 var above = chunk.getBlockState(cursor);
-                if (!above.isAir() && (above.canOcclude() || !above.getFluidState().isEmpty()))
+                if (!above.isAir() && !above.is(Blocks.BARRIER) && (above.canOcclude() || !above.getFluidState().isEmpty()))
                     schedule(level, cursor.below());
             }
         }

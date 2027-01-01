@@ -23,7 +23,7 @@ internal object WildBoss {
 
     fun prepare(entity: PokemonEntity, regional: Boolean, forced: Boolean) {
         val mon = entity.pokemon
-        if (entity.ownerUUID != null || !mon.isWild()) return
+        if (entity.ownerUUID != null || entity.isBattleClone() || entity.battleId != null || !mon.isWild()) return
         val cfg = ConfigManager.config.wildBoss
         val alpha = mon.isAlpha || "alpha" in mon.aspects ||
             mon.features.any { it is FlagSpeciesFeature && it.name == "alpha" && it.enabled }

@@ -10,6 +10,8 @@
     "PartyNaturalHealingMixin",
     "RegionalAgingMixin",
     "WildBossLevelMixin",
+    "BattleCopyMarkMixin",
+    "TrainerDeathDropsMixin",
     "SpawnSectionMixin",
     "SpawnBoundsMixin",
     "RegionalBattleWeatherMixin",

@@ -14,10 +14,21 @@ import net.minecraft.world.level.block.SpreadingSnowyDirtBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SpreadingSnowyDirtBlock.class)
 public abstract class CoveredGrassMixin extends SnowyDirtBlock {
     protected CoveredGrassMixin(Properties properties) { super(properties); }
+
+    @Inject(method = "canBeGrass", at = @At("HEAD"), cancellable = true)
+    private static void wagyumon$keepGrassUnderBarrier(BlockState state, LevelReader level, BlockPos pos,
+                                                       CallbackInfoReturnable<Boolean> result) {
+        if (state.is(Blocks.GRASS_BLOCK) && level.getBlockState(pos.above()).is(Blocks.BARRIER)) {
+            result.setReturnValue(true);
+        }
+    }
 
     @Shadow private static boolean canBeGrass(BlockState state, LevelReader level, BlockPos pos) {
         throw new AssertionError();

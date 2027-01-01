@@ -7,6 +7,7 @@
     "AdvancementKeyMixin",
     "SurvivalHudMixin",
     "PlayerEffectParticlesMixin",
+    "PokemonLightMixin",
     "PartyOverlayLayoutMixin",
     "PlayerCardWheelMixin",
     "TrainerModelRenderMixin",
