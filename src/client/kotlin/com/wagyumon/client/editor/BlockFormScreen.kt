@@ -1,6 +1,7 @@
 package com.wagyumon.client.editor
 
 import com.wagyumon.feature.signboard.SignBoardData
+import com.wagyumon.feature.station.StationLine
 
 import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.components.Tooltip
@@ -144,6 +145,30 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
         addRenderableWidget(widget); scrolled += widget to baseY; return widget
     }
 
+    private fun drawRouteColor(g: GuiGraphics, option: Option, left: Int, top: Int): Int {
+        val hex = StationLine.entries.find { it.prefix == option.id }?.hex ?: option.id
+        val rgb = hex.removePrefix("#").toIntOrNull(16) ?: return 0
+        g.fill(left, top + 1, left + 10, top + 11, rgb or 0xFF000000.toInt())
+        return 10
+    }
+
+    private fun applyRoutePreset(key: String, prefix: String) {
+        val route = StationLine.entries.find { it.prefix == prefix } ?: return
+        val index = key.removePrefix("routePreset").toIntOrNull() ?: return
+        val entrance = form.kind == "entrance"
+        if (entrance) {
+            val suffix = if (index == 1) "" else index.toString()
+            values["line$suffix"] = route.title
+            values["lineEnglish$suffix"] = route.english
+        }
+        for (i in if (entrance) index..index else 0..2) {
+            values["color$i"] = route.hex
+            val old = values["number$i"].orEmpty().trim()
+            val digits = Regex("[A-Za-z]{0,8}[ -]?([0-9]{1,4})").matchEntire(old)?.groupValues?.get(1)
+            if (digits != null) values["number$i"] = route.prefix + digits
+        }
+    }
+
     private fun widget(field: FormField, x: Int, y: Int, cellW: Int) {
         val current = values[field.key] ?: ""
         fun changedTo(value: String) {
@@ -201,8 +226,10 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                     // Long lists (sign designs, fonts) open the searchable picker.
                     listed(Button.builder(Component.literal("$label ▾")) {
                         minecraft?.setScreen(OptionPickerScreen(this, Component.literal(field.label),
-                            options.map { Option(it[0], it[1]) }, current) { picked ->
+                            options.map { Option(it[0], it[1]) }, current,
+                            decorate = if (field.key.startsWith("routePreset")) ::drawRouteColor else null) { picked ->
                             values[field.key] = picked
+                            if (field.key.startsWith("routePreset")) applyRoutePreset(field.key, picked)
                             if (field.refresh && picked != field.value) refreshPending = true
                         })
                     }.bounds(x, 0, cellW, 18).build(), y)
@@ -223,7 +250,16 @@ class BlockFormScreen(private var form: BlockForm) : Screen(Component.literal(fo
                 }.bounds(x, 0, cellW, 18).build(), y)
             }
             else -> {
-                val box = EditBox(font, x + 1, 0, cellW - 2, 18, Component.literal(field.label))
+                val routeColor = (form.kind == "station" || form.kind == "entrance") && field.key.startsWith("color")
+                if (routeColor) {
+                    listed(Button.builder(Component.literal("색상")) {
+                        val palette = StationLine.entries.map { Option(it.hex, it.label) } +
+                            UiAccent.entries.map { Option("#%06X".format(it.main and 0xFFFFFF), it.label) }
+                        minecraft?.setScreen(OptionPickerScreen(this, Component.literal("노선 색상"), palette,
+                            values[field.key].orEmpty(), decorate = ::drawRouteColor) { picked -> values[field.key] = picked })
+                    }.bounds(x + cellW - 34, 0, 34, 18).build(), y)
+                }
+                val box = EditBox(font, x + 1, 0, cellW - (if (routeColor) 39 else 2), 18, Component.literal(field.label))
                 box.setMaxLength(when {
                     field.maxLength > 0 -> field.maxLength
                     field.key == "banners" -> 4096

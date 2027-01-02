@@ -42,12 +42,29 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
     var extraRoutes: List<EntranceRoute> = emptyList()
         private set
 
+    private fun sortRoutes() {
+        if (!entrance || extraRoutes.isEmpty()) return
+        val current = stations[1]
+        val first = EntranceRoute(current.number, line, lineEnglish, current.color)
+        val routes = (listOf(first) + extraRoutes)
+            .filterNot { it.number.isBlank() && it.line.isBlank() && it.english.isBlank() }
+            .sortedBy { StationLine.order(it.number, it.line) }
+        val primary = routes.firstOrNull() ?: return
+        stations = stations.toMutableList().apply {
+            this[1] = current.copy(number = primary.number, color = primary.color)
+        }
+        line = primary.line
+        lineEnglish = primary.english
+        extraRoutes = routes.drop(1)
+    }
+
     fun update(values: List<Station>, left: Boolean, layout: SignPlacement, route: String = line, english: String = lineEnglish, extras: List<EntranceRoute> = extraRoutes) {
         placement = layout
         line = route
         lineEnglish = english
         extraRoutes = extras.take(MAX_ROUTES - 1)
         stations = values
+        sortRoutes()
         leftward = left
         setChanged()
         level?.sendBlockUpdated(blockPos, blockState, blockState, 3)
@@ -104,6 +121,7 @@ class StationSignEntity(pos: BlockPos, state: BlockState) : BlockEntity(StationS
                     getString("English").take(40), getString("Hanja").take(40), getInt("Color") and 0xFFFFFF)
             }
         }
+        sortRoutes()
     }
 
     override fun getUpdateTag(registries: HolderLookup.Provider) = saveWithoutMetadata(registries)

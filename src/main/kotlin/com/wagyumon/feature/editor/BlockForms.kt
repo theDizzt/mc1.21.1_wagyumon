@@ -8,6 +8,7 @@ import com.wagyumon.feature.gatedisplay.GateDisplayEntity
 import com.wagyumon.feature.station.Station
 import com.wagyumon.feature.station.EntranceRoute
 import com.wagyumon.feature.station.StationSignEntity
+import com.wagyumon.feature.station.StationLine
 import com.wagyumon.feature.gatedisplay.GateDisplayLayout
 import com.wagyumon.feature.polesign.PoleSignBlock
 import com.wagyumon.feature.polesign.PoleSignBlockEntity
@@ -122,14 +123,23 @@ object BlockForms {
                 add(FormField("horizontal", "좌우 이동 (−4~4, 오른쪽 +)", "text", layout.horizontal.toString()))
                 add(FormField("elevation", "높이 이동 (−4~4, 위쪽 +)", "text", layout.elevation.toString()))
                 add(FormField("gap", "벽과의 간격 (0~0.75, 0이면 밀착)", "text", layout.gap.toString()))
+                fun preset(i: Int, number: String, line: String) {
+                    val selected = StationLine.find(number, line)
+                    add(FormField("routePreset$i", "노선 프리셋", "choice", selected?.prefix.orEmpty(),
+                        listOf(listOf("", "직접 입력")) + StationLine.entries.map { listOf(it.prefix, it.label) }))
+                }
                 if (entity.entrance) {
                     val vertical = entity.blockState.getValue(com.wagyumon.feature.station.StationSignBlock.VERTICAL)
                     add(FormField("orientation", "설치 방향", "choice", if (vertical) "v" else "h", listOf(listOf("h", "가로"), listOf("v", "세로"))))
                     add(FormField("", "노선 1", "header", ""))
+                    preset(1, entity.stations[1].number, entity.line)
                     add(FormField("line", "노선 기호", "text", entity.line, maxLength = 40))
                     add(FormField("lineEnglish", "호선 영문명", "text", entity.lineEnglish, maxLength = 40))
-                } else add(FormField("direction", "다음 역 방향", "choice", if (entity.leftward) "left" else "right",
-                    listOf(listOf("left", "← 왼쪽"), listOf("right", "오른쪽 →"))))
+                } else {
+                    preset(1, entity.stations[1].number, "")
+                    add(FormField("direction", "다음 역 방향", "choice", if (entity.leftward) "left" else "right",
+                        listOf(listOf("left", "← 왼쪽"), listOf("right", "오른쪽 →"))))
+                }
                 entity.stations.forEachIndexed { i, s ->
                     if (entity.entrance && i != 1) return@forEachIndexed
                     add(FormField("", listOf("이전 역", "현재 역", "다음 역")[i], "header", ""))
@@ -142,6 +152,7 @@ object BlockForms {
                 if (entity.entrance) for (i in 2..StationSignEntity.MAX_ROUTES) {
                     val route = entity.extraRoutes.getOrNull(i - 2)
                     add(FormField("", "노선 $i (번호와 기호를 모두 비우면 삭제)", "header", ""))
+                    preset(i, route?.number.orEmpty(), route?.line.orEmpty())
                     add(FormField("number$i", "역번호", "text", route?.number.orEmpty(), maxLength = 10))
                     add(FormField("line$i", "노선 기호", "text", route?.line.orEmpty(), maxLength = 40))
                     add(FormField("lineEnglish$i", "영문 기호", "text", route?.english.orEmpty(), maxLength = 40))
@@ -407,20 +418,29 @@ object BlockForms {
                     if (value.length > limit || value.any { it.isISOControl() }) throw Invalid("입력 길이와 줄바꿈을 확인하세요.")
                     return value
                 }
+                fun stationNumber(i: Int): String {
+                    val raw = field("number$i", 10)
+                    val preset = v["routePreset${if (entrance) i else 1}"]
+                    val route = StationLine.entries.find { it.prefix == preset } ?: return raw
+                    if (raw.length !in 1..4 || !raw.all { it in '0'..'9' }) return raw
+                    val previous = if (!entrance || i == 1) entity.stations[i].number
+                        else entity.extraRoutes.getOrNull(i - 2)?.number
+                    return if (raw == previous) raw else route.prefix + raw
+                }
                 val stations = entity.stations.mapIndexed { i, old ->
                     if (entrance && i != 1) return@mapIndexed old
                     val color = field("color$i", 7).removePrefix("#")
                     if (!color.matches(Regex("[0-9a-fA-F]{6}"))) throw Invalid("원 색상을 #RRGGBB 형식으로 입력하세요.")
-                    Station(field("name$i", 40), field("number$i", 10), field("english$i", 40), field("hanja$i", 40), color.toInt(16))
+                    Station(field("name$i", 40), stationNumber(i), field("english$i", 40), field("hanja$i", 40), color.toInt(16))
                 }
                 if (entrance) {
                     val orientation = text("orientation")
                     if (orientation !in listOf("h", "v")) throw Invalid("설치 방향을 선택하세요.")
                     val extras = (2..StationSignEntity.MAX_ROUTES).mapNotNull { i ->
-                        val id = field("number$i", 10)
+                        val id = stationNumber(i)
                         val line = field("line$i", 40)
                         val english = field("lineEnglish$i", 40)
-                        if (id.isBlank() && line.isBlank() && english.isBlank()) return@mapNotNull null
+                        if (id.isBlank() && line.isBlank()) return@mapNotNull null
                         val color = field("color$i", 7).removePrefix("#")
                         if (!color.matches(Regex("[0-9a-fA-F]{6}"))) throw Invalid("노선 $i 색상을 #RRGGBB 형식으로 입력하세요.")
                         EntranceRoute(id, line, english, color.toInt(16))

@@ -16,7 +16,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 
 public final class StationSignRenderer implements BlockEntityRenderer<StationSignEntity> {
-    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFFAAAEB6, BLUE = 0xFF203F87, YELLOW = 0xFFE5D71F;
+    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFFAAAEB6, BLUE = 0xFF203F87;
     private final Font font;
     private static final Style SIGN_STYLE = Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath("wagyumon", "station_sign"));
 
@@ -68,10 +68,11 @@ public final class StationSignRenderer implements BlockEntityRenderer<StationSig
 
     private void platform(Face f, StationSignEntity sign) {
         boolean left = sign.getLeftward();
+        int lineColor = 0xFF000000 | sign.getStations().get(1).getColor();
         for (int row = 0; row < 14; row++) {
             int tip = 310 - row;
             int tail = row < 8 ? 0 : tip - 12;
-            f.rect(left ? 320 - tip : tail, 69 + row, left ? 320 - tail : tip, 70 + row, .15f, YELLOW);
+            f.rect(left ? 320 - tip : tail, 69 + row, left ? 320 - tail : tip, 70 + row, .15f, lineColor);
         }
         for (int i = 0; i < 3; i++) {
             Station s = sign.getStations().get(i);

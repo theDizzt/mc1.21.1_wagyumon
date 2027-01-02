@@ -3,17 +3,19 @@ package com.wagyumon.client.townmap
 import net.minecraft.client.renderer.RenderType
 import com.wagyumon.client.pokedex.DexDraw
 import com.wagyumon.feature.townmap.TownMapConfig
+import com.wagyumon.feature.station.StationLine
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.Minecraft
 import kotlin.math.*
 
 
 internal class TownRailways(config: TownMapConfig) {
+    private val orderedLines = config.railLines.sortedBy { StationLine.order(it.prefix, it.name) }
     private val stops = config.railStations.associate { station ->
         station.name to TownNavigation.Target(station.name, config.dimension, station.x + .5, station.z + .5)
     }
     private val captions = stops.keys.associateWith { name ->
-        val routes = config.railLines.mapNotNull { line ->
+        val routes = orderedLines.mapNotNull { line ->
             line.numbers[name]?.let { line.name + " " + line.prefix + it.toString().padStart(2, '0') }
         }
         (listOf(name) + routes).joinToString("\n")
@@ -22,7 +24,7 @@ internal class TownRailways(config: TownMapConfig) {
     private val tracks = linkedMapOf<Pair<String, String>, MutableList<Int>>()
     private val continuations = mutableMapOf<Pair<String, String>, MutableList<String>>()
     init {
-        for (line in config.railLines) {
+        for (line in orderedLines) {
             val stops = line.orderedStops()
             val route = if (line.loop && stops.size > 2) stops + stops.first() else stops
             // Record both directions so reversing a shared edge keeps the same curve.
@@ -68,7 +70,7 @@ internal class TownRailways(config: TownMapConfig) {
 
     private data class Badge(val line: String, val number: String, val color: Int)
     private val badges = stops.keys.associateWith { name ->
-        config.railLines.mapNotNull { line ->
+        orderedLines.mapNotNull { line ->
             line.numbers[name]?.let {
                 Badge(line.prefix, it.toString().padStart(2, '0'), line.color.toInt(16) or 0xFF000000.toInt())
             }

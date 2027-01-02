@@ -36,7 +36,9 @@ open class OptionPickerScreen(
 
     override fun init() {
         val listTop = 52 + previewHeight
+        val previousQuery = if (::search.isInitialized) search.value else ""
         search = EditBox(font, width / 2 - 150, 26, 300, 18, Component.literal("검색"))
+        search.value = previousQuery
         search.setHint(Component.literal("이름 또는 ID 로 검색"))
         search.setTextColor(LightTheme.TEXT)
         search.setResponder { refresh() }
@@ -62,11 +64,14 @@ open class OptionPickerScreen(
 
     private fun toggleLabel() = if (preferredOnly) preferredLabel else "전체 보기"
 
+    protected open fun acceptsOption(option: Option, query: String) =
+        query.isEmpty() || option.label.contains(query, true) || option.id.contains(query, true)
+
     private fun refresh() {
         val query = search.value.trim().lowercase()
         val shown = all.asSequence()
             .filter { !preferredOnly || it.id in preferred || it.id.isEmpty() }
-            .filter { query.isEmpty() || it.label.lowercase().contains(query) || it.id.lowercase().contains(query) }
+            .filter { acceptsOption(it, query) }
             .sortedBy { if (it.id.isEmpty()) 0 else if (it.id in preferred) 1 else 2 }
             .toList()
         list.show(shown)

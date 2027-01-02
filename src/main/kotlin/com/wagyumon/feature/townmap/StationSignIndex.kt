@@ -1,5 +1,7 @@
 package com.wagyumon.feature.townmap
 
+import com.wagyumon.feature.station.StationLine
+
 import com.wagyumon.Wagyumon
 import com.wagyumon.feature.station.StationSignEntity
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents
@@ -53,7 +55,9 @@ internal object StationSignIndex {
         return buildList {
             fun route(value: CompoundTag, line: String) {
                 val match = code.matchEntire(value.getString("Number").trim()) ?: return
-                val prefix = match.groupValues[1].ifEmpty { line.takeIf { it.matches(Regex("[A-Za-z]{1,8}")) } ?: "" }
+                val prefix = match.groupValues[1].ifEmpty {
+                    StationLine.find("", line)?.prefix ?: line.takeIf { it.matches(Regex("[A-Za-z]{1,8}")) }.orEmpty()
+                }
                 if (prefix.isBlank() && (line.isBlank() || line == "1호선")) return
                 add(Stop(name, tag.getInt("x"), tag.getInt("z"), prefix.uppercase(),
                     match.groupValues[2].toInt(), "%06X".format(value.getInt("Color") and 0xFFFFFF),
@@ -152,7 +156,7 @@ internal object StationSignIndex {
             val preferred = entries.filter { it.entrance }.ifEmpty { entries }
             fun common(values: List<String>) = values.groupingBy { it }.eachCount().toSortedMap().maxBy { it.value }.key
             val names = preferred.map { it.line }.filter { it.isNotBlank() && it != "1호선" && it != first.prefix }
-            val name = if (names.isEmpty()) old?.name ?: key else common(names)
+            val name = if (names.isEmpty()) old?.name ?: StationLine.find(first.prefix, "")?.title ?: key else common(names)
             val numbers = sortedMapOf<String, Int>()
             for ((station, signs) in entries.groupBy { it.name }.toSortedMap()) {
                 val choices = signs.filter { it.entrance }.ifEmpty { signs }
@@ -176,7 +180,7 @@ internal object StationSignIndex {
             val points = signs.filter { it.entrance }.ifEmpty { signs }.distinctBy { it.x to it.z }
             RailStation(name, points.map { it.x }.average().roundToInt(), points.map { it.z }.average().roundToInt())
         }
-        return map.copy(railStations = stations, railLines = lines).also {
+        return map.copy(railStations = stations, railLines = lines.sortedBy { StationLine.order(it.prefix, it.name) }).also {
             it.validate()
             hadSigns = true
         }

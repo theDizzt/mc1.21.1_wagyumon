@@ -1,5 +1,8 @@
 package com.wagyumon.client.trainer
 
+import com.wagyumon.client.samples.PokemonSampleScreen
+import com.wagyumon.feature.samples.SampleCategory
+
 import com.cobblemon.mod.common.api.types.ElementalTypes
 import com.wagyumon.client.network.WagyumonClientNetwork
 import com.wagyumon.feature.trainer.TrainerDrawnSample
@@ -26,6 +29,7 @@ class TrainerPartyDrawScreen(private val parent: Screen, private val onApply: (L
     /** "" (any) followed by every Cobblemon type name. */
     private val types: List<String> = listOf("") + ElementalTypes.all().map { it.name.lowercase() }
     private var picks: List<TrainerDrawnSample> = emptyList()
+    private var category = ""
     private var sequence = 0
     private var waiting = false
     private var waitTicks = 0
@@ -38,14 +42,23 @@ class TrainerPartyDrawScreen(private val parent: Screen, private val onApply: (L
 
     override fun init() {
         typeIndex = typeIndex.coerceIn(0, types.size - 1)
-        val third = panelW / 3
-        button("마릿수: $count", panelX, 30, third - 3) { count = count % 6 + 1; rebuildWidgets() }
-        button("타입: ${typeLabel(types[typeIndex])}", panelX + third, 30, third - 3) {
+        val slot = panelW / 4
+        button("마릿수: $count", panelX, 30, slot - 3) { count = count % 6 + 1; rebuildWidgets() }
+        button("타입: ${typeLabel(types[typeIndex])}", panelX + slot, 30, slot - 3) {
             typeIndex = (typeIndex + 1) % types.size; rebuildWidgets()
         }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal("샘플 포켓몬의 종·폼 타입 중 하나라도 맞으면 후보입니다.")) }
-        button(if (duplicates) "중복: 허용" else "중복: 금지", panelX + third * 2, 30, panelW - third * 2) {
+        button(if (duplicates) "중복: 허용" else "중복: 금지", panelX + slot * 2, 30, slot - 3) {
             duplicates = !duplicates; rebuildWidgets()
         }.also { it.tooltip = net.minecraft.client.gui.components.Tooltip.create(Component.literal("금지: 같은 샘플을 두 번 뽑지 않습니다. 후보가 부족하면 있는 만큼만 뽑습니다.\n허용: 같은 샘플이 여러 번 나올 수 있습니다.")) }
+        button("분류: ${SampleCategory.label(category)}", panelX + slot * 3, 30, panelW - slot * 3) {
+            PokemonSampleScreen.pickCategory(this, category) { selected ->
+                if (selected != category) {
+                    category = selected
+                    picks = emptyList()
+                    message = "분류를 변경했습니다. 다시 추첨하세요."
+                }
+            }
+        }.active = !waiting
         val half = panelW / 2
         button(if (picks.isEmpty()) "추첨" else "다시 추첨", panelX, height - 45, half - 3) { draw() }.active = !waiting
         button("적용 (파티 초안 교체)", panelX + half, height - 45, panelW - half) {
@@ -58,7 +71,7 @@ class TrainerPartyDrawScreen(private val parent: Screen, private val onApply: (L
         addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(text, w - 8))) { action() }.bounds(x, y, w, 20).build())
 
     private fun draw() {
-        val request = TrainerPartyDrawRequest(++sequence, count, types[typeIndex], duplicates)
+        val request = TrainerPartyDrawRequest(++sequence, count, types[typeIndex], duplicates, category)
         if (WagyumonClientNetwork.send(request)) { waiting = true; waitTicks = 0; message = "서버에서 추첨하는 중…" }
         else message = "서버가 무작위 구성을 지원하지 않습니다."
         rebuildWidgets()

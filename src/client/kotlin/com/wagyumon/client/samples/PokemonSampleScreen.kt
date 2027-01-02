@@ -47,10 +47,16 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
             Minecraft.getInstance().setScreen(screen)
             screen.fetch()
         }
+        fun pickCategory(parent: Screen, current: String, onPick: (String) -> Unit) {
+            val screen = SamplePicker(parent, onPick, current)
+            Minecraft.getInstance().setScreen(screen)
+            screen.fetch()
+        }
     }
 
     /** Fetch on each opening, without refreshing or discarding the trainer's unsaved draft. */
-    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit) : Screen(Component.literal("파티용 샘플")), com.wagyumon.client.editor.WidgetEditor {
+    private class SamplePicker(private val parent: Screen, private val onPick: (String) -> Unit,
+                               private val categoryOnly: String? = null) : Screen(Component.literal("파티용 샘플")), com.wagyumon.client.editor.WidgetEditor {
         private var pending = -1
         private var ticks = 0
         private var message = "샘플 목록을 불러오는 중…"
@@ -68,8 +74,32 @@ class PokemonSampleScreen(private val parent: Screen? = null) : Screen(Component
                 message = if (view.result == "error") view.message else "샘플이 없습니다. 돌아가서 샘플 관리로 먼저 만드세요."
                 rebuildWidgets(); return
             }
-            minecraft!!.setScreen(OptionPickerScreen(parent, Component.literal("파티에 넣을 샘플"),
-                view.samples.map { Option(it.id, "${it.name} · ${it.id}") }, "", onPick = onPick))
+            val counts = view.samples.groupingBy { SampleCategory.key(it.id) }.eachCount()
+            val categories = listOf(Option("", "전체 (${view.samples.size})")) + counts.toSortedMap().map { (key, count) ->
+                Option(key, "${SampleCategory.label(key)} ($count)")
+            }
+            if (categoryOnly != null) {
+                minecraft!!.setScreen(OptionPickerScreen(parent, Component.literal("샘플 카테고리"), categories,
+                    categoryOnly, onPick = onPick))
+                return
+            }
+            minecraft!!.setScreen(object : OptionPickerScreen(parent, Component.literal("파티에 넣을 샘플"),
+                view.samples.map { Option(it.id, it.name) }, "", onPick = onPick) {
+                private var category = ""
+                override fun acceptsOption(option: Option, query: String) =
+                    (category.isEmpty() || SampleCategory.key(option.id) == category) &&
+                        (super.acceptsOption(option, query) || SampleCategory.searchId(option.id).contains(query, true))
+                override fun init() {
+                    super.init()
+                    val w = minOf(180, width - 126)
+                    val label = "카테고리 · ${SampleCategory.label(category)}"
+                    addRenderableWidget(com.wagyumon.client.editor.LightTheme.button(8, height - 28, w, 18,
+                        font.plainSubstrByWidth(label, w - 8), filled = category.isNotEmpty()) {
+                        minecraft!!.setScreen(OptionPickerScreen(this, Component.literal("샘플 카테고리"),
+                            categories, category, onPick = { category = it }))
+                    })
+                }
+            })
         }
         override fun init() {
             addRenderableWidget(Button.builder(Component.literal("다시 읽기")) { fetch() }.bounds(width / 2 - 104, height - 30, 100, 20).build()).active = pending < 0
