@@ -59,6 +59,18 @@ data class RegionDefinition(
 
     fun isCenter() = properties.get("facility")?.takeIf { it.isJsonPrimitive }?.asString == "pokemon_center"
 
+    // Allow separate buildings (zone92_moran, 93_airport) to share the same preset.
+    internal fun facilityTrack(): String? {
+        val zone = properties.get("legacyZone")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: id.removePrefix("zone").substringBefore('_')
+        return when {
+            isCenter() || zone == "92" -> "bgm_a23"
+            zone == "93" -> "bgm_a25"
+            zone == "91" -> "bgm_b01"
+            else -> null
+        }
+    }
+
     /** A center may land just outside the building without extending its music or visit zone. */
     fun acceptsLanding(x: Double, y: Double, z: Double, bounds: AABB): Boolean =
         contains(dimension, x, y, z, bounds) || (isCenter() && shapes.any { shape ->

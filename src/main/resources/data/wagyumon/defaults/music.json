@@ -122,6 +122,66 @@
       "loopEndSeconds": 0
     },
     {
+      "id": "bgm_a14",
+      "title": "무로마을",
+      "gameTitle": "호연지방",
+      "file": "bgm_a14.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 25.54,
+      "loopEndSeconds": 91.923
+    },
+    {
+      "id": "bgm_a22",
+      "title": "단풍마을 (리믹스)",
+      "gameTitle": "호연지방",
+      "file": "bgm_a22.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 4.939,
+      "loopEndSeconds": 46.318
+    },
+    {
+      "id": "bgm_a23",
+      "title": "포켓몬센터 (낮)",
+      "gameTitle": "성도지방",
+      "file": "bgm_a23.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 0.478,
+      "loopEndSeconds": 67.847
+    },
+    {
+      "id": "bgm_a24",
+      "title": "포켓몬센터 (밤)",
+      "gameTitle": "신오지방",
+      "file": "bgm_a24.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 0.411,
+      "loopEndSeconds": 82.858
+    },
+    {
+      "id": "bgm_a25",
+      "title": "프렌들리숍",
+      "gameTitle": "호연지방",
+      "file": "bgm_a25.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 6.084,
+      "loopEndSeconds": 84.224
+    },
+    {
       "id": "bgm_b01",
       "title": "",
       "gameTitle": "",
@@ -300,6 +360,18 @@
       "loop": false,
       "loopStartSeconds": 0,
       "loopEndSeconds": 0
+    },
+    {
+      "id": "bgm_d01",
+      "title": "닌텐도 Wi-Fi 연결음",
+      "gameTitle": "하나지방",
+      "file": "bgm_d01.ogg",
+      "introFile": "",
+      "volume": 0.3,
+      "fadeTicks": 10,
+      "loop": true,
+      "loopStartSeconds": 1.502,
+      "loopEndSeconds": 78.302
     }
   ],
   "battle": {

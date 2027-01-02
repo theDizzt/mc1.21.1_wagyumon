@@ -58,7 +58,7 @@ object ClockHud {
             val realText = Component.literal(now.format(realTime))
             val width = maxOf(64, font.width(dateText) + 8, font.width(realText) + 12,
                 (font.width(gameText) * 1.35f).toInt() + 25)
-            Shown(second, p, dateText, gameText, realText, width, minutes !in 360 until 1080).also { cached = it }
+            Shown(second, p, dateText, gameText, realText, width, ClockTime.isNight(ticks)).also { cached = it }
         }
         val w = shown.width
         val scale = minOf(p.scale * BASE_SCALE, maxWidth.toFloat() / w, (right - 3f) / w)

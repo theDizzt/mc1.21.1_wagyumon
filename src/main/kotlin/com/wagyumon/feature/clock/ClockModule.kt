@@ -103,6 +103,8 @@ object ClockModule : WagyumonModule {
 }
 
 object ClockTime {
+    fun isNight(ticks: Long): Boolean = Math.floorMod(ticks, 24000L) >= 12000L
+
     fun dayTicks(localMillis: Long, phaseMinutes: Int): Long {
         val cycle = phaseMinutes.toLong() * 120000L
         return Math.floorMod(localMillis, cycle) * 24000L / cycle

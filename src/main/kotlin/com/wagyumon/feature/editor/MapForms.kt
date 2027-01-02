@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.wagyumon.core.network.WagyumonNetwork
 import com.wagyumon.feature.region.RegionConfigFile
+import com.wagyumon.feature.region.RegionBiomeFill
 import com.wagyumon.feature.region.RegionEditor
 import com.wagyumon.feature.region.RegionModule
 import com.wagyumon.feature.region.RegionTitlePayload
@@ -61,7 +62,12 @@ object MapForms {
 
     private fun regionForm(player: ServerPlayer, requested: String, message: String, ok: Boolean): BlockForm {
         val config = RegionConfigFile.read()
-        val region = config.regions.firstOrNull { it.id == requested } ?: config.regions.firstOrNull()
+        val facilities = RegionEditor.facilities.map { preset ->
+            config.regions.firstOrNull { it.id == preset.id }
+                ?: config.regions.firstOrNull { it.id == preset.id.removePrefix("zone") } ?: preset
+        }
+        val choices = facilities + config.regions.filterNot { it in facilities }
+        val region = choices.firstOrNull { it.id == requested } ?: config.regions.firstOrNull() ?: facilities.firstOrNull()
         val fields = mutableListOf<FormField>()
         val actions = mutableListOf<List<String>>()
         if (region != null) {
@@ -71,19 +77,35 @@ object MapForms {
             val fly = region.fly
             fields += FormField("", "영역 고르기 · 전체 ${config.regions.size}개 (바꾸면 저장하지 않은 입력은 버려짐)", "header", "")
             fields += FormField("region", "편집할 영역", "choice", region.id,
-                config.regions.map { listOf(it.id, "${it.name} · ${it.id}") }, refresh = true)
+                choices.map { listOf(it.id, "${it.name} · ${it.id}") }, refresh = true)
+            if (region in facilities) {
+                fields += FormField("", "등록 범위 ${region.shapes.size}곳 · 두 지점을 선택한 뒤 범위 추가", "header", "")
+                actions += listOf("append", "범위 추가")
+                if (region.shapes.isEmpty()) {
+                    fields += FormField("", "첫 범위를 추가하면 시설이 등록됩니다.", "header", "")
+                    return BlockForm("region", region.id, 0, 0, 0, "영역 편집 · ${region.name}", fields, actions, message, ok)
+                }
+            }
             fields += FormField("", "기본", "header", "")
             fields += FormField("name", "이름", "text", region.name, maxLength = 256)
             fields += FormField("description", "설명", "text", region.description, maxLength = 512)
+            if (region.shapes.any { it.type == "cuboid" }) {
+                fields += FormField("fillBiome", "직육면체 바이옴 (영구 변경)", "choice", prop("fillBiome"),
+                    listOf(listOf("", "변경 중지 · 기존 지형 유지"), listOf("minecraft:swamp", "늪"),
+                        listOf("wagyumon:amethyst_marsh", "자수정 습지 · 보라색 풀 / 노란 물")))
+            }
             fields += FormField("mapFacilities", "타운맵 주요 시설 (쉼표로 구분)", "text", prop("mapFacilities"),
                 hint = "예: 포켓몬센터@120:-350, 상점, 체육관", maxLength = 96)
-            fields += FormField("priority", "우선순위 (겹치면 큰 쪽 적용)", "number", region.priority.toString())
+            if (region.facilityTrack() != null) {
+                fields += FormField("", "우선순위 · 시설 최우선 (고정)", "header", "")
+            } else fields += FormField("priority", "우선순위 (겹치면 큰 쪽 적용)", "number", region.priority.toString())
             fields += FormField("titleTheme", "진입 연출 테마", "choice", prop("titleTheme").ifBlank { "auto" },
                 listOf(listOf("auto", "자동")) + com.wagyumon.feature.region.RegionTitleTheme.entries.map { listOf(it.id, it.label) })
             fields += FormField("titleColor", "진입 연출 색 (마을 칸 색에도 쓰임)", "text", region.titleColor, hint = "#RRGGBB, 비우면 기본", maxLength = 7)
             fields += FormField("announce", "진입 연출 표시", "toggle", region.announce.toString())
             fields += FormField("music", "영역 음악", "choice", region.music,
-                listOf(listOf("", "상위 영역 음악 따름")) + config.tracks.map { listOf(it.id, it.title.ifBlank { it.id }) })
+                listOf(listOf("", if (region.facilityTrack() != null && !region.isCenter()) "시설 기본 음악" else "상위 영역 음악 따름")) +
+                    config.tracks.map { listOf(it.id, if (it.id == "bgm_a23") "포켓몬센터 (낮·밤 자동)" else it.title.ifBlank { it.id }) })
             fields += FormField("", "타운맵 표시", "header", "")
             fields += FormField("mapType", "지도 종류", "choice", prop("mapType"), MAP_TYPES)
             fields += FormField("mapWaterHalf", "바다로 칠할 부분", "choice", prop("mapWaterHalf"), WATER_HALF)
@@ -104,10 +126,11 @@ object MapForms {
             fields += FormField("", "서식지 (야생 스폰) · ${habitatSummary(region.id)}", "header", "")
             actions += listOf("habitat", "서식지 편집")
             actions += listOf("flyHere", "도착점=내 위치")
-            actions += listOf("bounds", "범위 교체")
+            if (region !in facilities) actions += listOf("bounds", "범위 교체")
         } else fields += FormField("", "영역이 없습니다. 맵 편집 도구로 지점 1·2를 고른 뒤 아래에서 새 영역을 만드세요.", "header", "")
         fields += FormField("", "새 영역 (맵 편집 도구: 블록 우클릭 = 지점 1, 웅크려 우클릭 = 지점 2)", "header", "")
-        fields += FormField("newId", "새 영역 ID (영문 소문자·숫자·_-./)", "text", "", maxLength = 64)
+        fields += FormField("newId", "새 영역 ID (영문 소문자·숫자·_-./)", "text", "",
+            hint = "시설은 위 목록에서 91·92·93 선택 후 범위 추가", maxLength = 64)
         fields += FormField("newName", "새 영역 이름", "text", "", maxLength = 256)
         actions += listOf("create", "새 영역")
         actions += listOf("townmap", "타운맵")
@@ -183,11 +206,15 @@ object MapForms {
                 val picked = v["region"].orEmpty()
                 if (picked.isNotEmpty() && picked != id) { openRegion(player, picked, "영역을 바꿨습니다."); return }
                 if (id.isEmpty()) throw Invalid("편집할 영역이 없습니다.")
+                if ("name" !in v && RegionEditor.facilities.any { it.id == id }) {
+                    throw Invalid("두 지점을 선택한 뒤 ‘범위 추가’를 눌러 주세요.")
+                }
                 val name = text("name")
                 if (name.isEmpty()) throw Invalid("이름을 입력하세요.")
                 val color = text("titleColor")
                 if (RegionTitlePayload.parseColor(color) == null) throw Invalid("진입 연출 색은 #RRGGBB 형식입니다.")
-                val priority = number("priority", "우선순위", -1_000_000.0, 1_000_000.0).toInt()
+                val priority = if (RegionModule.allRegions().firstOrNull { it.id == id }?.facilityTrack() != null) 1_000_000
+                    else number("priority", "우선순위", -1_000_000.0, 1_000_000.0).toInt()
                 val landSize = optional("mapLandSize", "가운데 육지 크기", 0.1, 0.9)
                 val markerX = optional("markerX", "마커 가로 위치", 0.0, 1.0)
                 val markerY = optional("markerY", "마커 세로 위치", 0.0, 1.0)
@@ -209,6 +236,10 @@ object MapForms {
                     o.addProperty("announce", text("announce") == "true"); o.addProperty("music", text("music"))
                     val p = o.getAsJsonObject("properties") ?: JsonObject().also { o.add("properties", it) }
                     fun setProp(key: String, value: String?) { if (value.isNullOrEmpty()) p.remove(key) else p.addProperty(key, value) }
+                    v["fillBiome"]?.let { biome ->
+                        if (biome.isNotEmpty() && biome !in RegionBiomeFill.presets) throw Invalid("바이옴을 확인하세요.")
+                        setProp("fillBiome", biome)
+                    }
                     v["mapFacilities"]?.let { raw ->
                         if (raw.length > 96 || raw.any { it.isISOControl() }) throw Invalid("주요 시설은 한 줄로 96자까지 입력하세요.")
                         val items = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -269,6 +300,14 @@ object MapForms {
                     })
                 }
                 openRegion(player, id, "지금 서 있는 곳을 공중날기 도착점으로 저장했습니다.")
+            }
+            "append" -> {
+                val (dimension, shape) = RegionEditor.selectedShape(player)
+                var target = id
+                RegionEditor.write(player.gameProfile.name) { json ->
+                    target = RegionEditor.appendFacility(json, id, dimension, shape)
+                }
+                openRegion(player, target, "선택한 범위를 추가했습니다.")
             }
             "bounds" -> {
                 val (dimension, shape) = try { RegionEditor.selectedShape(player) } catch (e: Exception) { throw Invalid(e.message ?: "지점을 고르세요.") }

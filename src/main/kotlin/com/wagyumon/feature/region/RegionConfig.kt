@@ -118,6 +118,12 @@ object RegionConfigFile {
                 Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } finally { Files.deleteIfExists(temp) }
         }
-        return next
+        val ids = catalog.tracks.mapTo(mutableSetOf()) { it.id }
+        return next.copy(regions = next.regions.map { region ->
+            val preset = region.facilityTrack() ?: return@map region
+            // Keep the registration form's explicit "주변 음악 유지" option for custom centers.
+            val music = if (region.music.isBlank() && !region.isCenter() && preset in ids) preset else region.music
+            region.copy(priority = 1_000_000, music = music)
+        })
     }
 }

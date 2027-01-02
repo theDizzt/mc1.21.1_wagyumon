@@ -37,7 +37,7 @@ internal object CenterRegistration {
         val direction = when { a.dx == 1 -> "동"; a.dx == -1 -> "서"; a.dz == 1 -> "남"; else -> "북" }
         val tracks = RegionModule.musicTracks()
         val last = RegionModule.allRegions().lastOrNull { it.isCenter() && it.music.isNotBlank() }?.music
-        val music = last ?: tracks.firstOrNull {
+        val music = tracks.firstOrNull { it.id == "bgm_a23" }?.id ?: last ?: tracks.firstOrNull {
             Regex("포켓몬센터|pok[eé]moncenter|pok[eé]center", RegexOption.IGNORE_CASE)
                 .containsMatchIn((it.title + it.id).replace(Regex("[ _-]"), ""))
         }?.id.orEmpty()
@@ -47,7 +47,7 @@ internal object CenterRegistration {
             FormField("kind", "실내 범위", "choice", "round", listOf(listOf("round", "구형 · heal.schem"),
                 listOf("box", "직사각형 · 중앙 기준"), listOf("selection", "직사각형 · 선택한 두 지점"))),
             FormField("music", "센터 배경음악", "choice", music, listOf(listOf("", "주변 음악 유지")) +
-                tracks.map { listOf(it.id, it.title.ifBlank { it.id }) }),
+                tracks.map { listOf(it.id, if (it.id == "bgm_a23") "포켓몬센터 (낮·밤 자동)" else it.title.ifBlank { it.id }) }),
             FormField("", "직사각형 중앙 기준 · 벽을 제외한 실내 크기", "header", ""),
             FormField("width", "가로", "number", "15"),
             FormField("depth", "세로 (정문 방향)", "number", "15"),
@@ -90,9 +90,8 @@ internal object CenterRegistration {
         val music = v["music"].orEmpty()
         require(music.isEmpty() || RegionModule.musicTracks().any { it.id == music }) { "등록된 음악을 선택하세요." }
         val id = "center_" + draft.token.take(12)
-        val priority = RegionModule.allRegions().filterNot { it.isCenter() }.maxOfOrNull { it.priority } ?: 0
         val region = RegionDefinition(id = id, name = name, dimension = draft.dimension, shapes = shapes,
-            priority = maxOf(100, (priority.toLong() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
+            priority = 1_000_000,
             music = music, fly = fly, properties = JsonObject().apply {
                 addProperty("facility", "pokemon_center")
                 addProperty("mapType", "landmark")

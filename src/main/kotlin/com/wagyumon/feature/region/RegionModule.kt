@@ -1,5 +1,7 @@
 package com.wagyumon.feature.region
 
+import com.wagyumon.feature.clock.ClockTime
+
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.wagyumon.Wagyumon
@@ -39,6 +41,7 @@ object RegionModule : WagyumonModule {
         // null means normal movement. An empty list means a flight from outside any region.
         var flightOrigin: List<RegionDefinition>? = null
         var track: MusicTrack? = null
+        var centerNight: Boolean? = null
         var delivered = false
 
         fun unchanged(world: String, point: net.minecraft.world.phys.Vec3, box: AABB) =
@@ -117,7 +120,8 @@ object RegionModule : WagyumonModule {
         revision++
         // Explicit priorities reproduce the last-matching-command-wins legacy order.
         // The id tie-breaker makes equal priorities independent of JSON ordering.
-        ordered = next.regions.sortedWith(compareByDescending<RegionDefinition> { it.priority }.thenBy { it.id })
+        ordered = next.regions.sortedWith(compareByDescending<RegionDefinition> { it.facilityTrack() != null }
+            .thenByDescending { it.priority }.thenBy { it.id })
         index = RegionIndex(ordered)
         tracks = next.tracks.associateBy { it.id }
         lookupActive = next.enabled && ModuleManager.isEnabled(this)
@@ -157,8 +161,7 @@ object RegionModule : WagyumonModule {
         val options = ServerAudioLibrary.preload
         val list = mutableListOf<MusicTrack>()
         if (options.enabled && battleMusicEnabled()) {
-            val here = states[player.uuid]?.regions.orEmpty()
-            here.firstNotNullOfOrNull { tracks[it.music] }?.let(list::add)
+            states[player.uuid]?.track?.let(list::add)
             tracks[config.battleMusic.wild]?.let(list::add)
             tracks[config.battleMusic.victory]?.let(list::add)
             if (options.prioritizeNearbyRegions) {
@@ -236,10 +239,12 @@ object RegionModule : WagyumonModule {
         val previous = states[player.uuid]
         val origin = previous?.flightOrigin
         previous?.flightOrigin = null
-        if (!force && origin == null && previous?.unchanged(dimension, player.position(), player.boundingBox) == true) return
+        val night = ClockTime.isNight(player.serverLevel().dayTime)
+        val phaseChanged = previous?.centerNight?.let { it != night } == true
+        if (!force && !phaseChanged && origin == null && previous?.unchanged(dimension, player.position(), player.boundingBox) == true) return
         val active = ModuleManager.isEnabled(this) && config.enabled
         val regions = if (!active) emptyList() else index.all(dimension, player.x, player.y, player.z, player.boundingBox)
-        if (!force && origin == null && previous != null && previous.dimension == dimension && previous.regions == regions) {
+        if (!force && !phaseChanged && origin == null && previous != null && previous.dimension == dimension && previous.regions == regions) {
             previous.position = player.position()
             previous.bounds = player.boundingBox
             return
@@ -253,7 +258,11 @@ object RegionModule : WagyumonModule {
 
         // An empty music id inherits the enclosing area's music. A silent track (volume 0)
         // can intentionally suppress it. This lets facilities override only what they define.
-        val track = if (active && config.musicEnabled) regions.firstNotNullOfOrNull { tracks[it.music] } else null
+        val base = if (active && config.musicEnabled) regions.firstNotNullOfOrNull { tracks[it.music] } else null
+        val track = if (base?.id == "bgm_a23") {
+            next.centerNight = night
+            if (night) tracks["bgm_a24"] ?: base else base
+        } else base
         next.track = track
         next.delivered = (!force && previous?.canReuseMusic(dimension, track) == true) ||
             ServerAudioLibrary.send(player, "region", track)

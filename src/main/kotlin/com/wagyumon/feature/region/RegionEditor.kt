@@ -66,6 +66,13 @@ object RegionEditor {
                             dimension = shape.first, shapes = listOf(shape.second))))
                     }
                 })))
+        root.then(Commands.literal("append").then(Commands.argument("id", StringArgumentType.word()).executes { ctx ->
+            save(ctx.source) { json ->
+                val id = StringArgumentType.getString(ctx, "id")
+                val (dimension, shape) = selection(ctx.source)
+                appendFacility(json, id, dimension, shape)
+            }
+        }))
         root.then(Commands.literal("bounds").then(Commands.argument("id", StringArgumentType.word()).executes { ctx ->
             save(ctx.source) { json ->
                 val region = find(json, StringArgumentType.getString(ctx, "id"))
@@ -90,6 +97,33 @@ object RegionEditor {
                 }
             })))
         return root
+    }
+
+    // Empty presets exist only in the editor until the first real selection is saved.
+    internal val facilities = listOf("도로게이트", "포켓몬센터", "프렌들리숍").mapIndexed { index, name ->
+        val number = 91 + index
+        RegionDefinition(id = "zone$number", name = name, priority = 1_000_000, announce = false,
+            properties = JsonObject().apply { addProperty("legacyZone", number) })
+    }
+
+    internal fun appendFacility(json: JsonObject, id: String, dimension: String, shape: RegionShape): String {
+        val preset = facilities.firstOrNull { it.id == id || it.id == "zone$id" }
+            ?: error("시설 번호는 91, 92, 93 중 하나입니다.")
+        val regions = json.getAsJsonArray("regions") ?: com.google.gson.JsonArray().also { json.add("regions", it) }
+        val number = preset.id.removePrefix("zone")
+        val existing = regions.firstOrNull { it.asJsonObject.get("id").asString == preset.id }?.asJsonObject
+            ?: regions.firstOrNull { it.asJsonObject.get("id").asString == number }?.asJsonObject
+        if (existing == null) {
+            val music = checkNotNull(preset.facilityTrack())
+            regions.add(gson.toJsonTree(preset.copy(dimension = dimension, shapes = listOf(shape), music = music)))
+            return preset.id
+        }
+        val region = gson.fromJson(existing, RegionDefinition::class.java)
+        require(region.dimension == dimension) { "같은 차원의 범위만 추가할 수 있습니다." }
+        require(shape !in region.shapes) { "이미 등록된 범위입니다." }
+        require(region.shapes.size < 256) { "한 시설에는 최대 256곳까지 등록할 수 있습니다." }
+        existing.getAsJsonArray("shapes").add(gson.toJsonTree(shape))
+        return region.id
     }
 
     private fun find(json: JsonObject, id: String): JsonObject =
